@@ -104,8 +104,8 @@ export class Hud {
     $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].short ?? WEAPONS[sim.weapon].name.split(' ')[0];
     $('[data-t=sink]').hidden = !p.diving;
     $('[data-t=jump] span').textContent = p.diving ? 'Up' : 'Jump';
-    const board = sim.pickups.some((o) => o.board);
-    $('#objective').textContent = board ? 'Find the snowboard' : p.riding ? `${sim.score} points` : !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
+    const board = sim.pickups.find((o) => o.board);
+    $('#objective').textContent = board ? (board.ride === 'jetski' ? 'Find the jet ski' : 'Find the snowboard') : p.riding ? `${sim.score} points` : !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
     this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;
     this.reticle.classList.toggle('hot', p.overheated);
     this.reticle.classList.toggle('lock', locked);

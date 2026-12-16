@@ -66,14 +66,14 @@ describe('the course', () => {
 });
 
 describe('finding the jet ski', () => {
-  it('he swims, is not let past without it, and gets on', () => {
+  it('comes to him, so he never gets past without it', () => {
     const s = new Sim(level4);
     s.cleared = 1;
-    s.placePlayer({ x: 10, z: -66 });
-    run(s, 3, { moveZ: -1 });
-    expect(s.player.riding).toBe(false);
-    expect(s.player.swimming).toBe(true);
-    run(s, 3, { moveX: -1 });
+    s.placePlayer({ x: 11, z: -66 });
+    for (let i = 0; i < 360 && !s.player.riding; i++) {
+      s.update(STEP, { ...NO_INPUT, moveZ: -1 });
+      expect(s.player.z).toBeGreaterThan(-76);
+    }
     expect(s.player.riding).toBe(true);
   });
 });
@@ -250,6 +250,15 @@ describe('Leviathan', () => {
   });
 });
 
+describe('the chase', () => {
+  it('is followed by chasers who soon attack', () => {
+    const s = rider(-140, false);
+    s.update(STEP, NO_INPUT);
+    const ev = run(s, 4);
+    expect(ev.some((e) => e.type === 'windup')).toBe(true);
+  });
+});
+
 describe('the whole level', () => {
   for (const seed of [1, 2, 3, 4])
     it(`can be finished, seed ${seed}`, () => {
@@ -264,5 +273,6 @@ describe('the whole level', () => {
       expect(s.phase).toBe('won');
       expect(s.player.riding).toBe(false);
       expect(s.stats.deaths).toBeLessThan(6);
+      expect(s.time).toBeLessThan(140);
     });
 });

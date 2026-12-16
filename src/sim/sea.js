@@ -28,5 +28,12 @@ export function laneHalf(level, z) {
   return a ? lerp(level.halfWidth, a.r, smoothstep(a.r + 55, a.r, Math.abs(z - a.z))) : level.halfWidth;
 }
 /** What the board or the jet ski runs on. */
-export const rideHeight = (level, x, z) => (level.kind === 'ocean' ? seaHeight(level, x, z) + rampLift(level, x, z) : slopeHeight(level, x, z));
+export function rideHeight(level, x, z) {
+  if (level.kind !== 'ocean') return slopeHeight(level, x, z);
+  const h = seaHeight(level, x, z), lift = rampLift(level, x, z);
+  if (lift <= 0) return h;
+  // A ramp floats as one piece, on the water under its middle.
+  const r = level.ramps.find((o) => z <= o.z && z >= o.z - o.len && Math.abs(x - courseX(level, o.z) - o.x) <= o.w / 2);
+  return lerp(h, seaHeight(level, courseX(level, r.z) + r.x, r.z - r.len / 2), smoothstep(0, 0.35, (r.z - z) / r.len)) + lift;
+}
 export { courseX };

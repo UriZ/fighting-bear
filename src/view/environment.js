@@ -23,7 +23,7 @@ export const NOISE = /* glsl */ `
 const MAX_CRACKS = 14, MAX_HOLES = 8;
 const vec4s = (n) => Array.from({ length: n }, () => new THREE.Vector4());
 const broken = { uCracks: { value: vec4s(MAX_CRACKS) }, uHoles: { value: vec4s(MAX_HOLES) } };
-const HOLES = /* glsl */ `
+export const HOLES = /* glsl */ `
   uniform vec4 uHoles[${MAX_HOLES}];
   // Signed distance to the nearest ragged hole edge, negative inside.
   float holeEdge(vec2 p) {
@@ -191,7 +191,7 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
   return m;
 }
 
-function createTerrain(level) {
+export function createTerrain(level) {
   const group = new THREE.Group();
   const mat = iceMaterial({ snowLine: 0.62, ground: true });
   for (const land of level.land) {
@@ -302,7 +302,7 @@ function createPipeLights(level) {
   return compact(g);
 }
 
-function createFloes(level) {
+export function createFloes(level) {
   const group = new THREE.Group();
   const mat = iceMaterial({ flat: true, snowLine: 0.75, ground: true });
   const rng = createRng(5);
@@ -638,6 +638,48 @@ export function createReflections(renderer) {
   return tex;
 }
 
+/** Everything walkable ice does: cracks, holes with ragged walls, and floes that sink and come back. */
+export const breakage = {
+  uHoles: broken.uHoles,
+  walls(root) {
+    // Ragged inner walls, so a hole looks cut through thick ice.
+    const wallMat = iceMaterial({ flat: true, snowLine: 0.9 });
+    wallMat.side = THREE.DoubleSide;
+    return Array.from({ length: MAX_HOLES }, () => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(1.04, 0.92, 1.1, 22, 1, true), wallMat);
+      w.visible = false;
+      root.add(w);
+      return w;
+    });
+  },
+  sync(world, floes, water, walls) {
+    world.floes.forEach((f, i) => {
+      const m = floes.children[i];
+      const rise = 1.4;
+      m.visible = f.gone < rise;
+      m.position.y = f.gone > 0 ? -1.3 * (f.gone / rise) : 0;
+      water.material.uniforms.uFloes.value[i].z = m.visible ? f.r : -50;
+    });
+    const cracks = world.cracks.slice(-MAX_CRACKS);
+    broken.uCracks.value.forEach((v, i) => {
+      const c = cracks[i];
+      if (c) v.set(c.x, c.z, c.level * Math.min(1, (ICE.crackLife - c.t) / 4), (c.id % 17) + 0.3);
+      else v.set(0, 0, 0, 0);
+    });
+    const holes = world.holes.slice(-MAX_HOLES);
+    broken.uHoles.value.forEach((v, i) => {
+      const h = holes[i];
+      walls[i].visible = !!h;
+      if (!h) return v.set(0, 0, 0, 0);
+      const open = Math.min(1, h.t / 0.12 + 0.3, (ICE.refreeze - h.t) / 1.5);
+      v.set(h.x, h.z, h.r, open);
+      const top = Math.max(0.3, landHeight(world, h.x, h.z));
+      walls[i].position.set(h.x, top - 0.6, h.z);
+      walls[i].scale.set(h.r * open, 1, h.r * open);
+    });
+  },
+};
+
 /** Show which blocks still stand, how cracked they are, and shake those just hit. */
 export function syncBlocks(world, blocks, ice, dt, look = { flat: true, snowLine: 0.58 }) {
   const live = new Map(world.obstacles.map((o) => [o.id, o]));
@@ -672,15 +714,7 @@ export function createEnvironment(scene, source) {
   const shards = new Shards();
   water.visible = !slope;
   root.add(sky, snow, water, slope ? createSlope(level) : createTerrain(level), floes, bergs.group, shards.mesh);
-  // Ragged inner walls, so a hole looks cut through thick ice.
-  const wallMat = iceMaterial({ flat: true, snowLine: 0.9 });
-  wallMat.side = THREE.DoubleSide;
-  const walls = Array.from({ length: MAX_HOLES }, () => {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(1.04, 0.92, 1.1, 22, 1, true), wallMat);
-    w.visible = false;
-    root.add(w);
-    return w;
-  });
+  const walls = breakage.walls(root);
   const den = createDen(level.home, slope ? snowHeight(level, level.home.x, level.home.z) : 0.6);
   root.add(den);
 
@@ -713,31 +747,8 @@ export function createEnvironment(scene, source) {
     warmIce: () => new THREE.Mesh(bergs.blocks.get(1).mesh.geometry, iceMaterial({ flat: true, snowLine: 0.58 })),
     /** Match every mesh to the sim's ice. State-driven, so respawns need no special case. */
     syncIce(world, dt) {
-      world.floes.forEach((f, i) => {
-        const m = floes.children[i];
-        const rise = 1.4;
-        m.visible = f.gone < rise;
-        m.position.y = f.gone > 0 ? -1.3 * (f.gone / rise) : 0;
-        water.material.uniforms.uFloes.value[i].z = m.visible ? f.r : -50;
-      });
+      breakage.sync(world, floes, water, walls);
       syncBlocks(world, bergs.blocks, bergs.ice, dt);
-      const cracks = world.cracks.slice(-MAX_CRACKS);
-      broken.uCracks.value.forEach((v, i) => {
-        const c = cracks[i];
-        if (c) v.set(c.x, c.z, c.level * Math.min(1, (ICE.crackLife - c.t) / 4), (c.id % 17) + 0.3);
-        else v.set(0, 0, 0, 0);
-      });
-      const holes = world.holes.slice(-MAX_HOLES);
-      broken.uHoles.value.forEach((v, i) => {
-        const h = holes[i];
-        walls[i].visible = !!h;
-        if (!h) return v.set(0, 0, 0, 0);
-        const open = Math.min(1, h.t / 0.12 + 0.3, (ICE.refreeze - h.t) / 1.5);
-        v.set(h.x, h.z, h.r, open);
-        const top = Math.max(0.3, landHeight(world, h.x, h.z));
-        walls[i].position.set(h.x, top - 0.6, h.z);
-        walls[i].scale.set(h.r * open, 1, h.r * open);
-      });
       shards.update(dt, world);
     },
     beacon: den.userData.beacon,

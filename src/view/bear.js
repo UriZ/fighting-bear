@@ -558,7 +558,16 @@ export class BearView {
     const rd = s.ride;
     const along = o.ride ? o.ride.along : (this.alongWas ?? 0);
     this.alongWas = along;
-    if (rd > 0.01) {
+    if (o.ride) this.jet = o.ride.jet;
+    if (rd > 0.01 && this.jet) {
+      b.hips.position.y -= rd * (0.22 - s.air * 0.16) - Math.sin(t * 17) * 0.008 * rd;
+      b.hips.position.z -= rd * 0.32;
+      b.hips.rotation.x += rd * 0.3;
+      b.hips.rotation.z -= rd * (o.ride?.lean ?? 0) * 0.22;
+      b.spine.rotation.x += rd * 0.1;
+      b.neck.rotation.x -= rd * 0.22;
+      b.head.rotation.x -= rd * 0.12;
+    } else if (rd > 0.01) {
       const air = s.air, tuck = s.grab;
       s.front = damp(s.front, Math.sin(along) >= 0 ? 1 : -1, 9, dt);
       b.hips.position.y -= rd * (0.3 + tuck * 0.16 - air * 0.06) - Math.sin(t * 9) * 0.012 * rd;
@@ -588,7 +597,11 @@ export class BearView {
       const kick = Math.sin(st * 2 + off);
       _a.set(0.33 * x, 0.32 + kick * 0.12, -0.3 + Math.cos(st * 2 + off) * 0.2).lerp(_b.set(0.28 * x, 0.96 + kick * 0.3, -0.8), cr);
       foot.lerp(_a.applyAxisAngle(UP, s.turn), sw);
-      if (rd > 0.01) foot.lerp(_a.set(Math.sin(along) * 0.62 * x * s.front + Math.cos(along) * 0.04, 0.15, Math.cos(along) * 0.62 * x * s.front), rd);
+      if (rd > 0.01 && this.jet) {
+        // Feet stay in the footwells while he turns to shoot.
+        const a = clamp(along, -0.8, 0.8);
+        foot.lerp(_a.set(0.46 * x * Math.cos(a) - 0.5 * Math.sin(a), 0.24, -0.46 * x * Math.sin(a) - 0.5 * Math.cos(a)), rd);
+      } else if (rd > 0.01) foot.lerp(_a.set(Math.sin(along) * 0.62 * x * s.front + Math.cos(along) * 0.04, 0.15, Math.cos(along) * 0.62 * x * s.front), rd);
       if (hero) foot.set(x > 0 ? 0.55 : -0.42, x > 0 ? 0.42 + breathe * 0.015 : 0.14, x > 0 ? 0.62 : -0.45);
       this.rig.reach(`leg${side}`, foot, _a.set(x * 0.25, 0.1, 1).lerp(_b.set(x * 0.3, -1, 0.1), sw * cr));
       b[`foot${side}`].rotateX(hero && x > 0 ? -0.55 : lift * 1.3 + s.air * 0.5 * (1 - sw) + sw * lerp(1, 2.1, cr) - (rd > 0.5 ? s.air * 0.5 : 0));
@@ -647,13 +660,20 @@ export class BearView {
         const over = x === this.lead ? k : -k;
         hand.lerp(_a.set(_a.x * x, _a.y + over * 0.14, _a.z + over * 0.14), rake);
       }
-      if (rd > 0.01 && held < 1) {
+      // On the jet ski a paw holds on until it's needed.
+      const bar = this.jet && o.ride ? rd * (1 - up) * (1 - rake) * step(Math.abs(along), 1.1, 0.6) * (1 - s.roar * 0.6) * (x < 0 && this.gun ? 0 : 1) : 0;
+      if (rd > 0.01 && held < 1 && !this.jet) {
         // Arms out for balance; in a grab the lead paw takes the edge of the board.
         _a.set(1.02 * x, 1.12 + Math.sin(t * 3 + x) * 0.08 + s.air * 0.35, 0.25);
         if (x > 0) _a.lerp(_b.set(0.35, 0.22, 0.42), s.grab);
         hand.lerp(_a, rd * (1 - up) * (1 - rake));
       }
       if (held > 0.01) hand.lerp(_b.copy(this.gun.userData.grips[side]).applyMatrix4(this.holder.matrix), held);
+      if (bar > 0.01) {
+        const q = this.jet[side];
+        _b.set(q.x * Math.cos(along) + q.z * Math.sin(along), q.y, q.z * Math.cos(along) - q.x * Math.sin(along));
+        hand.lerp(_b, bar);
+      }
       if (tow > 0.01) hand.lerp(_b.copy(this.sub.userData.grips[side]).applyMatrix4(this.sub.matrix), tow);
       if (curl || burst) {
         // Right paw on the button, the other out wide; then both arms flung open.

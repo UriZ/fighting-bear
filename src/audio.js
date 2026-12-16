@@ -280,6 +280,18 @@ export class Audio {
     f.connect(v).connect(this.out);
     this.frost = this.hiss(3800, 1.4);
     this.edge = this.hiss(950, 0.5);
+    // The jet ski: two rough notes a little apart, brighter as he speeds up.
+    this.motor = { gain: c.createGain(), cut: c.createBiquadFilter(), notes: [] };
+    this.motor.gain.gain.value = 0;
+    this.motor.cut.type = 'lowpass';
+    for (const type of ['sawtooth', 'square']) {
+      const o = c.createOscillator();
+      o.type = type;
+      o.connect(this.motor.cut);
+      o.start();
+      this.motor.notes.push(o);
+    }
+    this.motor.cut.connect(this.motor.gain).connect(this.out);
   }
   /** A steady band of noise, silent until its gain is raised: the ice ray, and the board's edge on snow. */
   hiss(hz, q) {
@@ -295,12 +307,15 @@ export class Audio {
     return v;
   }
   /** Beam hum plus a war-drum pulse while `fighting`. */
-  update(firing, fighting, boss, { weapon = 'laser', carve = 0 } = {}) {
+  update(firing, fighting, boss, { weapon = 'laser', carve = 0, engine = 0 } = {}) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.beamGain.gain.setTargetAtTime(firing && weapon === 'laser' ? 0.3 : 0, now, 0.03);
     this.frost.gain.setTargetAtTime(firing && weapon === 'freeze' ? 0.3 : 0, now, 0.04);
     this.edge.gain.setTargetAtTime(carve * 0.3, now, 0.05);
+    this.motor.gain.gain.setTargetAtTime(engine ? 0.05 + engine * 0.05 : 0, now, 0.08);
+    this.motor.notes.forEach((o, i) => o.frequency.setTargetAtTime((48 + engine * 95) * (1 + i * 0.507), now, 0.09));
+    this.motor.cut.frequency.setTargetAtTime(260 + engine * 900, now, 0.09);
     if (!fighting) {
       this.nextBeat = Math.max(this.nextBeat, now);
       this.beat = 0;

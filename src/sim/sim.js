@@ -147,7 +147,7 @@ export class Sim {
     this.updateFalling(dt);
     this.updateIce(dt);
     this.updateFish(dt);
-    this.updatePickups();
+    this.updatePickups(dt);
     if (input.shades && this.shades) this.wearShades(!this.infrared);
     if (this.level.spawns) this.updateRun();
     this.updateEncounter(dt);
@@ -452,8 +452,10 @@ export class Sim {
     this.emit('shades', { on });
   }
 
-  updatePickups() {
+  updatePickups(dt) {
     const p = this.player;
+    // The jet ski drifts over to meet him, so it can't be missed.
+    for (const o of this.pickups) if (o.ride && Math.abs(o.z - p.z) < 14) o.x = approach(o.x, p.x, 5 * dt);
     this.pickups = this.pickups.filter((o) => {
       if (Math.hypot(o.x - p.x, o.z - p.z) > (o.ride ? 3 : 1.9)) return true;
       if (o.board) mount(this);
@@ -482,7 +484,11 @@ export class Sim {
   updateRun() {
     const L = this.level;
     const z = this.player.z;
-    while (this.spawned < L.spawns.length && z < L.spawns[this.spawned].at) this.spawn(L.spawns[this.spawned++]);
+    while (this.spawned < L.spawns.length && z < L.spawns[this.spawned].at) {
+      this.spawn(L.spawns[this.spawned++]);
+      // At this speed there's no time to circle first.
+      if (L.kind === 'ocean') this.enemies.at(-1).wait = 0.3 + this.rng() * 0.7;
+    }
     for (const c of L.checkpoints) if (z < c.z && (!this.check || c.z < this.check.z)) this.check = c;
   }
 

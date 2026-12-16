@@ -194,8 +194,8 @@ const orcaShapes = [
   ball('jaw', [0, -0.5, 2.95], [0.33, 0.1, 0.7], { color: GUM, k: 0.03, rot: [0.24, 0, 0] }),
 ];
 
-class SwimmerView {
-  constructor(key, L, shapes, { cell, blend, paint, rim, rimPower }) {
+export class SwimmerView {
+  constructor(key, L, shapes, { cell, blend, paint, rim, rimPower, roughness }) {
     const bones = once(`${key}Bones`, () => spineBones(L));
     const geo = once(key, () => sculpt(shapes, bones, { cell, blend, soft: blend * 0.9, paint }));
     const rig = (this.rig = new Rig(bones));
@@ -203,7 +203,7 @@ class SwimmerView {
     this.group = new THREE.Group();
     this.group.rotation.order = 'YXZ';
     this.group.add(rig.group);
-    const wet = wetMaterial({ rim, rimPower });
+    const wet = wetMaterial({ rim, rimPower, roughness });
     this.uniforms = wet.uniforms;
     rig.skin(geo, wet.material, { warm: true });
     this.eye = glow(RED, 3);

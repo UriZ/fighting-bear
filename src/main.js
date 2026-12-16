@@ -165,8 +165,9 @@ function tick(raw) {
   view.play(sim, dt, raw, aim);
   const p = sim.player;
   const boss = sim.enemies.some((e) => e.def.boss);
+  const jet = p.riding && sim.level.kind === 'ocean';
   audio.update(p.firing, (sim.active || p.riding) && sim.phase === 'playing', boss, {
-    weapon: sim.weapon, carve: p.riding && p.grounded ? Math.min(1, -p.vz / 26) * (0.55 + 0.45 * Math.abs(p.lean)) : 0,
+    weapon: sim.weapon, engine: jet ? 0.3 + Math.min(1, Math.hypot(p.vx, p.vz) / 27) * 0.7 + (p.grounded ? 0 : 0.35) : 0, carve: p.riding && p.grounded ? Math.min(1, -p.vz / 26) * (0.55 + 0.45 * Math.abs(p.lean)) : 0,
   });
   hud.update(sim, reticle(), !!sim.player.beamEnd?.id);
   drawLocks();
