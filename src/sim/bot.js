@@ -16,7 +16,7 @@ export function botInput(sim) {
   let gx = 0;
   let gz = sim.level.home.z;
   if (sim.active) {
-    const c = enc.arena ?? { x: 0, z: p.diving ? (enc.triggerZ + enc.gateZ) / 2 + 8 : enc.id === 'sharks' ? -89.5 : -30 };
+    const c = enc.arena ?? { x: 0, z: p.diving || sim.level.kind === 'cave' ? (enc.triggerZ + enc.gateZ) / 2 + 8 : enc.id === 'sharks' ? -89.5 : -30 };
     const a = sim.time * 0.7;
     gx = c.x + Math.sin(a) * 5;
     gz = c.z + Math.cos(a) * 5;
@@ -76,8 +76,9 @@ export function botInput(sim) {
   for (const e of sim.enemies) {
     const d = Math.hypot(e.x - p.x, e.z - p.z);
     if ((e.state === 'lunge' || (e.state === 'leap' && e.type === 'shark')) && d < 4) input.dash = true;
+    if (e.state === 'slide' && d < 5) input.jump = true;
     if (e.state === 'laser' && sim.time % 0.9 < 0.1) input.jump = true;
-    if (e.type === 'orca' && (e.state === 'mark' || e.state === 'leap')) {
+    if ((e.type === 'orca' && (e.state === 'mark' || e.state === 'leap')) || (e.type === 'sabre' && ((e.state === 'perch' && e.fixed) || e.state === 'drop' || e.state === 'leap'))) {
       const ox = p.x - e.ex;
       const oz = p.z - e.ez;
       const od = Math.hypot(ox, oz) || 1;

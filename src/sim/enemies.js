@@ -1,5 +1,6 @@
 import { updateDeep } from './deepbeasts.js';
 import { updateChaser, updateWhale } from './seabeasts.js';
+import { updateSabre, updateSeal } from './cavebeasts.js';
 import { updatePenguin, updateWalrus } from './slopebeasts.js';
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { FLOE_TOP, isWater, pushOut, rayHit, surfaceAt } from './world.js';
@@ -7,8 +8,9 @@ import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS } from './tuning.js';
 
 /** Those that live under the ice, and have the run of all three dimensions. */
 const DEEP = ['diver', 'eel', 'hunter', 'storm'];
-const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king'];
-const START = { penguin: 'slide', walrus: 'idle', king: 'idle' };
+const SEALS = ['seal', 'hooded', 'bull'];
+const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre'];
+const START = { penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle' };
 const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
 const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
 const enter = (e, state) => {
@@ -24,7 +26,7 @@ export function createEnemy(sim, spec) {
     x: spec.x, z: spec.z, y: DEEP.includes(spec.type) ? DIVE.cruise : aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
     yaw: 0, pitch: 0, hp: def.hp, maxHp: def.hp, r: def.r,
     state: START[spec.type] ?? (aquatic ? 'circle' : 'chase'), t: 0, kx: 0, kz: 0, stun: 0, hit: false, speed: 0,
-    side: sim.rng() < 0.5 ? -1 : 1, wait: 1.2 + sim.rng() * 1.8, attacks: 0, summoned: false,
+    side: sim.rng() < 0.5 ? -1 : 1, wait: (SEALS.includes(spec.type) ? 0.3 : 1.2) + sim.rng() * (SEALS.includes(spec.type) ? 1 : 1.8), attacks: 0, summoned: false,
     frost: 0, frozen: 0, shock: 0, calls: 0, lead: 2 + sim.rng() * 5, gap: 3 + sim.rng() * 2.5,
   };
 }
@@ -33,7 +35,7 @@ export function createEnemy(sim, spec) {
 export const targetable = (e) => e.hp > 0 && (!e.aquatic || e.y > -1.5);
 export const damageScale = (e) => (e.frozen > 0 ? FROST.brittle : 1) * (e.state === 'beached' || e.state === 'tired' || (e.state === 'leap' && !e.def.boss) ? 1.5 : 1);
 
-const FLYING = ['leap', 'lunge', 'hop', 'dart', 'ram'];
+const FLYING = ['leap', 'lunge', 'hop', 'dart', 'ram', 'slide', 'climb', 'perch', 'drop'];
 /** Ice ray: frost builds up until he's frozen solid, but never in mid-leap. */
 export function chill(sim, e, dt) {
   const { boss } = e.def;
@@ -49,7 +51,7 @@ export function chill(sim, e, dt) {
 const BUSY = [...FLYING, 'dive', 'mark', 'slide', 'zap', 'storm'];
 /** Where a helpless swimmer floats: just under the waves, or wherever he was if there is ice overhead. */
 const adrift = (sim, e, depth) => (sim.level.kind === 'deep' ? e.y : depth);
-const CALM = { wolf: 'chase', alpha: 'chase', walrus: 'recover', king: 'recover', penguin: 'slide' };
+const CALM = { seal: 'chase', hooded: 'chase', bull: 'chase', wolf: 'chase', alpha: 'chase', walrus: 'recover', king: 'recover', penguin: 'slide' };
 /** Shocked: he forgets what he was doing and sways on the spot. Swimmers float up. @returns true while he's held */
 function dazed(sim, e, dt) {
   if (!(e.shock > 0)) return false;
@@ -88,6 +90,8 @@ export function updateEnemy(sim, e, dt) {
   e.t += dt;
   if (DEEP.includes(e.type)) updateDeep(sim, e, dt);
   else if (e.type === 'whale') updateWhale(sim, e, dt);
+  else if (SEALS.includes(e.type)) updateSeal(sim, e, dt);
+  else if (e.type === 'sabre') updateSabre(sim, e, dt);
   else if (sim.level.kind === 'ocean' && sim.player.riding && !sim.active) updateChaser(sim, e, dt);
   else if (e.type === 'orca') updateOrca(sim, e, dt);
   else if (e.type === 'penguin') updatePenguin(sim, e, dt);

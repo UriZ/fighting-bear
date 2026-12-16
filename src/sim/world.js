@@ -3,6 +3,7 @@ import { ICE } from './tuning.js';
 import { seabedHeight } from './dive.js';
 import { courseX, slopeHeight, snowHeight } from './slope.js';
 import { laneHalf, seaHeight } from './sea.js';
+import { caveFloor, caveHalf } from './cave.js';
 
 export const FLOE_TOP = 0.55;
 export const SWIM_Y = -1.05;
@@ -19,6 +20,7 @@ export function floeRadius(floe, angle) {
 export function landHeight(level, x, z) {
   if (level.kind === 'slope') return slopeHeight(level, x, z);
   if (level.kind === 'deep') return seabedHeight(level, x, z);
+  if (level.kind === 'cave') return caveFloor(level, x, z);
   let best = -3;
   for (const land of level.land) {
     const wobble = Math.sin(x * 0.35 + land.zMin) * 1.3 + Math.sin(x * 0.9) * 0.5;
@@ -42,6 +44,7 @@ export function buildWorld(level) {
   if (level.kind === 'slope') return buildSlope(level);
   if (level.kind === 'deep') return buildDeep(level);
   if (level.kind === 'ocean') return buildOcean(level);
+  if (level.kind === 'cave') return buildCave(level);
   const rng = createRng(21);
   const blocks = level.obstacles.map((o) => ({ ...o, kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.7 + rng() * 1.2, hp: ICE.coverHp }));
   const arenas = level.encounters.filter((e) => e.arena).map((e) => e.arena);
@@ -104,6 +107,23 @@ function buildDeep(level) {
   return { ...level, obstacles: blocks, cracks: [], holes: [], floes: [] };
 }
 
+/** A cave: stalagmites to hide behind, and icicles overhead that a roar brings down. */
+function buildCave(level) {
+  const rng = createRng(71);
+  const blocks = level.obstacles.map((o, i) => ({ ...o, id: i + 1, kind: 'cover', w: o.r * 2, d: o.r * 2, y: caveFloor(level, o.x, o.z) - 0.4, h: 3.4 + rng() * 2.2, hp: ICE.coverHp, maxHp: ICE.coverHp }));
+  const icicles = [];
+  for (const h of level.halls)
+    for (let i = 0; i < 70; i++) {
+      const z = h.z + (rng() * 2 - 1) * h.len * 0.75, x = (rng() * 2 - 1) * (caveHalf(level, z) - 2.5);
+      if (icicles.some((o) => Math.hypot(o.x - x, o.z - z) < 5)) continue;
+      icicles.push({ id: icicles.length + 1, x, z, size: 0.8 + rng() * 0.7, fall: 0, gone: 0 });
+    }
+  return { ...level, obstacles: blocks, icicles, cracks: [], holes: [], floes: [] };
+}
+
+/** How far to each side he can walk at `z`. */
+export const halfAt = (level, z) => (level.kind === 'cave' ? caveHalf(level, z) : level.halfWidth);
+
 export const inHole = (level, x, z) => !!level.holes && level.holes.some((h) => Math.hypot(x - h.x, z - h.z) < h.r);
 export const floeAt = (level, x, z) =>
   level.floes.find((f) => !f.gone && Math.hypot(x - f.x, z - f.z) < floeRadius(f, Math.atan2(z - f.z, x - f.x)));
@@ -118,7 +138,7 @@ export function surfaceAt(level, x, z) {
     if (d < f.r * 1.15 && d < floeRadius(f, Math.atan2(dz, dx))) return { kind: 'floe', height: FLOE_TOP };
   }
   const h = landHeight(level, x, z);
-  if (level.kind === 'slope' || level.kind === 'deep') return { kind: 'land', height: h };
+  if (['slope', 'deep', 'cave'].includes(level.kind)) return { kind: 'land', height: h };
   return h > 0.05 ? { kind: 'land', height: h } : { kind: 'water', height: SWIM_Y + seaHeight(level, x, z) };
 }
 

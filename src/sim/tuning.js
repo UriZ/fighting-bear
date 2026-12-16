@@ -11,6 +11,8 @@ export const WEAPONS = {
   mega: { name: 'Mega blaster', heat: 0.3, damage: 8, gap: 4 / 60, range: 40, width: 0.75, spread: 0.035, knock: 0.7 },
   freeze: { name: 'Freeze blaster', heat: 0.22, dps: 18, range: 26, width: 1.1, pierce: 3 },
   missile: { name: 'Heat seekers', short: 'Missiles', heat: 0 },
+  /** `burst` spikes in one animal shatter together, hurting everyone within `reach`. */
+  icicle: { name: 'Icicle gun', short: 'Icicles', heat: 0.24, damage: 17, gap: 0.125, speed: 50, range: 44, width: 0.9, burst: 5, burstDamage: 42, reach: 3, turn: 5 },
 };
 /**
  * Heat-seeking missiles, four to a salvo. `cone` is how far off his aim an enemy can be locked, in radians.
@@ -44,6 +46,14 @@ export const WHALE = {
   stalk: 1.4, warn: 1.15, burstRadius: 5.5, burstDamage: 24, leapTime: 1.9, tired: 3.4,
   waveSpeed: 14, waveReach: 30, waveDamage: 12,
 };
+/** The sabre-tooth. `ring` is how far out he stalks; he jumps to a ledge on the wall, waits for `perch`, then drops on the mark. */
+export const SABRE = {
+  ring: 10, rest: 1.15, leapTime: 0.62, peak: 3.2, pounceRadius: 2.7, recover: 0.7,
+  climbTime: 0.75, ledge: 6.5, perch: 1.15, dropTime: 0.6, dropRadius: 4.2, dropDamage: 26, stuck: 2.6,
+  roar: 1, drops: 6, slash: 0.42, slashReach: 4.4, slashDamage: 14, ghost: 2.6,
+};
+/** Hanging icicles: his roar shakes loose all those within `shake`; `regrow` seconds later they're back. */
+export const HANG = { shake: 17, fall: 0.45, radius: 2.5, damage: 75, bossDamage: 45, regrow: 14 };
 /** `windup` is press to impact, matched by the swing in view/bear.js. `lunge` is a speed, held for `lungeTime`. */
 export const CLAW = { damage: 48, reach: 4.1, arc: 1.35, cooldown: 0.6, knock: 14, windup: 0.13, lunge: 5.5, lungeTime: 0.18 };
 export const ROAR = { radius: 10, stun: 2.2, cooldown: 10, damage: 8 };
@@ -81,6 +91,10 @@ export const ENEMY = {
   },
   whale: { boss: true, hp: 2900, r: 2.5, half: 6.2, speed: 9, damage: 22, windup: 1.2, ram: 23, ramTime: 1.9, center: 0.9, scale: 1, fish: 0 },
   // Under the ice.
+  seal: { hp: 105, r: 0.85, speed: 7, damage: 12, windup: 0.55, slide: 19, slideTime: 1.05, recover: 0.8, center: 0.6, scale: 1, fish: 1 },
+  hooded: { hp: 125, r: 0.95, speed: 5, damage: 10, windup: 0.85, shots: 3, shotGap: 0.24, boltDamage: 8, recover: 0.9, center: 0.9, scale: 1, fish: 1 },
+  bull: { hp: 620, r: 1.7, speed: 3.6, damage: 18, windup: 0.9, slide: 14, slideTime: 1.1, recover: 1.5, slamRadius: 5, center: 1.2, scale: 1, fish: 3 },
+  sabre: { boss: true, hp: 3600, r: 1.45, speed: 9.5, damage: 20, windup: 0.62, center: 1.2, scale: 1, fish: 0 },
   diver: { hp: 44, r: 0.6, speed: 9, turn: 3.4, damage: 9, windup: 0.5, dart: 19, dartTime: 0.85, center: 0.4, scale: 1, fish: 1 },
   eel: { hp: 120, r: 0.8, speed: 6, turn: 2.6, damage: 13, charge: 1.25, fix: 0.5, zapTime: 0.3, reach: 17, width: 0.75, nose: 1.4, center: 0, scale: 1, fish: 1 },
   hunter: {

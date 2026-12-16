@@ -1,0 +1,65 @@
+// Sabre Cave: on foot through a glacier, to the sabre-tooth's den.
+export const level5 = {
+  id: 'cave',
+  name: 'Sabre Cave',
+  loading: 'Carving the cave…',
+  kind: 'cave',
+  intro: ['Sabre Cave', 'Something is growling in there'],
+  start: { x: 0, z: 10 },
+  maxZ: 16,
+  halfWidth: 8.5,
+  roof: 9,
+  /** Where the passage opens out. `half` is half the width of the floor, `len` how far the hall reaches each way. */
+  halls: [{ z: -38, len: 30, half: 14, roof: 12 }, { z: -98, len: 32, half: 15, roof: 13 }, { z: -168, len: 38, half: 21, roof: 19 }],
+  /** From here on he is out of the cave and back in the snow. */
+  exit: -212,
+  land: [],
+  floes: [],
+  obstacles: [
+    { x: -8, z: -24, r: 1.5 }, { x: 8.5, z: -31, r: 1.7 }, { x: -5, z: -42, r: 1.4 }, { x: 6, z: -50, r: 1.5 },
+    { x: 9.5, z: -84, r: 1.7 }, { x: -9, z: -90, r: 1.8 }, { x: 4, z: -100, r: 1.5 }, { x: -6, z: -110, r: 1.6 },
+    { x: -13, z: -155, r: 1.9 }, { x: 13, z: -157, r: 1.9 }, { x: -11, z: -180, r: 1.8 }, { x: 12, z: -178, r: 1.8 },
+  ],
+  pickups: [{ weapon: 'mega', x: -3.5, z: 3 }, { gear: 'shades', x: 3.5, z: 3 }, { gear: 'belt', x: 0, z: -1 }, { weapon: 'missile', x: -5.5, z: -2 }, { weapon: 'icicle', x: 0, z: -68 }],
+  encounters: [
+    {
+      id: 'throat',
+      title: 'Evil Seals',
+      objective: 'Beat the seals',
+      triggerZ: -18,
+      backZ: -6,
+      gateZ: -64,
+      checkpoint: { x: 0, z: 2 },
+      waves: [
+        [{ type: 'seal', x: -7, z: -42 }, { type: 'seal', x: 7, z: -44 }, { type: 'seal', x: 0, z: -50 }],
+        [{ type: 'hooded', x: -9, z: -50 }, { type: 'seal', x: 10, z: -46 }, { type: 'hooded', x: 6, z: -56 }, { type: 'seal', x: -2, z: -58 }],
+        [{ type: 'seal', x: -10, z: -44 }, { type: 'seal', x: 10, z: -44 }, { type: 'seal', x: -5, z: -56 }, { type: 'seal', x: 5, z: -56 }],
+      ],
+    },
+    {
+      id: 'bulls',
+      title: 'The Bull',
+      objective: 'Beat the bull and his gang',
+      triggerZ: -78,
+      backZ: -66,
+      gateZ: -128,
+      checkpoint: { x: 0, z: -71 },
+      waves: [
+        [{ type: 'seal', x: -10, z: -102 }, { type: 'seal', x: 10, z: -100 }, { type: 'hooded', x: -3, z: -116 }, { type: 'hooded', x: 8, z: -112 }],
+        [{ type: 'bull', x: 0, z: -114 }, { type: 'seal', x: -11, z: -106 }, { type: 'seal', x: 11, z: -108 }, { type: 'hooded', x: 0, z: -122 }],
+      ],
+    },
+    {
+      id: 'sabre',
+      title: 'The Sabre-Tooth',
+      objective: 'Beat the sabre-tooth',
+      triggerZ: -146,
+      backZ: -140,
+      gateZ: -202,
+      checkpoint: { x: 0, z: -134 },
+      arena: { x: 0, z: -168, r: 19 },
+      waves: [[{ type: 'sabre', x: 0, z: -186 }]],
+    },
+  ],
+  home: { x: 0, z: -240, r: 3.2 },
+};

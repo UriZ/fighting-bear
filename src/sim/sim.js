@@ -1,5 +1,5 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
-import { SWIM_Y, buildWorld, floeAt, pushOut, rayHit, surfaceAt } from './world.js';
+import { SWIM_Y, buildWorld, floeAt, halfAt, pushOut, rayHit, surfaceAt } from './world.js';
 import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, SUB, WEAPONS, WHALE } from './tuning.js';
 import { diveRange, updateDepth } from './dive.js';
 import { mount, updateRide } from './ride.js';
@@ -7,6 +7,8 @@ import { bodyDist } from './seabeasts.js';
 import { seaHeight } from './sea.js';
 import { updateMissiles } from './missiles.js';
 import { updateBelt } from './belt.js';
+import { fireIcicle, updateSpikes } from './icicles.js';
+import { shakeIcicles, updateIcicles } from './cavebeasts.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
 
 export const STEP = 1 / 60;
@@ -57,6 +59,8 @@ export class Sim {
     /** Ice falling out of the sky: `{ id, x, z, t }`. */
     this.falling = [];
     if (this.level.board) this.pickups.push({ ...this.level.board, id: 'board', board: true });
+    /** Spikes in the air from the icicle gun. */
+    this.spikes = [];
     this.spawned = 0;
     this.check = null;
     this.placePlayer(level.start);
@@ -109,6 +113,7 @@ export class Sim {
     this.locks = [];
     this.pulse = null;
     this.falling = [];
+    this.spikes = [];
     this.active = false;
     this.wave = 0;
     this.phase = 'playing';
@@ -145,6 +150,8 @@ export class Sim {
     this.enemies = this.enemies.filter((e) => e.hp > 0);
     this.updateBolts(dt);
     this.updateFalling(dt);
+    updateSpikes(this, dt);
+    if (this.level.icicles) updateIcicles(this, dt);
     this.updateIce(dt);
     this.updateFish(dt);
     this.updatePickups(dt);
@@ -204,7 +211,8 @@ export class Sim {
     p.z += p.vz * dt;
     if (CLAW.cooldown - p.clawCd < CLAW.lungeTime) this.lunge(dt);
     pushOut(this.level, p, p.radius);
-    p.x = clamp(p.x, -this.level.halfWidth, this.level.halfWidth);
+    const half = halfAt(this.level, p.z);
+    p.x = clamp(p.x, -half, half);
     const enc = this.encounter;
     // He can't swim off without the jet ski.
     const board = this.pickups.find((o) => o.ride);
@@ -273,7 +281,7 @@ export class Sim {
   /** A hard landing: cracks spread, then the ice gives way. */
   crackAt(x, z, force = 1) {
     const L = this.level;
-    if (L.kind === 'slope' || surfaceAt(L, x, z).kind === 'water') return;
+    if (L.kind === 'slope' || L.kind === 'cave' || surfaceAt(L, x, z).kind === 'water') return;
     let c = L.cracks.find((o) => Math.hypot(o.x - x, o.z - z) < ICE.spotRadius);
     if (!c) L.cracks.push((c = { id: this.nextId++, x, z, n: 0, t: 0 }));
     c.n += force;
@@ -357,6 +365,7 @@ export class Sim {
       }
       if (this.weapon === 'mega') this.fireMega(dt, p);
       else if (this.weapon === 'freeze') this.fireFreeze(dt, dx, dz);
+      else if (this.weapon === 'icicle') fireIcicle(this, dt, p);
       else {
         const { hits, ice } = this.trace(dx, dz, BEAM.range, BEAM.width);
         if (hits[0]) this.damage(hits[0].e, BEAM.dps * dt, { beam: true });
@@ -392,6 +401,7 @@ export class Sim {
     if (input.roar && p.roarCd <= 0) {
       p.roarCd = ROAR.cooldown;
       this.emit('roar', { r: ROAR.radius });
+      if (this.level.icicles) shakeIcicles(this, p.x, p.z);
       for (const e of this.enemies) {
         if (Math.hypot(e.x - p.x, e.z - p.z) > ROAR.radius + e.r || !targetable(e)) continue;
         if (!e.def.boss) e.stun = ROAR.stun;
@@ -600,14 +610,18 @@ export class Sim {
   dropIce(x, z) {
     const o = { id: this.nextId++, x, z, t: 0 };
     this.falling.push(o);
-    this.emit('mark', { x, y: seaHeight(this.level, x, z), z, r: WHALE.bombRadius, time: WHALE.bombTime });
+    this.emit('mark', { x, y: this.waterline(x, z), z, r: WHALE.bombRadius, time: WHALE.bombTime });
+  }
+  /** The sea's surface, or the floor in a cave. */
+  waterline(x, z) {
+    return this.level.kind === 'cave' ? surfaceAt(this.level, x, z).height : seaHeight(this.level, x, z);
   }
   updateFalling(dt) {
     const p = this.player;
     for (const o of this.falling) {
       o.t += dt;
       if (o.t < WHALE.bombTime) continue;
-      const y = seaHeight(this.level, o.x, o.z);
+      const y = this.waterline(o.x, o.z);
       this.emit('iceFall', { x: o.x, y, z: o.z });
       if (Math.hypot(p.x - o.x, p.z - o.z) < WHALE.bombRadius && p.y - y < 2) this.hurtPlayer(WHALE.bombDamage, o);
     }

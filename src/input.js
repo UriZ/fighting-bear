@@ -81,7 +81,7 @@ export class Input {
     const out = {
       moveX: x, moveZ: z, aimX: aim.x, aimZ: aim.z, fire: this.fire || this.touch.firing || this.keys.has('KeyJ'),
       blast: hit('Blast', 'KeyF', 'KeyK'), claw: hit('KeyE'), roar: hit('KeyQ'), jump: hit('Space'), dash: hit('ShiftLeft', 'ShiftRight'),
-      weapon: hit('Digit1') ? 'laser' : hit('Digit2') ? 'mega' : hit('Digit3') ? 'freeze' : hit('Digit4') ? 'missile' : null,
+      weapon: hit('Digit1') ? 'laser' : hit('Digit2') ? 'mega' : hit('Digit3') ? 'freeze' : hit('Digit4') ? 'missile' : hit('Digit5') ? 'icicle' : null,
       swap: hit('KeyR', 'Swap') ? 1 : (this.swap ?? 0), aiming: !!this.aiming, shades: hit('KeyV'), belt: hit('KeyB'),
       rise: (held('Space') || this.touch.up ? 1 : 0) - (held('KeyC', 'KeyX') || this.touch.down ? 1 : 0),
     };
