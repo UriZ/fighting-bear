@@ -3,13 +3,14 @@ import { SWIM_Y, buildWorld, floeAt, pushOut, rayHit, surfaceAt } from './world.
 import { BEAM, BLAST, CLAW, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, WEAPONS } from './tuning.js';
 import { mount, updateRide } from './ride.js';
 import { updateMissiles } from './missiles.js';
+import { updateBelt } from './belt.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
 
 export const STEP = 1 / 60;
 export const NO_INPUT = Object.freeze({
   moveX: 0, moveZ: 0, aimX: 0, aimZ: -100, fire: false, blast: false, claw: false, roar: false, jump: false, dash: false,
   /** `weapon` picks one by name, `swap` steps through them; `aiming` means the aim is deliberate. */
-  weapon: null, swap: 0, aiming: false, shades: false,
+  weapon: null, swap: 0, aiming: false, shades: false, belt: false,
 });
 
 /**
@@ -17,7 +18,7 @@ export const NO_INPUT = Object.freeze({
  * `events`; nothing here knows about three.js, so it can be tested headless.
  */
 export class Sim {
-  constructor(level, { seed = 7, weapons = ['laser'], shades = false } = {}) {
+  constructor(level, { seed = 7, weapons = ['laser'], shades = false, belt = false } = {}) {
     this.source = level;
     this.level = buildWorld(level);
     this.rng = createRng(seed);
@@ -39,10 +40,13 @@ export class Sim {
     this.score = 0;
     this.weapons = [...weapons];
     this.weapon = this.weapons.at(-1);
-    this.pickups = (this.level.pickups ?? []).map((o, i) => ({ ...o, id: `w${i}` })).filter((o) => !(shades && o.gear === 'shades'));
+    this.pickups = (this.level.pickups ?? []).map((o, i) => ({ ...o, id: `w${i}` })).filter((o) => !(shades && o.gear === 'shades') && !(belt && o.gear === 'belt'));
     /** Infrared shades: whether he has found them, and whether they're over his eyes. */
     this.shades = shades;
     this.infrared = false;
+    /** The shock belt, and the wave running out from it: `{ r, hit }`. */
+    this.belt = belt;
+    this.pulse = null;
     if (this.level.board) this.pickups.push({ ...this.level.board, id: 'board', board: true });
     this.spawned = 0;
     this.check = null;
@@ -70,6 +74,7 @@ export class Sim {
       radius: PLAYER.radius, hp: PLAYER.hp, heat: 0, overheated: false, firing: false, beamEnd: null,
       blastCd: 0, clawCd: 0, clawT: 0, roarCd: 0, dashCd: 0, dashT: 0, dashX: 0, dashZ: 0, invuln: 1,
       grounded: true, swimming: false, shotT: 0, riding: false,
+      beltCd: 0, beltT: 0,
       ammo: MISSILE.salvo, reload: 0, salvo: false, launchT: 0, trigger: null,
     };
   }
@@ -90,6 +95,7 @@ export class Sim {
     this.bolts = [];
     this.missiles = [];
     this.locks = [];
+    this.pulse = null;
     this.active = false;
     this.wave = 0;
     this.phase = 'playing';
@@ -316,6 +322,7 @@ export class Sim {
       this.equip(this.weapons[(this.weapons.indexOf(this.weapon) + Math.sign(input.swap) + n) % n]);
     }
     updateMissiles(this, dt, input.fire);
+    updateBelt(this, dt, input.belt);
     p.firing = input.fire && !p.overheated && this.weapon !== 'missile';
     if (p.firing) {
       p.heat += WEAPONS[this.weapon].heat * dt;
@@ -429,7 +436,10 @@ export class Sim {
         this.shades = this.infrared = true;
         this.emit('pickup', { gear: 'shades', x: o.x, z: o.z });
       }
-      else {
+      else if (o.gear === 'belt') {
+        this.belt = true;
+        this.emit('pickup', { gear: 'belt', x: o.x, z: o.z });
+      } else {
         if (!this.weapons.includes(o.weapon)) this.weapons.push(o.weapon);
         p.heat = 0;
         p.overheated = false;

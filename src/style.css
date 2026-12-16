@@ -11,22 +11,22 @@ body.playing { cursor: none; }
 #reticle.lock { border-color: #fff transparent; }
 
 /* Missile sight: a wider ring, with a pip for each missile left. */
-#reticle.sight { width: 58px; height: 58px; margin: -29px; border-color: var(--ember) transparent; filter: drop-shadow(0 0 6px #ff6a2c); }
+#reticle.sight { width: 58px; height: 58px; margin: -29px; border-color: var(--ember) transparent; filter: none; }
 #reticle.sight i { inset: 26px; }
 #reticle .pips { display: none; }
 #reticle.sight .pips { position: absolute; left: 50%; top: calc(100% + 8px); display: flex; gap: 4px; transform: translateX(-50%); }
 .pips u { width: 6px; height: 13px; border-radius: 3px 3px 1px 1px; background: #dff1fb33; }
 #reticle[data-ammo='4'] .pips u, #reticle[data-ammo='3'] .pips u:nth-child(n + 2), #reticle[data-ammo='2'] .pips u:nth-child(n + 3), #reticle[data-ammo='1'] .pips u:nth-child(n + 4) { background: var(--ember); }
 #reticle[data-ammo='0'] .pips u { background: linear-gradient(0deg, var(--ember) calc(var(--load) * 100%), #dff1fb33 0); }
-#locks div { --c: var(--ember); position: absolute; left: 0; top: 0; filter: drop-shadow(0 0 5px #04101f) drop-shadow(0 0 7px var(--c)); }
+#locks div { --c: var(--ember); position: absolute; left: 0; top: 0; will-change: transform; } /* no filters here: redrawing a glow that moves every frame costs more than the whole 3D scene */
 #locks i { position: absolute; width: 28%; height: 28%; border: 0 solid var(--c); }
 #locks i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; }
 #locks i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; }
 #locks i:nth-child(3) { right: 0; bottom: 0; border-width: 0 3px 3px 0; }
 #locks i:nth-child(4) { left: 0; bottom: 0; border-width: 0 0 3px 3px; }
-#locks .on { --c: #ff3b24; animation: snap .22s; }
+#locks .on { --c: #ff3b24; background: radial-gradient(closest-side, transparent 60%, #ff3b2438); animation: snap .22s; }
 #locks .on i { border-color: #ff3b24; }
-#locks .hunted i { border-radius: 2px; animation: blink .18s steps(2) infinite; }
+#locks .hunted { animation: blink .18s steps(2) infinite; }
 #locks b { position: absolute; left: 50%; bottom: calc(100% + 3px); transform: translateX(-50%); font: 800 italic 17px/1 'Barlow Condensed', sans-serif; color: #fff; white-space: nowrap; }
 @keyframes snap { 0% { scale: 1.35; } 60% { scale: .9; } 100% { scale: 1; } }
 @keyframes blink { 50% { opacity: .35; } }
@@ -43,8 +43,10 @@ body.playing { cursor: none; }
 .row { margin-bottom: 8px; }
 .row span { font-size: 17px; }
 #skills { display: flex; gap: 8px; margin-top: 14px; }
-#skills div { --k: 1; flex: 1; padding: 6px 8px 5px; font-size: 18px; line-height: 1.15; background: linear-gradient(90deg, #17446ab8 calc(var(--k) * 100%), #061424a0 0); box-shadow: inset 0 -3px 0 #dff1fb33; }
+#skills div { --k: 1; flex: 1 1 auto; padding: 6px 8px 5px; font-size: 18px; line-height: 1.15; background: linear-gradient(90deg, #17446ab8 calc(var(--k) * 100%), #061424a0 0); box-shadow: inset 0 -3px 0 #dff1fb33; }
+#skills kbd { white-space: nowrap; }
 #skills div.ready { box-shadow: inset 0 -3px 0 var(--cyan); }
+#skills [data-k=belt].ready { box-shadow: inset 0 -3px 0 #ffe04a; }
 #skills [data-k=blast].ready { box-shadow: inset 0 -3px 0 var(--magenta); }
 kbd { display: block; font: 500 14px 'Barlow Condensed', sans-serif; opacity: .85; }
 #journey { position: absolute; top: 24px; left: 32px; right: 32px; display: flex; align-items: center; gap: 16px; font-size: 20px; }
@@ -118,10 +120,12 @@ dt { opacity: .82; font-weight: 500; }
 #pad [data-t=dash] { --x: 108; --y: 190; }
 #pad [data-t=swap] { --x: 189; --y: 158; box-shadow: inset 0 0 0 2px var(--ember); }
 #pad [data-t=shades] { --x: 214; --y: 27; }
+#pad [data-t=belt] { --x: 172; --y: 219; }
 #pad [data-t=shades].on { background: #8c1a1ec0; box-shadow: inset 0 0 0 2px #ff5a45; }
 /* Cooldowns fill from the bottom. */
 #pad [data-k] { --k: 1; background: linear-gradient(0deg, #17446ad0 calc(var(--k) * 100%), #061424b0 0); }
 #pad [data-k].ready { box-shadow: inset 0 0 0 2px var(--cyan); }
+#pad [data-k=belt].ready { box-shadow: inset 0 0 0 2px #ffe04a; }
 #pad [data-k=blast].ready { box-shadow: inset 0 0 0 2px var(--magenta); }
 #touch button.down { background: #5fe0ffb0; }
 #pausebtn, #soundbtn { width: 46px; height: 46px; top: var(--t); right: var(--r); font-size: 13px; }

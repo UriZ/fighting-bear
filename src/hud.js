@@ -1,4 +1,4 @@
-import { BLAST, CLAW, PLAYER, RIDE, ROAR, WEAPONS } from './sim/tuning.js';
+import { BELT, BLAST, CLAW, PLAYER, RIDE, ROAR, WEAPONS } from './sim/tuning.js';
 
 const $ = (s) => document.querySelector(s);
 const scaleX = (el, k) => (el.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`);
@@ -19,7 +19,7 @@ export class Hud {
       return m;
     });
     this.skills = [...document.querySelectorAll('[data-k]')];
-    this.cool = { blast: ['blastCd', BLAST.cooldown], claw: ['clawCd', CLAW.cooldown], roar: ['roarCd', ROAR.cooldown], dash: ['dashCd', PLAYER.dashCooldown] };
+    this.cool = { blast: ['blastCd', BLAST.cooldown], claw: ['clawCd', CLAW.cooldown], roar: ['roarCd', ROAR.cooldown], dash: ['dashCd', PLAYER.dashCooldown], belt: ['beltCd', BELT.cooldown] };
   }
   show(id) {
     for (const s of ['title', 'pause', 'dead', 'won']) $(`#${s}`).hidden = s !== id;
@@ -99,6 +99,7 @@ export class Hud {
       el.hidden = !sim.shades;
       el.classList.toggle('on', sim.infrared);
     }
+    for (const el of document.querySelectorAll('[data-k=belt]')) el.hidden = !sim.belt;
     $('[data-t=swap]').hidden = sim.weapons.length < 2;
     $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].short ?? WEAPONS[sim.weapon].name.split(' ')[0];
     const board = sim.pickups.some((o) => o.board);

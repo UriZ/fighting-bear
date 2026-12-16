@@ -27,7 +27,7 @@ describe('infrared shades', () => {
       s.placePlayer({ x, z });
       s.update(STEP, NO_INPUT);
       expect([s.shades, s.infrared, s.weapon]).toEqual([true, true, weapon]);
-      expect(s.pickups.some((q) => q.gear)).toBe(false);
+      expect(s.pickups.some((q) => q.gear === 'shades')).toBe(false);
     }
   });
   it('lift and lower at a press', () => {
@@ -41,7 +41,7 @@ describe('infrared shades', () => {
   });
   it('come along to the next level and survive a fall', () => {
     const s = new Sim(LEVELS[1], { shades: true });
-    expect(s.pickups.some((q) => q.gear)).toBe(false);
+    expect(s.pickups.some((q) => q.gear === 'shades')).toBe(false);
     s.phase = 'dead';
     s.respawn();
     expect(s.shades).toBe(true);

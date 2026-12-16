@@ -35,6 +35,7 @@ let overT = 0;
 let current = 0; // index into LEVELS
 let arsenal = ['laser']; // weapons carried from one level to the next
 let shades = false; // and the infrared shades
+let belt = false; // and the shock belt
 const ray = new THREE.Raycaster();
 const aim = new THREE.Vector3();
 const mark = new THREE.Vector3();
@@ -120,7 +121,7 @@ function start(n = current) {
   current = n;
   const level = LEVELS[n];
   view.setLevel(level);
-  sim = new Sim(level, { seed: (Math.random() * 1e9) | 0, weapons: arsenal, shades });
+  sim = new Sim(level, { seed: (Math.random() * 1e9) | 0, weapons: arsenal, shades, belt });
   view.env.gates.forEach((g) => (g.t = -1));
   view.beginPlay(sim);
   resume();
@@ -176,6 +177,7 @@ function tick(raw) {
       if (sim.phase === 'won') {
         arsenal = [...sim.weapons];
         shades = sim.shades;
+        belt = sim.belt;
         const next = current + 1 < LEVELS.length;
         $('#again').textContent = next ? `Next: ${LEVELS[current + 1].name}` : 'Play again';
         $('#again').onclick = () => start(next ? current + 1 : 0);

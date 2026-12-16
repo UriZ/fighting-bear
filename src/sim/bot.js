@@ -53,6 +53,7 @@ export function botInput(sim) {
     input.fire = p.heat < 0.93;
     input.blast = true;
     input.claw = target.d < 4;
+    input.belt = near.filter((n) => n.d < 15).length >= 2;
     input.roar = near.filter((n) => n.d < 8).length >= 2;
   }
   for (const e of sim.enemies) {

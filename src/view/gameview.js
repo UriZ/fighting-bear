@@ -10,9 +10,10 @@ import { ENEMY } from '../sim/tuning.js';
 import { PenguinView, WalrusView, createGun, createSnowboard } from './arctic.js';
 import { createRng } from '../sim/math.js';
 import { courseX, slopeHeight } from '../sim/slope.js';
-import { WEAPONS } from '../sim/tuning.js';
+import { BELT, WEAPONS } from '../sim/tuning.js';
 import { framing } from './framing.js';
 import { MissileFlight, createPod } from './missiles.js';
+import { SHOCK, ShockWave, Stars, createBelt } from './belt.js';
 import { Calls, heard } from '../calls.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a';
@@ -77,6 +78,8 @@ export class GameView {
     this.bear.group.add(this.slash.mesh);
     for (const k of ['mega', 'freeze']) this.bear.addGun(k, createGun(k));
     this.flight = new MissileFlight(scene);
+    this.wave = new ShockWave(scene);
+    this.stars = new Stars(scene);
     this.lightR = new THREE.PointLight(CYAN, 0, 16, 1.6);
     this.lightL = new THREE.PointLight(MAGENTA, 0, 20, 1.6);
     this.lightE = new THREE.PointLight(CYAN, 0, 14, 1.6);
@@ -131,7 +134,7 @@ export class GameView {
     const ring = ['wave', 'mark'];
     ring.forEach((k) => this.rings.add(0, 0, 0, 1, 0.01, '#fff', k));
     const spare = this.env.warmIce();
-    extras.push(this.fishView(), spare);
+    extras.push(this.fishView(), spare, this.stars.make());
     this.scene.add(...extras);
     const saved = [];
     this.scene.traverse((o) => {
@@ -280,6 +283,8 @@ export class GameView {
     this.carved = 0;
     this.rings.clear();
     this.flight.clear();
+    this.stars.clear();
+    this.wave.mesh.visible = false;
     this.boomT = 0;
     this.hurt = this.shake = this.blastT = 0;
     this.calls.reset();
@@ -383,6 +388,12 @@ export class GameView {
         a.play(ev.on ? 'shadesOn' : 'shadesOff');
         break;
       case 'pickup':
+        if (ev.gear === 'belt') {
+          hud.banner('Shock belt', document.body.classList.contains('touch') ? 'Tap Shock to stun everyone near you' : 'Press B to stun everyone near you');
+          this.sparks.burst(at.setY(p.y + 1.2), 50, { color: SHOCK, power: 4, speed: 6, up: 4, size: 0.1, life: 0.8 });
+          a.play('pickup');
+          break;
+        }
         if (ev.gear) {
           hud.banner('Infrared shades', document.body.classList.contains('touch') ? 'See enemies through the ice. Tap Shades to lift them' : 'See enemies through the ice. Press V to lift them');
           this.sparks.burst(at.setY(p.y + 1.6), 40, { color: RED, power: 4, speed: 6, up: 4, size: 0.1, life: 0.8 });
@@ -395,6 +406,23 @@ export class GameView {
         a.play('pickup');
         break;
       case 'equip': a.play('equip'); break;
+      case 'beltPress': this.bear.trigger('press'); a.play('press'); break;
+      case 'pulse':
+        this.boom(at.clone().setY(p.y + 1.4), 26, '#ffe9a0');
+        this.sparks.burst(V(p.x, p.y + 1, p.z), 70, { color: SHOCK, power: 5, speed: 13, up: 3, size: 0.12, life: 0.6, drag: 2 });
+        if (!p.swimming) this.puffs.burst(V(p.x, p.y + 0.2, p.z), 60, { color: '#eef6fb', speed: 12, up: 3, size: 0.3, life: 0.8, drag: 2.5, gravity: 4, alpha: 0.7, grow: 1.4 });
+        else this.splash(p, 1.4);
+        this.shake = Math.max(this.shake, 1.1);
+        this.freeze = 0.06;
+        a.play('pulse');
+        break;
+      case 'shocked': {
+        const z = this.beasts.get(ev.id);
+        if (z) z.flash = 1;
+        this.sparks.burst(ev, 22, { color: SHOCK, power: 5, speed: 7, up: 4, size: 0.1, life: 0.5 });
+        a.play('zap');
+        break;
+      }
       case 'locking': a.play('locking'); break;
       case 'locked': a.play('locked'); break;
       case 'reloaded': if (sim.weapon === 'missile') a.play('equip'); break;
@@ -640,6 +668,8 @@ export class GameView {
     }
     bear.wield(sim.weapon);
     bear.ammo = p.ammo;
+    bear.belt.visible = sim.belt;
+    if (sim.belt) bear.belt.userData.show(1 - p.beltCd / BELT.cooldown, bear.pressed);
     bear.wear(sim.shades, sim.infrared, rawDt);
     this.look(sim.infrared, rawDt);
     // Real polar bears hardly show in infrared: their fur keeps the heat in.
@@ -720,6 +750,9 @@ export class GameView {
       this.lightE.color.set(this.boomColor);
       this.lightE.intensity = this.boomPower * this.boomT ** 2;
     } else this.lightE.color.set(CYAN);
+    const pulse = sim.pulse;
+    this.wave.update(_p.set(p.x, Math.max(p.y, 0) + 0.05, p.z), pulse?.r ?? 0, BELT.radius);
+    this.stars.update(sim.enemies.filter((e) => e.shock > 0 && !(e.frozen > 0)), t);
     this.flight.update(sim.missiles, dt, t, cam, this.sparks, this.puffs);
     this.lightR.position.copy(from);
     this.lightR.color.set(sim.weapon === 'mega' ? ORANGE : CYAN);
@@ -745,8 +778,18 @@ export class GameView {
       }
       if (e.frozen > 0) v.still ??= t;
       else v.still = undefined;
+      // Take last frame's sway off first: not every animal sets its own tilt, and it would add up.
+      v.group.rotation.x -= v.swayX ?? 0;
+      v.group.rotation.z -= v.swayZ ?? 0;
+      v.swayX = v.swayZ = 0;
       v.update(e, v.still ? 0 : dt, v.still ?? t);
       this.encase(e, v);
+      if (e.shock > 0 && !e.speed) {
+        // Reeling, with the odd spark still running over him.
+        v.group.rotation.z += v.swayZ = Math.sin(t * 4.5 + e.id) * 0.13;
+        v.group.rotation.x += v.swayX = Math.sin(t * 3.1 + e.id * 2) * 0.07;
+        if (Math.random() < 0.22) this.sparks.burst(V(e.x, e.y + e.def.center, e.z), 2, { color: Math.random() < 0.5 ? SHOCK : '#7cc8ff', power: 5, speed: 3, up: 2, size: 0.09, life: 0.25, spread: e.r, gravity: 0 });
+      }
       v.flash = Math.max(0, (v.flash ?? 0) - rawDt * 6);
       // Above zero glows hot from a hit; below zero turns icy blue.
       const hot = v.flash * 0.45, cold = e.frozen > 0 ? 0.3 : e.frost * 0.25;
@@ -922,14 +965,14 @@ export class GameView {
       live.add(o.id);
       let v = this.pickupViews.get(o.id);
       if (!v) {
-        v = o.gear ? createShades() : o.weapon === 'missile' ? createPod() : createGun(o.weapon);
-        v.scale.setScalar(o.gear ? 2.1 : 1.25);
+        v = o.gear === 'belt' ? createBelt() : o.gear ? createShades() : o.weapon === 'missile' ? createPod() : createGun(o.weapon);
+        v.scale.setScalar(o.gear === 'belt' ? 1.1 : o.gear ? 2.1 : 1.25);
         this.pickupViews.set(o.id, v);
         this.scene.add(v);
       }
       v.position.set(o.x, y + 1.35 + Math.sin(t * 2.2 + o.x) * 0.14, o.z);
       v.rotation.set(-0.25, t * 1.3, 0, 'YXZ');
-      if (Math.random() < 0.3) this.sparks.burst(V(o.x, y + 0.3, o.z), 1, { color: o.gear ? RED : o.weapon === 'freeze' ? FROSTY : ORANGE, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
+      if (Math.random() < 0.3) this.sparks.burst(V(o.x, y + 0.3, o.z), 1, { color: o.gear === 'belt' ? SHOCK : o.gear ? RED : o.weapon === 'freeze' ? FROSTY : ORANGE, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
     }
     for (const [id, v] of this.pickupViews)
       if (!live.has(id)) {

@@ -21,7 +21,7 @@ export function createEnemy(sim, spec) {
     yaw: 0, pitch: 0, hp: def.hp, maxHp: def.hp, r: def.r,
     state: START[spec.type] ?? (aquatic ? 'circle' : 'chase'), t: 0, kx: 0, kz: 0, stun: 0, hit: false, speed: 0,
     side: sim.rng() < 0.5 ? -1 : 1, wait: 1.2 + sim.rng() * 1.8, attacks: 0, summoned: false,
-    frost: 0, frozen: 0, calls: 0, lead: 2 + sim.rng() * 5, gap: 3 + sim.rng() * 2.5,
+    frost: 0, frozen: 0, shock: 0, calls: 0, lead: 2 + sim.rng() * 5, gap: 3 + sim.rng() * 2.5,
   };
 }
 
@@ -41,6 +41,28 @@ export function chill(sim, e, dt) {
   sim.emit('frozen', { id: e.id, x: e.x, y: e.y, z: e.z, r: e.r });
 }
 
+/** Moves that have to finish before a shock can hold him: nobody hangs in the air, and the orca doesn't stop out of sight. */
+const BUSY = [...FLYING, 'dive', 'mark', 'slide'];
+const CALM = { wolf: 'chase', alpha: 'chase', walrus: 'recover', king: 'recover', penguin: 'slide' };
+/** Shocked: he forgets what he was doing and sways on the spot. Swimmers float up. @returns true while he's held */
+function dazed(sim, e, dt) {
+  if (!(e.shock > 0)) return false;
+  if (BUSY.includes(e.state) && !(e.type === 'penguin' && e.state === 'slide')) {
+    e.hit = true; // a leap already begun passes harmlessly
+    return false;
+  }
+  if (e.state !== 'beached') e.state = CALM[e.type] ?? 'circle';
+  e.t = e.state === 'beached' ? e.t : 0;
+  e.shock = Math.max(0, e.shock - dt);
+  e.speed = 0;
+  e.pitch *= Math.exp(-5 * dt);
+  const { riding, z } = sim.player;
+  if (riding && !e.def.boss && e.z > z + 16) e.hp = 0; // left behind
+  if (!e.aquatic) e.y = surfaceAt(sim.level, e.x, e.z).height;
+  else if (e.state !== 'beached' && isWater(sim.level, e.x, e.z)) e.y = approach(e.y, -0.2, 5 * dt);
+  return true;
+}
+
 export function updateEnemy(sim, e, dt) {
   if (e.frozen > 0) {
     // Time stands still for him; he picks up where he left off.
@@ -53,6 +75,7 @@ export function updateEnemy(sim, e, dt) {
     }
     return;
   }
+  if (dazed(sim, e, dt)) return;
   e.chilled = Math.max(0, (e.chilled ?? 0) - dt);
   if (!e.chilled) e.frost = Math.max(0, e.frost - FROST.thaw * dt);
   dt *= 1 - 0.5 * e.frost; // slower as the frost bites

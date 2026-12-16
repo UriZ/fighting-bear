@@ -340,6 +340,14 @@ export class Audio {
       case 'whale': t({ f: 330, f2: 720, t: 0.7, g: 0.22, type: 'sine', attack: 0.15 }); t({ f: 720, f2: 190, t: 1.1, g: 0.22, type: 'sine', at: 0.65, attack: 0.1 }); break;
       case 'eat': t({ f: 520, f2: 790, t: 0.1, g: 0.14, type: 'triangle' }); t({ f: 790, f2: 1050, t: 0.13, g: 0.14, type: 'triangle', at: 0.09 }); break;
       case 'shot': t({ f: 1500, f2: 190, t: 0.09, g: 0.2, type: 'square', cut: 4200 }); n({ f: 3400, f2: 700, t: 0.07, g: 0.22 }); t({ f: 150, f2: 60, t: 0.07, g: 0.3, type: 'sine' }); break;
+      case 'press': n({ f: 2200, t: 0.04, g: 0.4, q: 3, at: 0.17 }); t({ f: 180, f2: 900, t: 0.2, g: 0.14, type: 'square', cut: 2500, attack: 0.08 }); break;
+      case 'pulse':
+        t({ f: 210, f2: 26, t: 0.9, g: 0.75, type: 'sine' });
+        n({ f: 900, f2: 4200, t: 0.55, g: 0.5, q: 0.6 });
+        for (let i = 0; i < 9; i++) n({ f: 3000 + Math.random() * 3500, t: 0.04, g: 0.35, q: 3, at: 0.05 + i * 0.05 + Math.random() * 0.03 });
+        t({ f: 1400, f2: 90, t: 0.6, g: 0.2, type: 'sawtooth', cut: 3500 });
+        break;
+      case 'zap': t({ f: 900, f2: 130, t: 0.18, g: 0.16, type: 'square', cut: 3200 }); n({ f: 4200, f2: 1800, t: 0.16, g: 0.25, q: 2 }); break;
       case 'locking': t({ f: 1150, t: 0.045, g: 0.12, type: 'square', cut: 4000 }); break;
       case 'locked': [0, 0.075].forEach((at) => t({ f: 1900, t: 0.06, g: 0.15, type: 'square', cut: 5000, at })); break;
       case 'launch': n({ f: 500, f2: 2600, t: 0.55, g: 0.5, q: 0.6, attack: 0.02 }); n({ f: 1800, f2: 350, t: 0.9, g: 0.2, q: 0.8, attack: 0.1, at: 0.15 }); t({ f: 170, f2: 55, t: 0.25, g: 0.4, type: 'sine' }); break;

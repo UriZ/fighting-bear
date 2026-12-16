@@ -4,6 +4,7 @@ import { Rig, bezier } from './rig.js';
 import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './materials.js';
 import { createShades } from './shades.js';
 import { createPod } from './missiles.js';
+import { createBelt } from './belt.js';
 
 const BONES = [
   { name: 'hips', pos: [0, 1.0, 0] },
@@ -26,6 +27,7 @@ const BONES = [
 ];
 
 const SHADES = [0, 2.535, 0.34];
+const BELT = [0, 0.98, -0.09];
 const POD = [0.66, 2.46, -0.08];
 const WHITE = '#ece8df';
 const CREAM = '#e4dccb';
@@ -169,6 +171,8 @@ const { damp, lerp, smoothstep: step, clamp } = THREE.MathUtils;
 
 /** Seconds for the whole claw attack. The paws meet their target at CLAW.windup (0.13). */
 const CLAW_TIME = 0.56;
+/** The belt: his paw reaches the button at BELT.windup (0.2), then he throws himself wide open. */
+const PRESS_TIME = 0.95;
 // Left paw's path: up and wide, over the top, then down and across. Mirrored for the right.
 const RAKE = [V(1.25, 2.95, 0.05), V(1.25, 2.7, 1.5), V(0.25, 1.35, 2.0), V(-0.42, 0.62, 1.0)];
 
@@ -201,8 +205,11 @@ export class BearView {
         return rig.attach('chest', pod, [POD[0] * x, POD[1], POD[2]]);
       });
       this.podUp = 0;
+      this.belt = createBelt();
+      this.belt.visible = false;
+      rig.attach('hips', this.belt, BELT);
     }
-    this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0, hold: 0, ride: 0, front: -1, grab: 0, kick: 0 };
+    this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, press: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0, hold: 0, ride: 0, front: -1, grab: 0, kick: 0 };
     this.guns = {};
     this.holder = new THREE.Group();
     this.group.add(this.holder);
@@ -419,7 +426,7 @@ export class BearView {
   update(dt, o) {
     const { bones: b, rest } = this.rig;
     const s = this.s;
-    for (const k of ['claw', 'roar', 'hurt', 'fireL']) s[k] = Math.max(0, s[k] - dt / { claw: CLAW_TIME, roar: 1.1, hurt: 0.35, fireL: 0.5 }[k]);
+    for (const k of ['claw', 'roar', 'hurt', 'fireL', 'press']) s[k] = Math.max(0, s[k] - dt / { claw: CLAW_TIME, roar: 1.1, hurt: 0.35, fireL: 0.5, press: PRESS_TIME }[k]);
     s.fireR = damp(s.fireR, o.fire ? 1 : 0, 18, dt);
     s.vx = damp(s.vx, o.vx, 12, dt);
     s.vz = damp(s.vz, o.vz, 12, dt);
@@ -443,6 +450,12 @@ export class BearView {
     const rear = step(ct, 0, 0.07) * (1 - step(ct, 0.085, 0.14));
     const slam = step(ct, 0.085, 0.15) * (1 - step(ct, 0.3, CLAW_TIME));
     const rake = step(ct, 0, 0.06) * (1 - step(ct, 0.32, CLAW_TIME));
+
+    // Belt: curl over the button, then burst open with the wave.
+    const pt = s.press > 0 ? (1 - s.press) * PRESS_TIME : 9;
+    const curl = step(pt, 0, 0.13) * (1 - step(pt, 0.22, 0.32));
+    const burst = step(pt, 0.23, 0.34) * (1 - step(pt, 0.6, PRESS_TIME));
+    this.pressed = curl;
 
     // Swimming: `cruise` goes from treading water to a full stroke, `turn` points the body along the travel.
     const back = s.vz < -0.4 * speed ? -1 : 1;
@@ -493,6 +506,13 @@ export class BearView {
       b.neck.rotation.x -= drive * 0.36 - rear * 0.12;
       b.head.rotation.x -= drive * 0.3 - rear * 0.16;
       b.head.rotation.y -= twist * 0.7;
+    }
+    if (curl || burst) {
+      b.spine.rotation.x += curl * 0.2 - burst * 0.16;
+      b.chest.rotation.x += curl * 0.22 - burst * 0.26;
+      b.head.rotation.x += curl * 0.35 - burst * 0.3;
+      b.hips.position.y -= curl * 0.08;
+      b.jaw.rotation.x += burst * 0.16;
     }
     if (hero) {
       b.hips.rotation.set(0.16, -0.06, -0.03);
@@ -589,6 +609,13 @@ export class BearView {
         hand.lerp(_a, rd * (1 - up) * (1 - rake));
       }
       if (held > 0.01) hand.lerp(_b.copy(this.gun.userData.grips[side]).applyMatrix4(this.holder.matrix), held);
+      if (curl || burst) {
+        // Right paw on the button, the other out wide; then both arms flung open.
+        _a.copy(BUTTON).applyQuaternion(b.hips.quaternion).add(b.hips.position);
+        if (x > 0) _a.set(1.0, 1.3, 0.35);
+        hand.lerp(_a, curl);
+        hand.lerp(_b.set(1.25 * x, 2.05, 0.2), burst);
+      }
       if (hero) hand.copy(side === 'R' ? V(-0.86, 1.22, 0.78) : V(0.98, 1.78, 0.78));
       this.rig.reach(`arm${side}`, hand, _a.set(x, -0.55 + sw * (1 - up) * 0.75, -0.35));
       b[`hand${side}`].rotateX(-0.25 - up * 0.2 + rake * (k * 1.7 - 0.9) + sw * (1 - up) * cr * 0.6);
@@ -613,4 +640,5 @@ export class BearView {
   }
 }
 const _q = new THREE.Quaternion(), _g = new THREE.Quaternion(), _h = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const BUTTON = V(-0.06, BELT[1] - 1.0 + 0.04, 0.86);
 const _a = V(0, 0, 0), _b = V(0, 0, 0), UP = V(0, 1, 0);
