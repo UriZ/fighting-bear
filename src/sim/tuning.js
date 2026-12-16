@@ -34,6 +34,16 @@ export const RIDE = {
   cruise: 19, tuck: 24, brake: 11, slowest: 7, boostSpeed: 31, push: 7, steer: 13, airSteer: 7,
   pop: 8, lipPop: 11, spinRate: 9.5, boostTime: 1.3, dashTime: 0.7, dashCooldown: 2.4, trickHeal: 6, crashDamage: 8, assist: 0.5,
 };
+/** Steering freely on the jet ski, round the whale. `bump` is what a big iceberg does to him. */
+export const JET = { speed: 17, idle: 6, accel: 30, boost: 27, turn: 4.2, bump: 6, bounce: 13 };
+/** Sharks and orcas racing the jet ski: how they leap across his bow. */
+export const CHASE = { windup: 0.6, leapTime: 0.95, peak: 2.7, sprint: 13 };
+/** Leviathan. `stalk` is how long his shadow follows the bear, `warn` how long it stays put before he bursts out. */
+export const WHALE = {
+  orbit: 25, rest: 2.6, inhale: 0.9, bombTime: 1.5, bombRadius: 2.7, bombDamage: 11,
+  stalk: 1.4, warn: 1.15, burstRadius: 5.5, burstDamage: 24, leapTime: 1.9, tired: 3.4,
+  waveSpeed: 14, waveReach: 30, waveDamage: 12,
+};
 /** `windup` is press to impact, matched by the swing in view/bear.js. `lunge` is a speed, held for `lungeTime`. */
 export const CLAW = { damage: 48, reach: 4.1, arc: 1.35, cooldown: 0.6, knock: 14, windup: 0.13, lunge: 5.5, lungeTime: 0.18 };
 export const ROAR = { radius: 10, stun: 2.2, cooldown: 10, damage: 8 };
@@ -69,6 +79,7 @@ export const ENEMY = {
     boss: true, hp: 2000, r: 2.2, speed: 14, turn: 1.6, damage: 22, sight: 99, windup: 0.8, chargeTime: 1.5, recover: 1.5,
     slamDamage: 24, slamRadius: 7.5, center: 1.5, scale: 1.8, fish: 0,
   },
+  whale: { boss: true, hp: 2900, r: 2.5, half: 6.2, speed: 9, damage: 22, windup: 1.2, ram: 23, ramTime: 1.9, center: 0.9, scale: 1, fish: 0 },
   // Under the ice.
   diver: { hp: 44, r: 0.6, speed: 9, turn: 3.4, damage: 9, windup: 0.5, dart: 19, dartTime: 0.85, center: 0.4, scale: 1, fish: 1 },
   eel: { hp: 120, r: 0.8, speed: 6, turn: 2.6, damage: 13, charge: 1.25, fix: 0.5, zapTime: 0.3, reach: 17, width: 0.75, nose: 1.4, center: 0, scale: 1, fish: 1 },

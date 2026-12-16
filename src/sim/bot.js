@@ -34,10 +34,27 @@ export function botInput(sim) {
   input.aimX = gx;
   input.aimZ = gz;
 
-  if (p.riding) {
+  if (p.riding && sim.active) {
+    // Round the whale, off the marks, and over his wave.
+    const c = enc.arena, boss = sim.enemies.find((e) => e.def.boss) ?? c;
+    const a = Math.atan2(p.x - c.x, p.z - c.z) + 0.6;
+    let x = c.x + Math.sin(a) * 30 - p.x, z = c.z + Math.cos(a) * 30 - p.z;
+    const n = Math.hypot(x, z) || 1;
+    [x, z] = [x / n, z / n];
+    const shy = [...sim.falling.map((o) => [o, 5]), ...sim.level.obstacles.map((o) => [o, o.r + 4]), ...(boss.state === 'mark' || boss.state === 'ram' ? [[boss, 12]] : [])];
+    for (const [o, r] of shy) {
+      const d = Math.hypot(p.x - o.x, p.z - o.z) || 1;
+      if (d < r) [x, z] = [x + ((p.x - o.x) / d) * 1.5, z + ((p.z - o.z) / d) * 1.5];
+    }
+    [input.moveX, input.moveZ] = [x, z];
+    if (boss.state === 'ram' || boss.state === 'mark') input.dash = true;
+    if (boss.wave && Math.abs(Math.hypot(p.x - boss.wx, p.z - boss.wz) - boss.wave) < 4) input.jump = true;
+  } else if (p.riding) {
     const ahead = p.z - 14;
     let want = courseX(sim.level, ahead) + (pipeAt(sim.level, p.z) > 0.5 ? Math.sin(sim.time * 2.2) * 9 : 0);
     for (const o of sim.level.obstacles) if (o.kind === 'cover' && o.z < p.z && o.z > p.z - 26 && Math.abs(o.x - want) < o.r + 2) want += o.x > want ? -5 : 5;
+    if (sim.level.kind === 'ocean')
+      for (const o of sim.level.obstacles) if (o.kind === 'berg' && o.z < p.z && o.z > p.z - 34 && Math.abs(o.x - want) < o.r + 2.5 && Math.abs(o.x - courseX(sim.level, o.z)) < 12) want = o.x + (o.x > courseX(sim.level, o.z) ? -1 : 1) * (o.r + 3.5);
     input.moveX = Math.max(-1, Math.min(1, (want - p.x) / 3));
     input.moveZ = 0;
     if (!p.grounded) [input.moveX, input.moveZ] = p.airLeft > 0.75 ? (sim.time % 2 < 1 ? [0, 1] : [1, 0]) : [0, 0];

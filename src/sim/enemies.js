@@ -1,4 +1,5 @@
 import { updateDeep } from './deepbeasts.js';
+import { updateChaser, updateWhale } from './seabeasts.js';
 import { updatePenguin, updateWalrus } from './slopebeasts.js';
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { FLOE_TOP, isWater, pushOut, rayHit, surfaceAt } from './world.js';
@@ -30,7 +31,7 @@ export function createEnemy(sim, spec) {
 
 /** Deeply submerged animals can't be hit. */
 export const targetable = (e) => e.hp > 0 && (!e.aquatic || e.y > -1.5);
-export const damageScale = (e) => (e.frozen > 0 ? FROST.brittle : 1) * (e.state === 'beached' || (e.state === 'leap' && e.type !== 'orca') ? 1.5 : 1);
+export const damageScale = (e) => (e.frozen > 0 ? FROST.brittle : 1) * (e.state === 'beached' || e.state === 'tired' || (e.state === 'leap' && !e.def.boss) ? 1.5 : 1);
 
 const FLYING = ['leap', 'lunge', 'hop', 'dart', 'ram'];
 /** Ice ray: frost builds up until he's frozen solid, but never in mid-leap. */
@@ -86,6 +87,8 @@ export function updateEnemy(sim, e, dt) {
   dt *= 1 - 0.5 * e.frost; // slower as the frost bites
   e.t += dt;
   if (DEEP.includes(e.type)) updateDeep(sim, e, dt);
+  else if (e.type === 'whale') updateWhale(sim, e, dt);
+  else if (sim.level.kind === 'ocean' && sim.player.riding && !sim.active) updateChaser(sim, e, dt);
   else if (e.type === 'orca') updateOrca(sim, e, dt);
   else if (e.type === 'penguin') updatePenguin(sim, e, dt);
   else if (e.type === 'walrus' || e.type === 'king') updateWalrus(sim, e, dt);

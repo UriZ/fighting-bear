@@ -1,9 +1,12 @@
 import { approach, clamp } from './math.js';
-import { PIPE, courseX, pipeAt, slopeHeight } from './slope.js';
-import { PLAYER, RIDE } from './tuning.js';
+import { PIPE, courseX, pipeAt } from './slope.js';
+import { laneHalf, rideHeight } from './sea.js';
+import { JET, PLAYER, RIDE } from './tuning.js';
+import { turnToward } from './math.js';
 
 const TAU = Math.PI * 2;
 
+/** Get on whatever this level has: the snowboard, or the jet ski. */
 export function mount(sim) {
   const p = sim.player;
   Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0 });
@@ -14,7 +17,7 @@ export function mount(sim) {
 /** Seconds until he comes down, by looking along the arc. */
 function airTime(sim, p) {
   for (let t = 0.1; t < 3; t += 0.1)
-    if (p.y + p.vy * t - (PLAYER.gravity * t * t) / 2 < slopeHeight(sim.level, p.x + p.vx * t, p.z + p.vz * t)) return t;
+    if (p.y + p.vy * t - (PLAYER.gravity * t * t) / 2 < rideHeight(sim.level, p.x + p.vx * t, p.z + p.vz * t)) return t;
   return 3;
 }
 
@@ -63,7 +66,32 @@ function land(sim, p) {
   Object.assign(p, { grounded: true, spin: 0, flip: 0, trick: null, done: [], grab: 0, grabbed: false, airT: 0, airLeft: 0 });
 }
 
-/** One step on the board. Gravity does the work; the player steers, brakes, jumps and shows off. */
+/** Out on the open water he goes wherever he's pointed. */
+function steerFree(p, dt, mx, mz) {
+  const len = Math.min(1, Math.hypot(mx, mz));
+  if (p.grounded) {
+    if (len > 0.15) p.heading = turnToward(p.heading, Math.atan2(mx, mz), JET.turn * dt);
+    const want = p.boost > 0 ? JET.boost : len > 0.15 ? Math.max(JET.idle, JET.speed * len) : JET.idle;
+    const k = Math.min(1, JET.accel * dt * 0.12);
+    p.vx += (Math.sin(p.heading) * want - p.vx) * k;
+    p.vz += (Math.cos(p.heading) * want - p.vz) * k;
+  }
+}
+
+/** Bounce off a berg too big to smash. */
+function bounce(sim, b) {
+  const p = sim.player;
+  const dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz) || 1, min = b.r + p.radius;
+  p.x = b.x + (dx / d) * min;
+  p.z = b.z + (dz / d) * min;
+  // Always thrown to the side as well, so he never gets stuck against one.
+  p.vx = (dx / d) * JET.bounce + (Math.abs(dx) < 1 ? JET.bounce * 0.6 : 0);
+  p.vz = p.vz * 0.45 + (dz / d) * 4;
+  sim.emit('bump', { x: b.x + (dx / d) * b.r, y: p.y + 0.8, z: b.z + (dz / d) * b.r });
+  sim.hurtPlayer(JET.bump, b);
+}
+
+/** One step on the board or the jet ski. Gravity does the work; the player steers, brakes, jumps and shows off. */
 export function updateRide(sim, dt, input) {
   const p = sim.player;
   const L = sim.level;
@@ -72,6 +100,7 @@ export function updateRide(sim, dt, input) {
   const mid = courseX(L, p.z);
   const drift = ((courseX(L, p.z - 0.5) - mid) / 0.5) * -p.vz; // sideways speed that follows the bend
   const u = p.x - mid;
+  const arena = L.kind === 'ocean' && sim.active ? sim.encounter.arena : null;
   p.boost = Math.max(0, p.boost - dt);
   if (input.dash && p.dashCd <= 0) {
     p.dashCd = RIDE.dashCooldown;
@@ -81,11 +110,14 @@ export function updateRide(sim, dt, input) {
   }
   const top = p.boost > 0 ? RIDE.boostSpeed : mz < -0.3 ? RIDE.tuck : mz > 0.3 ? RIDE.brake : RIDE.cruise;
 
-  if (p.grounded) {
+  if (arena) steerFree(p, dt, mx, mz);
+  else if (p.grounded) {
     const grip = pipe > 0.5 ? (Math.abs(mx) > 0.2 ? 3.4 : 0.35) : 5;
     p.vx += (drift + mx * RIDE.steer - p.vx) * (1 - Math.exp(-grip * dt));
     if (-p.vz < top) p.vz -= (p.boost > 0 ? 24 : RIDE.push) * dt;
     else p.vz = approach(p.vz, -top, (mz > 0.3 ? 16 : 6) * dt);
+  }
+  if (p.grounded) {
     if (input.jump) {
       p.vy = Math.max(p.vy, 0) + RIDE.pop;
       p.y += 0.05;
@@ -95,7 +127,9 @@ export function updateRide(sim, dt, input) {
   } else {
     p.airT += dt;
     p.airLeft -= dt;
-    if (pipe > 0.5 && Math.abs(u) > PIPE.lip - 1.2) p.vx = approach(p.vx, drift - Math.sign(u) * 3.2, 34 * dt); // back over the pipe, not onto the deck
+    if (arena) {
+      // He keeps the speed he left the water with.
+    } else if (pipe > 0.5 && Math.abs(u) > PIPE.lip - 1.2) p.vx = approach(p.vx, drift - Math.sign(u) * 3.2, 34 * dt); // back over the pipe, not onto the deck
     else p.vx = approach(p.vx, drift + mx * RIDE.airSteer, 12 * dt);
     if (p.trick) {
       const tr = p.trick;
@@ -121,16 +155,31 @@ export function updateRide(sim, dt, input) {
   p.x += p.vx * dt;
   p.z += p.vz * dt;
   p.y += p.vy * dt;
-  const half = pipe > 0.5 ? PIPE.lip + 1 : L.halfWidth;
+  const half = pipe > 0.5 ? PIPE.lip + 1 : laneHalf(L, p.z);
   const off = p.x - courseX(L, p.z);
-  if (Math.abs(off) > half) {
+  if (arena) {
+    const ax = p.x - arena.x, az = p.z - arena.z, d = Math.hypot(ax, az), max = arena.r - 1;
+    if (d > max) {
+      p.x = arena.x + (ax / d) * max;
+      p.z = arena.z + (az / d) * max;
+      const out = (p.vx * ax + p.vz * az) / d;
+      if (out > 0) {
+        p.vx -= (ax / d) * out;
+        p.vz -= (az / d) * out;
+      }
+    }
+  } else if (Math.abs(off) > half) {
     p.x -= off - Math.sign(off) * half;
     p.vx = drift;
   }
 
   // Ice in the way: he goes straight through it, and it hurts.
   for (const b of [...L.obstacles]) {
-    if (Math.abs(b.z - p.z) > 4 || Math.hypot(b.x - p.x, b.z - p.z) > b.r + p.radius || p.y > b.y + b.h) continue;
+    if (Math.abs(b.z - p.z) > b.r + 3 || Math.hypot(b.x - p.x, b.z - p.z) > b.r + p.radius || p.y > b.y + b.h) continue;
+    if (L.kind === 'ocean' && b.kind === 'berg') {
+      bounce(sim, b);
+      continue;
+    }
     sim.damageBlock(b, 1e4, false);
     if (p.boost <= 0) {
       sim.hurtPlayer(RIDE.crashDamage, { x: p.x, z: p.z });
@@ -138,7 +187,7 @@ export function updateRide(sim, dt, input) {
     }
   }
 
-  const ground = slopeHeight(L, p.x, p.z);
+  const ground = rideHeight(L, p.x, p.z);
   const gap = p.y - ground;
   const lip = pipe > 0.5 && Math.abs(p.x - courseX(L, p.z)) > PIPE.lip - 0.25 && Math.abs(p.vx - drift) > 4;
   if (p.grounded && (gap > 0.35 || lip)) {
@@ -152,8 +201,8 @@ export function updateRide(sim, dt, input) {
     p.y = gap < -1.2 ? p.y + 14 * dt : ground; // ease up the side of a ramp
     // Lose only the speed that points into the snow.
     const e = 0.25;
-    const hx = clamp((slopeHeight(L, p.x + e, p.z) - slopeHeight(L, p.x - e, p.z)) / (2 * e), -1.6, 1.6);
-    const hz = clamp((slopeHeight(L, p.x, p.z) - slopeHeight(L, p.x, p.z + 2 * e)) / (-2 * e), -1.2, 1.2);
+    const hx = clamp((rideHeight(L, p.x + e, p.z) - rideHeight(L, p.x - e, p.z)) / (2 * e), -1.6, 1.6);
+    const hz = clamp((rideHeight(L, p.x, p.z) - rideHeight(L, p.x, p.z + 2 * e)) / (-2 * e), -1.2, 1.2);
     const n = 1 / Math.sqrt(1 + hx * hx + hz * hz);
     const into = (-hx * p.vx + p.vy - hz * p.vz) * n;
     p.vx += hx * n * into;
@@ -162,9 +211,14 @@ export function updateRide(sim, dt, input) {
     p.tiltX = hx;
     p.tiltZ = hz;
   }
-  p.vz = Math.min(p.vz, -RIDE.slowest);
-  p.heading = Math.atan2(p.vx, p.vz);
-  p.lean += (clamp((p.vx - drift) / RIDE.steer, -1, 1) - p.lean) * (1 - Math.exp(-9 * dt));
+  if (!arena) {
+    p.vz = Math.min(p.vz, -RIDE.slowest);
+    p.heading = Math.atan2(p.vx, p.vz);
+  }
+  // In the arena he leans into the turn; otherwise by how hard he's going sideways.
+  const turn = arena ? clamp(Math.sin(p.heading - (p.lastHeading ?? p.heading)) / dt / -JET.turn, -1, 1) : clamp((p.vx - drift) / RIDE.steer, -1, 1);
+  p.lastHeading = p.heading;
+  p.lean += (turn - p.lean) * (1 - Math.exp(-9 * dt));
   if (!input.aiming && !input.fire && !input.blast) p.yaw = p.heading;
   if (p.z < L.rideEnd && p.grounded) {
     p.riding = false;

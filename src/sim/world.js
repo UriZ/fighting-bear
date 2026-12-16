@@ -2,6 +2,7 @@ import { createRng, smoothstep } from './math.js';
 import { ICE } from './tuning.js';
 import { seabedHeight } from './dive.js';
 import { courseX, slopeHeight, snowHeight } from './slope.js';
+import { laneHalf, seaHeight } from './sea.js';
 
 export const FLOE_TOP = 0.55;
 export const SWIM_Y = -1.05;
@@ -40,6 +41,7 @@ export function landHeight(level, x, z) {
 export function buildWorld(level) {
   if (level.kind === 'slope') return buildSlope(level);
   if (level.kind === 'deep') return buildDeep(level);
+  if (level.kind === 'ocean') return buildOcean(level);
   const rng = createRng(21);
   const blocks = level.obstacles.map((o) => ({ ...o, kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.7 + rng() * 1.2, hp: ICE.coverHp }));
   const arenas = level.encounters.filter((e) => e.arena).map((e) => e.arena);
@@ -75,6 +77,26 @@ function buildSlope(level) {
   };
 }
 
+/** Open sea: growlers to smash, great bergs to go round, and a wall of ice along both sides. */
+function buildOcean(level) {
+  const rng = createRng(57);
+  const place = (o) => ({ ...o, x: o.x + courseX(level, o.z) });
+  const blocks = level.obstacles.map((o) => ({ ...place(o), kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.4 + rng() * 1.2, hp: ICE.coverHp, y: -0.6 }));
+  const berg = (o, h) => blocks.push({ ...o, kind: 'berg', w: o.r * 2.3, d: o.r * 2.3, h, hp: Math.round(o.r * ICE.bergHpPerMetre), y: -1 });
+  for (const o of level.bergs) berg(place(o), 5 + rng() * 5);
+  for (let z = -16; z > level.rideEnd - 4; z -= 11 + rng() * 9)
+    for (const s of [-1, 1]) {
+      const r = 3.5 + rng() * 4;
+      berg({ x: courseX(level, z) + s * (laneHalf(level, z) + r + 1.5 + rng() * 6), z, r }, 6 + rng() * 13);
+    }
+  blocks.forEach((b, i) => Object.assign(b, { id: i + 1, maxHp: b.hp }));
+  return {
+    ...level, clock: 0, obstacles: blocks, cracks: [], holes: [],
+    floes: level.floes.map((f, i) => ({ ...f, id: i, strain: 0, gone: 0 })),
+    spawns: level.spawns.map(place), checkpoints: level.checkpoints.map(place),
+  };
+}
+
 /** Under water: pillars only, each reaching from the seabed into the ice above. */
 function buildDeep(level) {
   const rng = createRng(45);
@@ -97,7 +119,7 @@ export function surfaceAt(level, x, z) {
   }
   const h = landHeight(level, x, z);
   if (level.kind === 'slope' || level.kind === 'deep') return { kind: 'land', height: h };
-  return h > 0.05 ? { kind: 'land', height: h } : { kind: 'water', height: SWIM_Y };
+  return h > 0.05 ? { kind: 'land', height: h } : { kind: 'water', height: SWIM_Y + seaHeight(level, x, z) };
 }
 
 export const isWater = (level, x, z) => surfaceAt(level, x, z).kind === 'water';

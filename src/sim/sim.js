@@ -1,8 +1,10 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
 import { SWIM_Y, buildWorld, floeAt, pushOut, rayHit, surfaceAt } from './world.js';
-import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, SUB, WEAPONS } from './tuning.js';
+import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, SUB, WEAPONS, WHALE } from './tuning.js';
 import { diveRange, updateDepth } from './dive.js';
 import { mount, updateRide } from './ride.js';
+import { bodyDist } from './seabeasts.js';
+import { seaHeight } from './sea.js';
 import { updateMissiles } from './missiles.js';
 import { updateBelt } from './belt.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
@@ -52,6 +54,8 @@ export class Sim {
     this.pulse = null;
     /** The mini sub he holds on to under water. Once found it's his for the rest of the dive. */
     this.sub = false;
+    /** Ice falling out of the sky: `{ id, x, z, t }`. */
+    this.falling = [];
     if (this.level.board) this.pickups.push({ ...this.level.board, id: 'board', board: true });
     this.spawned = 0;
     this.check = null;
@@ -104,17 +108,23 @@ export class Sim {
     this.missiles = [];
     this.locks = [];
     this.pulse = null;
+    this.falling = [];
     this.active = false;
     this.wave = 0;
     this.phase = 'playing';
     this.level = buildWorld(this.source);
     const L = this.level;
-    if (L.kind === 'slope' && !wasActive) {
+    L.clock = this.time;
+    if (L.spawns && !wasActive) {
       const c = this.check;
       this.placePlayer(c ?? L.start);
       this.spawned = c ? L.spawns.filter((s) => s.at > c.z).length : 0;
       if (c) mount(this);
-    } else this.placePlayer(this.encounter?.checkpoint ?? L.encounters.at(-1).checkpoint);
+      else if (L.board && !this.pickups.some((o) => o.board)) this.pickups.push({ ...L.board, id: 'board', board: true });
+    } else {
+      this.placePlayer(this.encounter?.checkpoint ?? L.encounters.at(-1).checkpoint);
+      if (this.encounter?.mounted) mount(this);
+    }
     this.emit('respawn');
   }
 
@@ -122,6 +132,7 @@ export class Sim {
     if (this.phase !== 'playing') return;
     this.time += dt;
     this.stats.time += dt;
+    this.level.clock = this.time;
     this.updatePlayer(dt, input);
     this.updateWeapons(dt, input);
     for (const e of [...this.enemies]) {
@@ -133,11 +144,12 @@ export class Sim {
     }
     this.enemies = this.enemies.filter((e) => e.hp > 0);
     this.updateBolts(dt);
+    this.updateFalling(dt);
     this.updateIce(dt);
     this.updateFish(dt);
     this.updatePickups();
     if (input.shades && this.shades) this.wearShades(!this.infrared);
-    if (this.level.kind === 'slope') this.updateRun();
+    if (this.level.spawns) this.updateRun();
     this.updateEncounter(dt);
   }
 
@@ -194,7 +206,9 @@ export class Sim {
     pushOut(this.level, p, p.radius);
     p.x = clamp(p.x, -this.level.halfWidth, this.level.halfWidth);
     const enc = this.encounter;
-    p.z = clamp(p.z, enc ? enc.gateZ + 1.6 : this.level.home.z - 3, this.active ? enc.backZ : p.z < this.level.rideEnd ? this.level.rideEnd : this.level.maxZ);
+    // He can't swim off without the jet ski.
+    const board = this.pickups.find((o) => o.ride);
+    p.z = clamp(p.z, Math.max(enc ? enc.gateZ + 1.6 : this.level.home.z - 3, board ? board.z - 1 : -Infinity), this.active ? enc.backZ : p.z < this.level.rideEnd ? this.level.rideEnd : this.level.maxZ);
 
     if (p.diving) return updateDepth(this, dt, input);
     const surface = surfaceAt(this.level, p.x, p.z);
@@ -397,7 +411,8 @@ export class Sim {
     const ice = rayHit(this.level, p.x, p.z, dx, dz, reach);
     const hits = this.alongRay(dx, dz, ice.dist, width);
     const e = hits[0]?.e;
-    if (e) p.beamEnd = { x: e.x, y: e.y + e.def.center, z: e.z, id: e.id };
+    if (e?.def.half) p.beamEnd = { x: p.x + dx * hits[0].along, y: e.y + e.def.center, z: p.z + dz * hits[0].along, id: e.id };
+    else if (e) p.beamEnd = { x: e.x, y: e.y + e.def.center, z: e.z, id: e.id };
     else {
       const x = p.x + dx * ice.dist, z = p.z + dz * ice.dist;
       const y = this.level.kind === 'slope' ? Math.max(surfaceAt(this.level, x, z).height + 0.9, p.y - ice.dist * 0.35) : p.y + 0.9;
@@ -440,7 +455,7 @@ export class Sim {
   updatePickups() {
     const p = this.player;
     this.pickups = this.pickups.filter((o) => {
-      if (Math.hypot(o.x - p.x, o.z - p.z) > 1.9) return true;
+      if (Math.hypot(o.x - p.x, o.z - p.z) > (o.ride ? 3 : 1.9)) return true;
       if (o.board) mount(this);
       else if (o.gear === 'shades') {
         this.shades = this.infrared = true;
@@ -486,8 +501,8 @@ export class Sim {
     for (const e of this.enemies) {
       const ex = e.x - p.x;
       const ez = e.z - p.z;
-      const d = Math.hypot(ex, ez);
-      const off = Math.abs(wrapAngle(Math.atan2(ex, ez) - p.yaw));
+      const d = bodyDist(e, p.x, p.z);
+      const off = e.def.half ? 0 : Math.abs(wrapAngle(Math.atan2(ex, ez) - p.yaw));
       if (!targetable(e) || d > CLAW.reach + e.r || (off > CLAW.arc && d > e.r + 0.5)) continue;
       this.damage(e, CLAW.damage, { kx: (ex / (d || 1)) * CLAW.knock, kz: (ez / (d || 1)) * CLAW.knock });
       hits++;
@@ -517,12 +532,18 @@ export class Sim {
     const out = [];
     for (const e of this.enemies) {
       if (!targetable(e)) continue;
-      const ex = e.x - p.x;
-      const ez = e.z - p.z;
-      const along = ex * dx + ez * dz;
-      if (along < -e.r || along - e.r > range) continue;
-      const perp = Math.abs(ex * dz - ez * dx);
-      if (perp < e.r + width + (p.riding ? RIDE.assist : 0) + Math.max(0, along) * BEAM.assist) out.push({ e, along });
+      // A whale is hit anywhere along his back.
+      const half = e.def.half ?? 0;
+      let best = null;
+      for (let k = -half; k <= half; k += 2) {
+        const ex = e.x + Math.sin(e.yaw) * k - p.x;
+        const ez = e.z + Math.cos(e.yaw) * k - p.z;
+        const along = ex * dx + ez * dz;
+        if (along < -e.r || along - e.r > range) continue;
+        const perp = Math.abs(ex * dz - ez * dx);
+        if (perp < e.r + width + (p.riding ? RIDE.assist : 0) + Math.max(0, along) * BEAM.assist && (best === null || along < best)) best = along;
+      }
+      if (best !== null) out.push({ e, along: best });
     }
     return out.sort((a, b) => a.along - b.along);
   }
@@ -562,10 +583,29 @@ export class Sim {
     const s = e.def.boltSpeed;
     const b = {
       id: this.nextId++, x: e.x + Math.sin(a) * 1.2, y, z: e.z + Math.cos(a) * 1.2,
-      vx: Math.sin(a) * s, vy: ((p.y + 1.2 - y) / dist) * s, vz: Math.cos(a) * s, t: 0, damage: e.def.boltDamage,
+      // From one racing boat to another, so to speak.
+      vx: Math.sin(a) * s + (p.riding ? p.vx : 0), vy: ((p.y + 1.2 - y) / dist) * s, vz: Math.cos(a) * s + (p.riding ? p.vz : 0), t: 0, damage: e.def.boltDamage,
     };
     this.bolts.push(b);
     this.emit('bolt', { x: b.x, y: b.y, z: b.z });
+  }
+
+  /** A lump of ice the whale blew into the sky, on its way down. */
+  dropIce(x, z) {
+    const o = { id: this.nextId++, x, z, t: 0 };
+    this.falling.push(o);
+    this.emit('mark', { x, y: seaHeight(this.level, x, z), z, r: WHALE.bombRadius, time: WHALE.bombTime });
+  }
+  updateFalling(dt) {
+    const p = this.player;
+    for (const o of this.falling) {
+      o.t += dt;
+      if (o.t < WHALE.bombTime) continue;
+      const y = seaHeight(this.level, o.x, o.z);
+      this.emit('iceFall', { x: o.x, y, z: o.z });
+      if (Math.hypot(p.x - o.x, p.z - o.z) < WHALE.bombRadius && p.y - y < 2) this.hurtPlayer(WHALE.bombDamage, o);
+    }
+    this.falling = this.falling.filter((o) => o.t < WHALE.bombTime);
   }
 
   updateBolts(dt) {
@@ -595,7 +635,7 @@ export class Sim {
       const ez = p.z - f.z;
       const d = Math.hypot(ex, ez);
       // Fish flop toward the bear so drops over open water aren't lost.
-      const pull = f.t > 0.7 && p.hp < PLAYER.hp ? clamp((f.t - 0.7) * 5, 0, 13) : 0;
+      const pull = f.t > 0.7 && p.hp < PLAYER.hp ? clamp((f.t - 0.7) * 5, 0, 13) + (p.riding && this.level.kind === 'ocean' ? Math.hypot(p.vx, p.vz) : 0) : 0;
       if (d > 0.1) {
         f.x += (ex / d) * Math.min(d, pull * dt);
         f.z += (ez / d) * Math.min(d, pull * dt);
