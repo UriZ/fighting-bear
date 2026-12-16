@@ -64,33 +64,35 @@ export function createBelt() {
 
 /** The wave: a crackling dome of electricity that runs out from him, with a bright front along the ground. */
 export class ShockWave {
-  constructor(scene) {
-    const common = `varying vec3 vP; varying float vRim; uniform float uTime, uFade;
+  /** `shape` 'ring' is the Storm Eel's: a wall of it at one depth, with open water above and below. */
+  constructor(scene, shape = 'dome') {
+    this.ring = shape === 'ring';
+    const common = `varying vec3 vP; varying float vRim; uniform float uTime, uFade, uRing;
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }`;
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { ...shared, uFade: { value: 1 } },
+      uniforms: { ...shared, uFade: { value: 1 }, uRing: { value: this.ring ? 1 : 0 } },
       vertexShader: `varying vec3 vP; varying float vRim;
         void main() { vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vRim = 1.0 - abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `${common}
         void main() {
-          float a = atan(vP.z, vP.x) * 5.0, y = vP.y * 7.0, t = floor(uTime * 24.0);
+          float a = atan(vP.z, vP.x) * 5.0, y = vP.y * mix(7.0, 60.0, uRing), t = floor(uTime * 24.0);
           // Lightning is where two drifting noises cross.
           float w = n(vec2(a, y + t * 0.7)) + 0.5 * n(vec2(a * 2.3 + t, y * 2.3)) - 0.75;
           float bolt = smoothstep(0.07, 0.0, abs(w));
-          float foot = pow(clamp(1.0 - vP.y * 1.6, 0.0, 1.0), 4.0);
+          float foot = pow(clamp(1.0 - vP.y * 1.6, 0.0, 1.0), 4.0) * (1.0 - uRing);
           float rim = pow(clamp(vRim, 0.0, 1.0), 3.0);
           vec3 yellow = vec3(1.0, 0.76, 0.12), blue = vec3(0.25, 0.62, 1.0);
-          vec3 c = blue * (rim * 0.5 + 0.06) + mix(blue, vec3(1.0), 0.6) * bolt * (0.5 + foot) + yellow * foot * 1.5;
+          vec3 c = blue * (rim * 0.5 + 0.06) + mix(blue, vec3(1.0), 0.6) * bolt * (0.5 + foot + uRing * 0.9) + yellow * foot * 1.5;
           float cover = clamp(rim * 0.35 + bolt * 0.5 + foot * 0.75, 0.0, 0.9);
           gl_FragColor = vec4(c * uFade, cover * uFade);
         }`,
     });
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 72, 20, 0, Math.PI * 2, 0, H * 1.06), this.mat);
+    this.mesh = new THREE.Mesh(this.ring ? new THREE.TorusGeometry(1, 0.055, 10, 90).rotateX(H) : new THREE.SphereGeometry(1, 72, 20, 0, Math.PI * 2, 0, H * 1.06), this.mat);
     this.mesh.renderOrder = 58;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -100,7 +102,7 @@ export class ShockWave {
     this.mesh.visible = r > 0;
     if (!this.mesh.visible) return;
     this.mesh.position.copy(at);
-    this.mesh.scale.set(r, Math.min(r, 2.4 + r * 0.22), r);
+    this.mesh.scale.set(r, this.ring ? 18 : Math.min(r, 2.4 + r * 0.22), r);
     this.mat.uniforms.uFade.value = Math.min(1, (1 - r / reach) * 2.2 + 0.12);
   }
 }

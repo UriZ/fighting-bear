@@ -102,6 +102,8 @@ export class Hud {
     for (const el of document.querySelectorAll('[data-k=belt]')) el.hidden = !sim.belt;
     $('[data-t=swap]').hidden = sim.weapons.length < 2;
     $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].short ?? WEAPONS[sim.weapon].name.split(' ')[0];
+    $('[data-t=sink]').hidden = !p.diving;
+    $('[data-t=jump] span').textContent = p.diving ? 'Up' : 'Jump';
     const board = sim.pickups.some((o) => o.board);
     $('#objective').textContent = board ? 'Find the snowboard' : p.riding ? `${sim.score} points` : !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
     this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;

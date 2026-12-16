@@ -1,9 +1,12 @@
 import { approach, clamp, smoothstep } from './math.js';
-import { DIVE } from './tuning.js';
+import { DIVE, SUB } from './tuning.js';
 
 /** The sea floor: gently rolling where he swims, rising into valley walls at the sides. */
 export function seabedHeight(level, x, z) {
-  const side = Math.max(0, Math.abs(x) - level.halfWidth - 1);
+  let side = Math.max(0, Math.abs(x) - level.halfWidth - 1);
+  // The wreck lies in a hollow of its own.
+  const w = level.wreck;
+  if (w && side) side *= 1 - 0.9 * smoothstep(17, 8, Math.hypot(x - w.x, (z - w.z) * 0.75));
   const ripple = 0.35 * Math.sin(x * 0.23 + 1) * Math.cos(z * 0.16) + 0.16 * Math.sin(z * 0.41 + x * 0.27);
   const crags = Math.min(1, side / 6) * (1.5 * Math.sin(z * 0.19 + x * 0.1) + 0.9 * Math.sin(z * 0.43 - x * 0.31));
   return ripple + Math.min(level.ceiling + 4, side ** 1.35 * 0.34) + crags * smoothstep(0, 4, side);
@@ -17,7 +20,7 @@ export function updateDepth(sim, dt, input) {
   const p = sim.player;
   const [lo, hi] = diveRange(sim.level, p.x, p.z);
   const rise = clamp(input.rise ?? 0, -1, 1);
-  const want = rise ? rise * DIVE.rise : clamp((DIVE.cruise - p.y) * 0.7, -DIVE.drift, DIVE.drift);
+  const want = rise ? rise * (sim.sub ? SUB : DIVE).rise : clamp((DIVE.cruise - p.y) * 0.7, -DIVE.drift, DIVE.drift);
   if (rise > 0 && !(p.rose > 0)) sim.emit('stroke');
   p.rose = rise;
   p.vy = approach(p.vy, want, DIVE.riseAccel * dt);
@@ -25,5 +28,17 @@ export function updateDepth(sim, dt, input) {
   if (p.y < lo || p.y > hi) {
     p.y = clamp(p.y, lo, hi);
     p.vy = 0;
+  }
+  if (sim.sub && p.dashT > 0) ram(sim);
+}
+
+/** Nose first into anything close ahead, once each per dash. */
+function ram(sim) {
+  const p = sim.player;
+  const x = p.x + p.dashX * 2, z = p.z + p.dashZ * 2;
+  for (const e of [...sim.enemies]) {
+    if (e.rammed === p.dashes || Math.hypot(e.x - x, e.z - z) > e.r + SUB.reach || Math.abs(e.y + e.def.center - p.y - 1.1) > e.r + 1.6) continue;
+    e.rammed = p.dashes;
+    sim.damage(e, SUB.ram, { kx: p.dashX * SUB.knock, kz: p.dashZ * SUB.knock });
   }
 }

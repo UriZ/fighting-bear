@@ -1,6 +1,6 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
 import { SWIM_Y, buildWorld, floeAt, pushOut, rayHit, surfaceAt } from './world.js';
-import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, WEAPONS } from './tuning.js';
+import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, SUB, WEAPONS } from './tuning.js';
 import { diveRange, updateDepth } from './dive.js';
 import { mount, updateRide } from './ride.js';
 import { updateMissiles } from './missiles.js';
@@ -50,6 +50,8 @@ export class Sim {
     /** The shock belt, and the wave running out from it: `{ r, hit }`. */
     this.belt = belt;
     this.pulse = null;
+    /** The mini sub he holds on to under water. Once found it's his for the rest of the dive. */
+    this.sub = false;
     if (this.level.board) this.pickups.push({ ...this.level.board, id: 'board', board: true });
     this.spawned = 0;
     this.check = null;
@@ -162,18 +164,19 @@ export class Sim {
       p.dashX = moving ? mx / Math.hypot(mx, mz) : Math.sin(p.yaw);
       p.dashZ = moving ? mz / Math.hypot(mx, mz) : Math.cos(p.yaw);
       p.dashT = PLAYER.dashTime;
+      p.dashes = (p.dashes ?? 0) + 1;
       p.dashCd = PLAYER.dashCooldown;
       p.invuln = Math.max(p.invuln, PLAYER.dashTime + 0.08);
       this.emit('dash');
     }
     if (p.dashT > 0) {
       p.dashT -= dt;
-      const s = p.diving ? DIVE.dashSpeed : p.swimming ? PLAYER.dashSpeed * 0.6 : PLAYER.dashSpeed;
+      const s = p.diving ? (this.sub ? SUB : DIVE).dashSpeed : p.swimming ? PLAYER.dashSpeed * 0.6 : PLAYER.dashSpeed;
       p.vx = p.dashX * s;
       p.vz = p.dashZ * s;
     } else {
-      const speed = p.diving ? DIVE.speed : p.swimming ? PLAYER.swimSpeed : PLAYER.speed;
-      const accel = p.diving ? DIVE.accel : PLAYER.accel * (p.grounded || p.swimming ? 1 : 0.5);
+      const speed = p.diving ? (this.sub ? SUB : DIVE).speed : p.swimming ? PLAYER.swimSpeed : PLAYER.speed;
+      const accel = p.diving ? (this.sub ? SUB : DIVE).accel : PLAYER.accel * (p.grounded || p.swimming ? 1 : 0.5);
       p.vx = approach(p.vx, mx * speed, accel * dt);
       p.vz = approach(p.vz, mz * speed, accel * dt);
     }
@@ -443,7 +446,10 @@ export class Sim {
         this.shades = this.infrared = true;
         this.emit('pickup', { gear: 'shades', x: o.x, z: o.z });
       }
-      else if (o.gear === 'belt') {
+      else if (o.gear === 'sub') {
+        this.sub = true;
+        this.emit('pickup', { gear: 'sub', x: o.x, z: o.z });
+      } else if (o.gear === 'belt') {
         this.belt = true;
         this.emit('pickup', { gear: 'belt', x: o.x, z: o.z });
       } else {

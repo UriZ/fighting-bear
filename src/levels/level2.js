@@ -2,6 +2,7 @@
 export const level2 = {
   id: 'peak',
   name: 'Frost Peak',
+  loading: 'Climbing the mountain…',
   kind: 'slope',
   intro: ['Frost Peak', 'Find the snowboard and ride home'],
   start: { x: 0, z: 8 },

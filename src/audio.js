@@ -31,7 +31,13 @@ export class Audio {
     // The curve spans ±1, so scale the input down to give it room to bend.
     limit.curve = curve((x) => softLimit(x * 4));
     limit.connect(c.destination);
-    this.master = gain(this.muted ? 0 : 1, gain(0.25, limit));
+    // Under water everything sounds dull and close. Wide open otherwise.
+    this.water = c.createBiquadFilter();
+    this.water.type = 'lowpass';
+    this.water.Q.value = 0.4;
+    this.water.frequency.value = this.deep ? 1500 : 20000;
+    this.water.connect(gain(0.25, limit));
+    this.master = gain(this.muted ? 0 : 1, this.water);
     this.mix = gain(1, this.master);
     this.loud = gain(1, this.master);
     this.voice = gain(1, this.mix);
@@ -48,6 +54,11 @@ export class Audio {
     this.beamSetup();
     this.beat = 0;
     this.nextBeat = c.currentTime;
+  }
+  /** Duck the whole mix under water, or bring it up for air. */
+  submerge(on) {
+    this.deep = on;
+    if (this.ctx) this.water.frequency.setTargetAtTime(on ? 1500 : 20000, this.ctx.currentTime, 0.1);
   }
   toggle() {
     this.muted = !this.muted;
@@ -347,6 +358,14 @@ export class Audio {
         for (let i = 0; i < 9; i++) n({ f: 3000 + Math.random() * 3500, t: 0.04, g: 0.35, q: 3, at: 0.05 + i * 0.05 + Math.random() * 0.03 });
         t({ f: 1400, f2: 90, t: 0.6, g: 0.2, type: 'sawtooth', cut: 3500 });
         break;
+      case 'swoosh': n({ f: 260, f2: 900, t: 0.4, g: 0.5, q: 0.7, attack: 0.06 }); for (let i = 0; i < 4; i++) t({ f: 320 + Math.random() * 400, f2: 900 + Math.random() * 500, t: 0.07, g: 0.1, type: 'sine', at: 0.08 + i * 0.06 }); break;
+      case 'crackle': {
+        const T = opts?.t ?? 1.2;
+        t({ f: 90, f2: 420, t: T, g: 0.3, type: 'sawtooth', cut: 1600, attack: T * 0.7 });
+        for (let i = 0; i < 14; i++) n({ f: 900 + Math.random() * 1600, t: 0.035, g: 0.2 + i * 0.03, q: 3, at: T * Math.sqrt(i / 14) });
+        break;
+      }
+      case 'thunder': n({ f: 2400, f2: 200, t: 0.35, g: 1, q: 0.5 }); t({ f: 1100, f2: 60, t: 0.3, g: 0.5, type: 'square', cut: 3000 }); t({ f: 95, f2: 30, t: 0.8, g: 0.7, type: 'sine' }); break;
       case 'zap': t({ f: 900, f2: 130, t: 0.18, g: 0.16, type: 'square', cut: 3200 }); n({ f: 4200, f2: 1800, t: 0.16, g: 0.25, q: 2 }); break;
       case 'locking': t({ f: 1150, t: 0.045, g: 0.12, type: 'square', cut: 4000 }); break;
       case 'locked': [0, 0.075].forEach((at) => t({ f: 1900, t: 0.06, g: 0.15, type: 'square', cut: 5000, at })); break;

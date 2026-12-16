@@ -3,7 +3,7 @@ import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
 import { botInput } from '../src/sim/bot.js';
 import { diveRange, seabedHeight } from '../src/sim/dive.js';
 import { level3 } from '../src/levels/level3.js';
-import { BELT, DIVE, ENEMY, FROST, PLAYER, STORM } from '../src/sim/tuning.js';
+import { BELT, DIVE, ENEMY, FROST, PLAYER, STORM, SUB } from '../src/sim/tuning.js';
 
 const run = (sim, seconds, input = {}) => {
   const fn = typeof input === 'function' ? input : () => ({ ...NO_INPUT, ...input });
@@ -91,6 +91,41 @@ describe('Under the Ice', () => {
     });
     expect(e.hp).toBeLessThan(ENEMY.hunter.hp);
     expect(top).toBeLessThan(level3.ceiling + 0.5);
+  });
+});
+
+describe('the mini sub', () => {
+  const towed = () => {
+    const s = new Sim(level3);
+    s.cleared = 1;
+    s.level.obstacles = [];
+    s.pickups = s.pickups.filter((o) => o.gear === 'sub');
+    s.placePlayer(s.pickups[0]);
+    run(s, STEP);
+    return s;
+  };
+  it('is found on the way, tows him faster, and is still his after a fall', () => {
+    const s = towed();
+    expect(s.sub).toBe(true);
+    s.placePlayer({ x: 0, z: -78 });
+    run(s, 1, { moveX: 1 });
+    expect(s.player.vx).toBeCloseTo(SUB.speed, 1);
+    expect(SUB.speed).toBeGreaterThan(DIVE.speed * 1.3);
+    s.player.invuln = 0;
+    s.hurtPlayer(999, { x: 0, z: 0 });
+    s.respawn();
+    expect(s.sub).toBe(true);
+  });
+  it('rams what is in front when he dashes, once per dash; without it a dash does no harm', () => {
+    const go = (sub) => {
+      const s = diver();
+      s.sub = sub;
+      const e = s.spawn({ type: 'hunter', x: 0, z: -5 });
+      run(s, 0.4, (q) => ((e.stun = 9), { ...NO_INPUT, moveZ: -1, dash: q.player.dashCd <= 0 }));
+      return ENEMY.hunter.hp - e.hp;
+    };
+    expect(go(true)).toBe(SUB.ram);
+    expect(go(false)).toBe(0);
   });
 });
 

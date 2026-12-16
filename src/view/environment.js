@@ -9,7 +9,7 @@ import { compact, shared, glow } from './materials.js';
 import { ball, limb, sculpt } from './sculpt.js';
 
 export const FOG = new THREE.Color('#3d6288');
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
   uniform sampler2D uNoise;
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float hashS(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -37,7 +37,7 @@ const HOLES = /* glsl */ `
   }`;
 
 // The sky is shared by the dome and the water reflection.
-const SKY = /* glsl */ `
+export const SKY = /* glsl */ `
   vec3 skyColor(vec3 d, float t, bool rich) {
     float h = max(d.y, 0.0);
     vec3 c = mix(vec3(0.07, 0.15, 0.25), vec3(0.014, 0.04, 0.105), smoothstep(0.0, 0.3, h));
@@ -107,7 +107,7 @@ const CRACKS = /* glsl */ `
   }`;
 
 /** `ground` ice can crack and open up; other ice shows fractures from `material.damage`. */
-function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = false } = {}) {
+export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, flatShading: flat });
   m.damage = { value: 0 };
   m.onBeforeCompile = (s) => {
@@ -416,7 +416,7 @@ function createBergs(level) {
 }
 
 /** Tumbling ice chunks for everything that breaks. */
-class Shards {
+export class Shards {
   constructor(max = 340) {
     this.max = max;
     this.list = [];
@@ -440,12 +440,14 @@ class Shards {
   }
   update(dt, level) {
     this.list = this.list.filter((o) => (o.t += dt) < o.life);
+    const deep = level.kind === 'deep';
     this.list.forEach((o, i) => {
-      o.v.y -= 20 * dt;
+      o.v.y -= (deep ? 6 : 20) * dt;
+      if (deep) o.v.multiplyScalar(Math.exp(-1.6 * dt));
       o.p.addScaledVector(o.v, dt);
       o.r.x += o.w * dt;
       o.r.z += o.w * 0.7 * dt;
-      if (o.v.y < 0 && (o.p.y < 1.2 || level.kind === 'slope')) {
+      if (o.v.y < 0 && (o.p.y < 1.2 || deep || level.kind === 'slope')) {
         const g = surfaceAt(level, o.p.x, o.p.z);
         if (g.kind === 'water') {
           // Bob at the waterline.
@@ -542,21 +544,25 @@ function createSnow() {
 
 /** Ice barrier that shatters when an encounter is cleared. */
 export class Gate {
-  constructor(z, halfWidth, seed) {
+  /** Under water, `roof` hangs a second row from the ice above. */
+  constructor(z, halfWidth, seed, { roof = 0 } = {}) {
     this.z = z;
     this.group = new THREE.Group();
     this.parts = [];
     const rng = createRng(seed);
     const mat = iceMaterial({ flat: true, snowLine: 0.72 });
     for (let x = -halfWidth - 14; x <= halfWidth + 14; x += 2.1) {
-      const m = new THREE.Mesh(bergGeometry(rng, 2.4 + rng(), 4 + rng() * 4.2, 2.2 + rng(), 0.3 + rng() * 0.2), mat);
-      m.position.set(x + rng(), -0.8, z + (rng() - 0.5) * 1.6);
-      m.rotation.set((rng() - 0.5) * 0.35, rng() * 6, (rng() - 0.5) * 0.35);
-      m.castShadow = m.receiveShadow = true;
-      m.userData = { v: new THREE.Vector3((rng() - 0.5) * 7, 5 + rng() * 8, -3 - rng() * 8), w: rng() * 4 - 2 };
-      this.group.add(m);
-      this.parts.push(m);
+      for (const hang of roof ? [false, true] : [false]) {
+        const m = new THREE.Mesh(bergGeometry(rng, 2.4 + rng(), 4 + rng() * 4.2 + roof * 0.22, 2.2 + rng(), 0.3 + rng() * 0.2), mat);
+        m.position.set(x + rng(), hang ? roof + 1 : -0.8, z + (rng() - 0.5) * 1.6);
+        m.rotation.set((rng() - 0.5) * 0.35 + (hang ? Math.PI : 0), rng() * 6, (rng() - 0.5) * 0.35);
+        m.castShadow = m.receiveShadow = true;
+        m.userData = { v: new THREE.Vector3((rng() - 0.5) * 7, hang ? 0 : 5 + rng() * 8, -3 - rng() * 8), w: rng() * 4 - 2 };
+        this.group.add(m);
+        this.parts.push(m);
+      }
     }
+    this.pull = roof ? 7 : 20; // ice sinks slowly
     this.t = -1;
   }
   shatter() {
@@ -567,7 +573,7 @@ export class Gate {
     this.t += dt;
     for (const p of this.parts) {
       const { v, w } = p.userData;
-      v.y -= 20 * dt;
+      v.y -= this.pull * dt;
       p.position.addScaledVector(v, dt);
       p.rotation.x += w * dt;
       p.rotation.z += w * 0.7 * dt;
@@ -576,7 +582,7 @@ export class Gate {
   }
 }
 
-function createDen(home, ground) {
+export function createDen(home, ground) {
   const g = new THREE.Group();
   const bones = [{ name: 'a', pos: [0, 0, 0] }];
   const geo = sculpt([
@@ -632,6 +638,26 @@ export function createReflections(renderer) {
   return tex;
 }
 
+/** Show which blocks still stand, how cracked they are, and shake those just hit. */
+export function syncBlocks(world, blocks, ice, dt, look = { flat: true, snowLine: 0.58 }) {
+  const live = new Map(world.obstacles.map((o) => [o.id, o]));
+  for (const [id, b] of blocks) {
+    const o = live.get(id);
+    b.mesh.visible = !!o;
+    if (!o) continue;
+    const damage = 1 - o.hp / o.maxHp;
+    if (o.hp < b.hp) b.shake = 1;
+    b.hp = o.hp;
+    // Only damaged blocks get a material of their own.
+    if (damage > 0 && b.mesh.material === ice) b.mesh.material = iceMaterial(look);
+    if (b.mesh.material !== ice) b.mesh.material.damage.value = damage;
+    b.shake = Math.max(0, b.shake - dt * 5);
+    const k = b.shake * (0.015 + 0.05 * damage);
+    b.mesh.position.x = b.x + (Math.random() - 0.5) * k;
+    b.mesh.position.z = b.z + (Math.random() - 0.5) * k;
+  }
+}
+
 export function createEnvironment(scene, source) {
   const level = buildWorld(source);
   scene.fog ??= new THREE.FogExp2(FOG, 0.0105);
@@ -678,6 +704,7 @@ export function createEnvironment(scene, source) {
   return {
     root,
     fog: slope ? 0.0075 : 0.0105,
+    fogColor: FOG,
     gates,
     shards,
     ice: bergs.ice,
@@ -693,22 +720,7 @@ export function createEnvironment(scene, source) {
         m.position.y = f.gone > 0 ? -1.3 * (f.gone / rise) : 0;
         water.material.uniforms.uFloes.value[i].z = m.visible ? f.r : -50;
       });
-      const live = new Map(world.obstacles.map((o) => [o.id, o]));
-      for (const [id, b] of bergs.blocks) {
-        const o = live.get(id);
-        b.mesh.visible = !!o;
-        if (!o) continue;
-        const damage = 1 - o.hp / o.maxHp;
-        if (o.hp < b.hp) b.shake = 1;
-        b.hp = o.hp;
-        // Only damaged blocks get a material of their own.
-        if (damage > 0 && b.mesh.material === bergs.ice) b.mesh.material = iceMaterial({ flat: true, snowLine: 0.58 });
-        if (b.mesh.material !== bergs.ice) b.mesh.material.damage.value = damage;
-        b.shake = Math.max(0, b.shake - dt * 5);
-        const k = b.shake * (0.015 + 0.05 * damage);
-        b.mesh.position.x = b.x + (Math.random() - 0.5) * k;
-        b.mesh.position.z = b.z + (Math.random() - 0.5) * k;
-      }
+      syncBlocks(world, bergs.blocks, bergs.ice, dt);
       const cracks = world.cracks.slice(-MAX_CRACKS);
       broken.uCracks.value.forEach((v, i) => {
         const c = cracks[i];

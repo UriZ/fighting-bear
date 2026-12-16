@@ -66,7 +66,8 @@ const _a = V(), _b = V(), _c = V(), _d = V();
 
 /** Pooled point particles. */
 export class Particles {
-  constructor(max, { additive }) {
+  /** `bubbles` draws them as clear spheres with a bright rim. */
+  constructor(max, { additive, bubbles = false }) {
     this.max = max;
     this.list = [];
     this.pos = new Float32Array(max * 3);
@@ -81,7 +82,9 @@ export class Particles {
       uniforms: { uScale: { value: 600 } },
       vertexShader: `attribute vec4 aCol; attribute float aSize; uniform float uScale; varying vec4 vC;
         void main() { vC = aCol; vec4 mv = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; ${additive ? '' : 'vC.a *= smoothstep(1.5, 6.5, -mv.z);'} gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5), 260.0); }`,
-      fragmentShader: `varying vec4 vC; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = ${additive ? 'pow(max(1.0 - d, 0.0), 1.6)' : 'smoothstep(1.0, 0.35, d)'}; gl_FragColor = vec4(vC.rgb, a * vC.a); }`,
+      fragmentShader: bubbles ? `varying vec4 vC; void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c) * 2.0;
+        float a = smoothstep(1.0, 0.88, d) * (0.14 + 0.75 * smoothstep(0.6, 0.92, d)) + smoothstep(0.2, 0.06, length(c - vec2(-0.16, -0.17)));
+        gl_FragColor = vec4(vC.rgb, min(a, 1.0) * vC.a); }` : `varying vec4 vC; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = ${additive ? 'pow(max(1.0 - d, 0.0), 1.6)' : 'smoothstep(1.0, 0.35, d)'}; gl_FragColor = vec4(vC.rgb, a * vC.a); }`,
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
@@ -123,6 +126,68 @@ export class Particles {
   }
 }
 const _col = new THREE.Color();
+
+/** A jagged, branching bolt that jumps to a new path thirty times a second. */
+export class Lightning {
+  constructor(color, width = 0.5) {
+    const N = (this.N = 18), S = (this.S = 4);
+    this.width = width;
+    this.pos = new Float32Array(N * S * 2 * 3);
+    const uv = new Float32Array(N * S * 2 * 2), idx = [];
+    for (let s = 0; s < S; s++)
+      for (let i = 0; i < N; i++) {
+        const v = (s * N + i) * 2;
+        uv.set([-1, s, 1, s], v * 2);
+        if (i) idx.push(v - 2, v - 1, v, v - 1, v + 1, v);
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('aU', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      uniforms: { uColor: { value: new THREE.Color(color) }, uPower: { value: 1 } },
+      vertexShader: 'attribute vec2 aU; varying vec2 vU; void main() { vU = aU; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec2 vU; uniform vec3 uColor; uniform float uPower; void main() {
+        float a = abs(vU.x), core = smoothstep(0.3, 0.1, a), halo = pow(max(1.0 - a, 0.0), 2.0), k = uPower * (vU.y < 0.5 ? 1.0 : 0.55);
+        gl_FragColor = vec4((mix(uColor, vec3(1.0), 0.85) * core * 2.2 + uColor * halo * 1.3) * k, clamp((core + halo * 0.5) * k, 0.0, 1.0)); }`,
+    });
+    this.mesh = new THREE.Mesh(g, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 63;
+    this.mesh.visible = false;
+    this.next = 0;
+  }
+  set(from, to, camera, power, t) {
+    this.mesh.visible = power > 0.02;
+    if (!this.mesh.visible) return;
+    this.mat.uniforms.uPower.value = power;
+    if (t < this.next && this.next - t < 0.1) return;
+    this.next = t + 0.033;
+    const { N, S, pos } = this;
+    const dir = _a.copy(to).sub(from), len = dir.length();
+    dir.divideScalar(len || 1);
+    const side = _b.copy(camera.position).sub(from).cross(dir).normalize(), up = _c.copy(dir).cross(side);
+    for (let s = 0; s < S; s++) {
+      const amp = (s ? 0.6 : 0.34) * Math.min(1.4, len * 0.12), reach = s > 1 ? 0.45 + Math.random() * 0.4 : 1;
+      let x = 0, y = 0;
+      for (let i = 0; i < N; i++) {
+        const k = (i / (N - 1)) * reach, pin = s > 1 ? Math.min(1, k * 4) : Math.min(1, k * 5, (1 - k) * 5);
+        x = x * 0.6 + (Math.random() - 0.5) * 2 * amp;
+        y = y * 0.6 + (Math.random() - 0.5) * 2 * amp;
+        const w = this.width * (s ? 0.4 : 1) * (1 - (s > 1 ? i / N : 0));
+        const p = _d.copy(from).addScaledVector(dir, len * k).addScaledVector(side, x * pin).addScaledVector(up, y * pin);
+        const o = (s * N + i) * 6;
+        pos[o] = p.x - side.x * w; pos[o + 1] = p.y - side.y * w; pos[o + 2] = p.z - side.z * w;
+        pos[o + 3] = p.x + side.x * w; pos[o + 4] = p.y + side.y * w; pos[o + 5] = p.z + side.z * w;
+      }
+    }
+    this.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+  hide() {
+    this.mesh.visible = false;
+  }
+}
 
 /** Flat rings on the ice: slam warnings and shockwaves. */
 export class Rings {

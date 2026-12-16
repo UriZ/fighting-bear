@@ -5,6 +5,7 @@ import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './
 import { createShades } from './shades.js';
 import { createPod } from './missiles.js';
 import { createBelt } from './belt.js';
+import { createDiveGear, createSub } from './deep.js';
 
 const BONES = [
   { name: 'hips', pos: [0, 1.0, 0] },
@@ -208,6 +209,15 @@ export class BearView {
       this.belt = createBelt();
       this.belt.visible = false;
       rig.attach('hips', this.belt, BELT);
+      const gear = (this.gear = createDiveGear());
+      this.fitMask(gear.mask);
+      rig.attach('chest', gear.tanks, [0, 1.8, -0.84]);
+      gear.fins.forEach((f, i) => rig.attach(i ? 'footR' : 'footL', f, [i ? -0.39 : 0.39, 0.08, 0.06]));
+      this.sub = createSub();
+      this.sub.visible = false;
+      this.sub.scale.setScalar(1.45);
+      this.group.add(this.sub);
+      this.dive(false);
     }
     this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, press: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0, hold: 0, ride: 0, front: -1, grab: 0, kick: 0 };
     this.guns = {};
@@ -364,10 +374,25 @@ export class BearView {
     this.muzzleLight = { R: 0, L: 0 };
   }
 
+  fitMask(mask) {
+    this.rig.attach('head', mask, [SHADES[0], SHADES[1] - 0.01, SHADES[2] + 0.02]);
+    mask.scale.setScalar(1.06);
+  }
+
+  /** Put on the mask, tanks and flippers, or take them off. */
+  dive(on) {
+    this.diving = on;
+    for (const o of [this.gear.mask, this.gear.tanks, ...this.gear.fins]) o.visible = on;
+  }
+
   /** Infrared shades: over his eyes when `on`, pushed up on his forehead when not. */
   wear(owned, on, dt) {
     const g = this.shades;
-    g.visible = owned;
+    // The mask leaves no room for them, so its glass turns red instead.
+    g.visible = owned && !this.diving;
+    const { glass } = this.gear.mask.userData;
+    glass.color.set(on ? '#ff3a24' : '#7fe8ff');
+    glass.emissive.set(on ? '#ff1c0c' : '#1aa0c8');
     this.worn = damp(this.worn ?? 0, on ? 1 : 0, 14, dt);
     g.rotation.x = -0.5 * (1 - this.worn);
     g.userData.lens.emissiveIntensity = 0.12 + this.worn * 0.4;
@@ -382,10 +407,18 @@ export class BearView {
   wield(name) {
     this.gun = this.guns[name] ?? null;
     this.armed = name === 'missile';
-    for (const g of Object.values(this.guns)) g.visible = g === this.gun;
-    for (const s of ['L', 'R']) this[`cannon${s}`].visible = !this.gun;
+    // With his paws on the sub's handles, it does the shooting.
+    for (const g of Object.values(this.guns)) g.visible = g === this.gun && !this.towed;
+    for (const s of ['L', 'R']) this[`cannon${s}`].visible = !this.gun && !this.towed;
+    if (this.towed) this.gun = null;
+  }
+  /** Hold on to the mini sub, or let it go. */
+  tow(on) {
+    this.towed = on;
+    this.sub.visible = on;
   }
   muzzle(side, out) {
+    if (this.towed) return this.sub.localToWorld(out.copy(this.sub.userData.muzzle));
     if (this.gun) return this.holder.localToWorld(out.copy(this.gun.userData.muzzle));
     return this[`cannon${side}`].muzzle.getWorldPosition(out);
   }
@@ -459,7 +492,7 @@ export class BearView {
 
     // Swimming: `cruise` goes from treading water to a full stroke, `turn` points the body along the travel.
     const back = s.vz < -0.4 * speed ? -1 : 1;
-    s.cruise = damp(s.cruise, o.swim ? Math.min(1, speed / 4) * (back < 0 ? 0.35 : 1) : 0, 5, dt);
+    s.cruise = damp(s.cruise, this.towed ? 1 : o.swim ? Math.min(1, speed / 4) * (back < 0 ? 0.35 : 1) : 0, 5, dt);
     s.turn = damp(s.turn, clamp(s.vx / 4.8, -1, 1) * 0.6 * back, 6, dt);
     const was = this.stroke;
     this.stroke += dt * back * (2.4 + Math.min(speed, 9) * 1.05);
@@ -576,6 +609,18 @@ export class BearView {
 
     // Arms: cannons forward, with recoil, claw swipe and gallop overrides.
     const aimY = Math.sin(o.aimPitch ?? 0);
+    // At home he lets go of it, and it sinks away beside him.
+    s.free = this.towed && o.free ? Math.min(1, (s.free ?? 0) + dt * 0.8) : 0;
+    const tow = this.towed ? (1 - s.free) * (1 - rake * 0.9 - s.roar * 0.5) : 0;
+    if (this.towed) {
+      const g = this.sub;
+      g.position.set(Math.sin(t * 1.7) * 0.03, 1.2 + Math.sin(t * 2.3) * 0.03, 2.0 + s.fireL ** 2 * -0.2 - s.fireR * 0.03);
+      g.position.x -= s.free * 2.4;
+      g.position.y -= s.free * 1.6;
+      g.rotation.set(-(o.aimPitch ?? 0) * 0.6 + s.free * 0.3, 0, -s.turn * 0.5);
+      g.userData.screw.rotation.z += dt * (9 + speed * 5);
+      g.updateMatrix();
+    }
     for (const [side, x] of [['R', -1], ['L', 1]]) {
       const recoil = side === 'R' ? s.fireR * (0.05 + Math.sin(t * 60) * 0.012) : s.fireL ** 2 * 0.34;
       const up = side === 'R' ? s.fireR : Math.min(1, s.fireL * 2);
@@ -609,6 +654,7 @@ export class BearView {
         hand.lerp(_a, rd * (1 - up) * (1 - rake));
       }
       if (held > 0.01) hand.lerp(_b.copy(this.gun.userData.grips[side]).applyMatrix4(this.holder.matrix), held);
+      if (tow > 0.01) hand.lerp(_b.copy(this.sub.userData.grips[side]).applyMatrix4(this.sub.matrix), tow);
       if (curl || burst) {
         // Right paw on the button, the other out wide; then both arms flung open.
         _a.copy(BUTTON).applyQuaternion(b.hips.quaternion).add(b.hips.position);

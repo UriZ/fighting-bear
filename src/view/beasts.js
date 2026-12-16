@@ -368,8 +368,8 @@ export class OrcaView extends SwimmerView {
   }
 
   update(e, dt, t) {
-    const laser = e.state === 'laser', charge = e.state === 'laserCharge', aim = e.state === 'aim', leap = e.state === 'leap';
-    const gape = laser || charge || leap || aim ? 1 : e.state === 'beached' ? 0.5 + Math.sin(t * 9) * 0.3 : 0.35;
+    const laser = e.state === 'laser', charge = e.state === 'laserCharge', aim = e.state === 'aim', leap = e.state === 'leap' || e.state === 'ram';
+    const gape = laser || charge || leap || aim || e.state === 'windup' ? 1 : e.state === 'beached' ? 0.5 + Math.sin(t * 9) * 0.3 : 0.35;
     this.swim(e, dt, t, { vertical: true, gape });
     if (e.state === 'beached') this.group.rotation.z = Math.sin(t * 8) * 0.09;
     const k = laser ? 1 : charge ? Math.min(1, e.t / e.def.laserCharge) : aim ? Math.min(1, e.t / e.def.aim) : 0;
@@ -385,7 +385,7 @@ export class OrcaView extends SwimmerView {
 }
 
 export function createBeast(e) {
-  if (e.type === 'orca' || e.type === 'raider') return new OrcaView({ boss: e.type === 'orca' });
+  if (['orca', 'raider', 'hunter'].includes(e.type)) return new OrcaView({ boss: e.type === 'orca' });
   if (e.type === 'shark') return new SharkView();
   return new WolfView({ scale: e.def.scale, alpha: e.type === 'alpha' });
 }

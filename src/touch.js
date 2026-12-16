@@ -4,7 +4,7 @@ const RADIUS = 38; // pixels of thumb travel for full speed
 const AIM_SLOP = 16; // a thumb resting on Fire wobbles; less than this isn't aiming
 const LOCK_RANGE = 34;
 const LINGER = 0.6; // seconds he keeps facing a target after an attack
-const PRESS = { blast: 'Blast', claw: 'KeyE', roar: 'KeyQ', jump: 'Space', dash: 'ShiftLeft', swap: 'Swap', shades: 'KeyV', belt: 'KeyB' };
+const PRESS = { blast: 'Blast', claw: 'KeyE', roar: 'KeyQ', jump: 'Space', dash: 'ShiftLeft', swap: 'Swap', shades: 'KeyV', belt: 'KeyB', sink: 'KeyC' };
 
 /** Thumb offset in pixels to a movement vector: dead in the middle, full speed before the rim. */
 export function stickVector(dx, dy, radius = RADIUS) {
@@ -77,11 +77,17 @@ export class Touch {
       const b = root.querySelector(`[data-t=${name}]`);
       b.addEventListener('pointerdown', () => {
         press(code);
+        this.hold(name, true);
         if (name === 'blast' || name === 'claw') this.attack = LINGER;
         b.classList.add('down');
       });
-      for (const up of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(up, () => b.classList.remove('down'));
+      for (const up of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(up, () => (b.classList.remove('down'), this.hold(name, false)));
     }
+  }
+  /** Under water, Up and Down work for as long as they're held. */
+  hold(name, on) {
+    if (name === 'jump') this.up = on;
+    if (name === 'sink') this.down = on;
   }
   dropStick() {
     this.moveId = null;
@@ -100,6 +106,7 @@ export class Touch {
     this.dropFire();
     this.attack = 0;
     this.lock = 0;
+    this.up = this.down = false;
   }
   /** Where the thumbs say to aim, or null to look where he walks. */
   aim(dt, sim) {

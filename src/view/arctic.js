@@ -17,15 +17,15 @@ const once = (k, f) => (memo[k] ??= f());
 
 // ── Hard parts ────────────────────────────────────────────────────────────
 // c colour, m metalness, r roughness, e glow: positive follows uHot, negative uCore.
-const STEEL = { c: '#8b95a6', m: 0.68, r: 0.38 };
-const DARK = { c: '#343b49', m: 0.6, r: 0.46 };
-const IVORY = { c: '#f0e4c6', m: 0, r: 0.32 };
-const BLACK = { c: '#08090c', m: 0, r: 0.4 };
+export const STEEL = { c: '#8b95a6', m: 0.68, r: 0.38 };
+export const DARK = { c: '#343b49', m: 0.6, r: 0.46 };
+export const IVORY = { c: '#f0e4c6', m: 0, r: 0.32 };
+export const BLACK = { c: '#08090c', m: 0, r: 0.4 };
 const HOT = { c: RED, e: 1 };
 const CORE = { c: ORANGE, e: -1 };
 
 /** One material for metal, ivory, rubber and lamps, so each prop is one draw call. */
-function hardMaterial({ hot = 3, core = 3, frost = 0.22 } = {}, flash = { value: 0 }) {
+export function hardMaterial({ hot = 3, core = 3, frost = 0.22 } = {}, flash = { value: 0 }) {
   const uniforms = { uFlash: flash, uHot: { value: hot }, uCore: { value: core }, uFrost: { value: frost }, uNoise: shared.uNoise };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
@@ -56,7 +56,7 @@ function hardMaterial({ hot = 3, core = 3, frost = 0.22 } = {}, flash = { value:
 }
 
 /** Collects parts in model space and merges them. With bones, the result is skinned. */
-class Kit {
+export class Kit {
   constructor(bones) {
     this.index = bones && new Map(bones.map((b, i) => [b.name, i]));
     this.list = [];
@@ -95,17 +95,17 @@ class Kit {
   }
 }
 
-const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
-const cyl = (a, b, h, n = 12, open = false) => new THREE.CylinderGeometry(a, b, h, n, 1, open);
-const orb = (r, n = 10) => new THREE.SphereGeometry(r, n, Math.ceil(n * 0.7));
-const ring = (r, t, n = 18, m = 6) => new THREE.TorusGeometry(r, t, m, n);
+export const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+export const cyl = (a, b, h, n = 12, open = false) => new THREE.CylinderGeometry(a, b, h, n, 1, open);
+export const orb = (r, n = 10) => new THREE.SphereGeometry(r, n, Math.ceil(n * 0.7));
+export const ring = (r, t, n = 18, m = 6) => new THREE.TorusGeometry(r, t, m, n);
 /** Cone whose base sits at the origin and points along `dir`. */
-const thorn = (r, len, dir, n = 5) => {
+export const thorn = (r, len, dir, n = 5) => {
   const g = new THREE.ConeGeometry(r, len, n, 1, true);
   g.translate(0, len / 2, 0);
   return g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), V(...dir).normalize()));
 };
-const faceted = (g) => {
+export const faceted = (g) => {
   g = g.toNonIndexed();
   g.computeVertexNormals();
   return g;
@@ -117,7 +117,7 @@ const crystal = (r, len, dir) => {
 };
 
 /** Tapered tube through points: horns, beaks, pipes. `mirrorX` flips it to the other side. */
-function tube(pts, radii, { n = 8, seg = 10, mirrorX = false } = {}) {
+export function tube(pts, radii, { n = 8, seg = 10, mirrorX = false } = {}) {
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => V(...p)));
   const { normals, binormals } = curve.computeFrenetFrames(seg);
   const pos = [], idx = [];
@@ -141,7 +141,7 @@ function tube(pts, radii, { n = 8, seg = 10, mirrorX = false } = {}) {
   }
   return surface(pos, idx);
 }
-function surface(pos, idx) {
+export function surface(pos, idx) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(idx);
@@ -206,7 +206,7 @@ function plate(body, skip, { o, axis, u, v, a0, a1, half, lift = 0.03, na = 10, 
 }
 
 /** Adds shader code to the wet skin: `color` edits diffuseColor, `height` is a bump field of vRest. */
-function skinMaterial(key, opts, { common = '', color = '', height }) {
+export function skinMaterial(key, opts, { common = '', color = '', height }) {
   const wet = wetMaterial(opts);
   const base = wet.material.onBeforeCompile;
   wet.material.onBeforeCompile = (s) => {
@@ -234,7 +234,7 @@ const place = (view, e) => {
   view.group.rotation.set(e.pitch ?? 0, e.yaw, e.roll ?? 0);
 };
 /** Rig, body and hard parts shared by both animals. */
-function assemble(view, bones, { body, hard }, skin, lamps, scale) {
+export function assemble(view, bones, { body, hard }, skin, lamps, scale) {
   const rig = (view.rig = new Rig(bones));
   view.group = new THREE.Group();
   view.group.rotation.order = 'YXZ';

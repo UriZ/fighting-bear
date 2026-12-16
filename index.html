@@ -43,7 +43,8 @@
     <button data-t="fire" tabindex="-1"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 20 17 13M9 25 20 17M17 5v6M27 15h-6M25 7l-5 5M24 23l-4-4"/></svg>Fire</button>
     <button data-t="claw" data-k="claw" tabindex="-1"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 4c3 7 3 15-1 23M16 4c3 7 3 15-1 23M24 4c3 7 3 15-1 23"/></svg>Claw</button>
     <button data-t="blast" data-k="blast" tabindex="-1"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3v7M16 22v7M3 16h7M22 16h7M7 7l5 5M20 20l5 5M25 7l-5 5M12 20l-5 5"/></svg>Blast</button>
-    <button data-t="jump" tabindex="-1"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 27V6M7 15l9-9 9 9"/></svg>Jump</button>
+    <button data-t="jump" tabindex="-1"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 27V6M7 15l9-9 9 9"/></svg><span>Jump</span></button>
+    <button data-t="sink" hidden tabindex="-1"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5v21M7 17l9 9 9-9"/></svg>Down</button>
     <button data-t="roar" data-k="roar" tabindex="-1"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 12v8M11 8v16M18 4c5 7 5 17 0 24M25 2c6 9 6 19 0 28"/></svg>Roar</button>
     <button data-t="dash" data-k="dash" tabindex="-1"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 6l10 10L5 26M16 6l10 10-10 10"/></svg>Dash</button>
       <button data-t="swap" tabindex="-1"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 11h19l-5-5M27 21H8l5 5"/></svg><span>Laser</span></button>
@@ -59,12 +60,12 @@
 
 <section id="title" class="screen">
   <h1>Fighting<br />Bear</h1>
-  <p class="lead">Wolves, sharks, walruses and armed orcas stand between you and your cubs. Follow the orange light home.</p>
+  <p class="lead">Wolves, sharks, electric eels and armed orcas stand between you and your cubs. Follow the orange light home.</p>
   <div class="picks">
     <button id="play" disabled>Waking the bear…</button>
-    <button id="play2" class="second" disabled>Level 2: Frost Peak</button>
   </div>
-  <p class="thumbs">Left thumb to move. Hold Fire to shoot the nearest enemy, or drag it to aim. On the snowboard, hold a direction in the air for tricks.</p>
+  <div class="levels"></div>
+  <p class="thumbs">Left thumb to move. Hold Fire to shoot the nearest enemy, or drag it to aim. On the snowboard, hold a direction in the air for tricks. Under water, hold Up or Down.</p>
   <dl>
     <div><dt>Move</dt><dd>W A S D</dd></div>
     <div><dt>Aim and fire</dt><dd>Mouse, left click</dd></div>
@@ -76,6 +77,7 @@
     <div><dt>Roar</dt><dd>Q</dd></div>
     <div><dt>Jump</dt><dd>Space</dd></div>
     <div><dt>Dash</dt><dd>Shift</dd></div>
+    <div><dt>Swim up, down</dt><dd>Space, C</dd></div>
     <div><dt>Snowboard tricks</dt><dd>Hold a direction in the air</dd></div>
     <div><dt>Pause, sound</dt><dd>P, M</dd></div>
   </dl>

@@ -2,12 +2,14 @@
 export const level3 = {
   id: 'deep',
   name: 'Under the Ice',
+  loading: 'Filling the tanks…',
   kind: 'deep',
   intro: ['Under the Ice', 'Swim for the orange light'],
   start: { x: 0, z: 8 },
   maxZ: 14,
   halfWidth: 15,
   ceiling: 13,
+  wreck: { x: 22, z: -158 },
   land: [],
   floes: [],
   // Pillars of ice from the seabed to the roof. They stop swimmers, beams and lightning.
@@ -20,6 +22,7 @@ export const level3 = {
   pickups: [
     { weapon: 'mega', x: 0, z: -5 }, { gear: 'shades', x: -5, z: -4 }, { weapon: 'freeze', x: 5, z: -4 },
     { weapon: 'missile', x: -4.5, z: -76 }, { gear: 'belt', x: 4.5, z: -76 },
+    { gear: 'sub', x: 0, z: -80 },
   ],
   encounters: [
     {

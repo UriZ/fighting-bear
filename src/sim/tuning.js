@@ -25,6 +25,8 @@ export const MISSILE = {
 export const FROST = { after: 0.6, hold: 3.6, bossAfter: 2.2, bossHold: 1.8, thaw: 0.4, brittle: 1.6 };
 /** Under water. `cruise` is the depth he drifts back to; `floor` and `roof` keep his body clear of the seabed and the ice. */
 export const DIVE = { speed: 7.2, accel: 26, rise: 6.2, riseAccel: 26, drift: 1.6, cruise: 4.2, floor: 0.2, roof: 2.8, dashSpeed: 18 };
+/** The mini sub tows him: faster every way, and a dash rams whatever is in front. */
+export const SUB = { speed: 11.5, accel: 34, rise: 8.5, dashSpeed: 25, ram: 46, knock: 10, reach: 1.9 };
 /** The Storm Eel's wave: seconds of warning, then it spreads at `speed`, hurting within `height` above or below him. */
 export const STORM = { warn: 1.3, speed: 15, radius: 22, height: 2.1, damage: 18 };
 /** Snowboarding: speeds in m/s. */

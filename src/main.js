@@ -121,6 +121,7 @@ function start(n = current) {
   current = n;
   const level = LEVELS[n];
   view.setLevel(level);
+  audio.submerge(level.kind === 'deep');
   sim = new Sim(level, { seed: (Math.random() * 1e9) | 0, weapons: arsenal, shades, belt });
   view.env.gates.forEach((g) => (g.t = -1));
   view.beginPlay(sim);
@@ -180,10 +181,10 @@ function tick(raw) {
         belt = sim.belt;
         const next = current + 1 < LEVELS.length;
         $('#again').textContent = next ? `Next: ${LEVELS[current + 1].name}` : 'Play again';
-        $('#again').onclick = () => start(next ? current + 1 : 0);
+        $('#again').onclick = () => launch($('#again'), next ? current + 1 : 0, start);
         const s = sim.stats;
         const m = Math.floor(s.time / 60), sec = String(Math.floor(s.time % 60)).padStart(2, '0');
-        $('#result').textContent = `${m}:${sec} on the ice, ${s.kills} hunters beaten${s.deaths ? `, ${s.deaths} ${s.deaths === 1 ? 'fall' : 'falls'}` : ', never knocked down'}.`;
+        $('#result').textContent = `${m}:${sec}, ${s.kills} hunters beaten${s.deaths ? `, ${s.deaths} ${s.deaths === 1 ? 'fall' : 'falls'}` : ', never knocked down'}.`;
         if (sim.score) $('#result').textContent += ` ${sim.score} points for tricks!`;
       }
       hud.show(sim.phase === 'won' ? 'won' : 'dead');
@@ -206,15 +207,24 @@ const begin = (n) => {
   if (input.byTouch) document.documentElement.requestFullscreen?.().catch(() => {});
   start(n);
 };
-$('#play').onclick = () => begin(0);
-$('#play2').onclick = () => {
-  // Let the button say so before the mountain is built.
-  $('#play2').textContent = 'Climbing the mountain…';
+/** Building a world takes a few seconds the first time: let the button say so before it starts. */
+const launch = (button, n, go = begin) => {
+  const label = button.textContent;
+  button.textContent = LEVELS[n].loading ?? 'Waking the bear…';
   setTimeout(() => {
-    begin(1);
-    $('#play2').textContent = 'Level 2: Frost Peak';
+    go(n);
+    button.textContent = label;
   }, 50);
 };
+$('#play').onclick = () => begin(0);
+const picks = LEVELS.slice(1).map((level, i) => {
+  const b = document.createElement('button');
+  b.textContent = `${i + 2} ${level.name}`;
+  b.disabled = true;
+  b.onclick = () => launch(b, i + 1);
+  $('.levels').append(b);
+  return b;
+});
 $('#pausebtn').onclick = pause;
 $('#soundbtn').onclick = () => setSound();
 function setSound() {
@@ -248,7 +258,7 @@ setTimeout(() => {
     $('#play').textContent = 'WebGL 2 is needed to play';
     return;
   }
-  $('#play').disabled = $('#play2').disabled = false;
+  for (const b of [$('#play'), ...picks]) b.disabled = false;
   $('#play').textContent = 'Start the journey';
   window.__ready = true;
   last = performance.now();

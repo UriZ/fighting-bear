@@ -7,9 +7,9 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { HEAT } from './shades.js';
 
 const Grade = {
-  uniforms: { tDiffuse: { value: null }, uHurt: { value: 0 }, tHeat: { value: null }, uPixel: { value: new THREE.Vector2(1, 1) }, uInfrared: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uHurt: { value: 0 }, tHeat: { value: null }, uPixel: { value: new THREE.Vector2(1, 1) }, uInfrared: { value: 0 }, uWater: { value: 0 }, uClock: { value: 0 } },
   vertexShader: `varying vec2 vU; void main() { vU = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-  fragmentShader: `varying vec2 vU; uniform sampler2D tDiffuse; uniform float uHurt, uInfrared; uniform sampler2D tHeat; uniform vec2 uPixel;
+  fragmentShader: `varying vec2 vU; uniform sampler2D tDiffuse; uniform float uHurt, uInfrared, uWater, uClock; uniform sampler2D tHeat; uniform vec2 uPixel;
     // Violet, red, orange, then white hot.
     vec3 thermal(float h) {
       vec3 c = mix(vec3(0.16, 0.05, 0.5), vec3(0.85, 0.06, 0.3), smoothstep(0.12, 0.45, h));
@@ -35,7 +35,9 @@ const Grade = {
     }
     void main() {
       vec2 d = vU - 0.5;
-      vec3 c = texture2D(tDiffuse, vU).rgb;
+      // Under water the picture swims a little.
+      vec2 at = vU + uWater * 0.0016 * vec2(sin(vU.y * 17.0 + uClock * 1.7), cos(vU.x * 13.0 + uClock * 1.4));
+      vec3 c = texture2D(tDiffuse, at).rgb;
       if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, 1.16);
