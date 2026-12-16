@@ -16,7 +16,7 @@ export function botInput(sim) {
   let gx = 0;
   let gz = sim.level.home.z;
   if (sim.active) {
-    const c = enc.arena ?? { x: 0, z: enc.id === 'sharks' ? -89.5 : -30 };
+    const c = enc.arena ?? { x: 0, z: p.diving ? (enc.triggerZ + enc.gateZ) / 2 + 8 : enc.id === 'sharks' ? -89.5 : -30 };
     const a = sim.time * 0.7;
     gx = c.x + Math.sin(a) * 5;
     gz = c.z + Math.cos(a) * 5;
@@ -71,6 +71,15 @@ export function botInput(sim) {
       }
     }
   }
-  if (p.swimming && sim.time % 1 < 0.05) input.jump = true;
+  if (p.diving) {
+    if (sim.enemies.some((e) => e.state === 'coil' || e.state === 'storm')) input.rise = 1;
+    for (const e of sim.enemies)
+      if (e.bolts && e.state === 'charge') {
+        // Off the line, sideways.
+        const a = Math.atan2(p.x - e.x, p.z - e.z);
+        [input.moveX, input.moveZ] = [Math.cos(a), -Math.sin(a)];
+        input.dash = true;
+      }
+  } else if (p.swimming && sim.time % 1 < 0.05) input.jump = true;
   return input;
 }

@@ -1,6 +1,7 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
 import { SWIM_Y, buildWorld, floeAt, pushOut, rayHit, surfaceAt } from './world.js';
-import { BEAM, BLAST, CLAW, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, WEAPONS } from './tuning.js';
+import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, WEAPONS } from './tuning.js';
+import { diveRange, updateDepth } from './dive.js';
 import { mount, updateRide } from './ride.js';
 import { updateMissiles } from './missiles.js';
 import { updateBelt } from './belt.js';
@@ -11,6 +12,8 @@ export const NO_INPUT = Object.freeze({
   moveX: 0, moveZ: 0, aimX: 0, aimZ: -100, fire: false, blast: false, claw: false, roar: false, jump: false, dash: false,
   /** `weapon` picks one by name, `swap` steps through them; `aiming` means the aim is deliberate. */
   weapon: null, swap: 0, aiming: false, shades: false, belt: false,
+  /** Under water: 1 swims up, -1 down. */
+  rise: 0,
 });
 
 /**
@@ -76,7 +79,10 @@ export class Sim {
       grounded: true, swimming: false, shotT: 0, riding: false,
       beltCd: 0, beltT: 0,
       ammo: MISSILE.salvo, reload: 0, salvo: false, launchT: 0, trigger: null,
+      diving: false,
     };
+    if (this.level.kind !== 'deep') return;
+    Object.assign(this.player, { diving: true, swimming: true, grounded: false, y: Math.max(DIVE.cruise, diveRange(this.level, x, z)[0]) });
   }
 
   spawn(spec) {
@@ -162,17 +168,17 @@ export class Sim {
     }
     if (p.dashT > 0) {
       p.dashT -= dt;
-      const s = p.swimming ? PLAYER.dashSpeed * 0.6 : PLAYER.dashSpeed;
+      const s = p.diving ? DIVE.dashSpeed : p.swimming ? PLAYER.dashSpeed * 0.6 : PLAYER.dashSpeed;
       p.vx = p.dashX * s;
       p.vz = p.dashZ * s;
     } else {
-      const speed = p.swimming ? PLAYER.swimSpeed : PLAYER.speed;
-      const accel = PLAYER.accel * (p.grounded || p.swimming ? 1 : 0.5);
+      const speed = p.diving ? DIVE.speed : p.swimming ? PLAYER.swimSpeed : PLAYER.speed;
+      const accel = p.diving ? DIVE.accel : PLAYER.accel * (p.grounded || p.swimming ? 1 : 0.5);
       p.vx = approach(p.vx, mx * speed, accel * dt);
       p.vz = approach(p.vz, mz * speed, accel * dt);
     }
 
-    if (input.jump && (p.grounded || p.swimming)) {
+    if (input.jump && !p.diving && (p.grounded || p.swimming)) {
       p.vy = PLAYER.jump;
       p.grounded = false;
       p.swimming = false;
@@ -187,6 +193,7 @@ export class Sim {
     const enc = this.encounter;
     p.z = clamp(p.z, enc ? enc.gateZ + 1.6 : this.level.home.z - 3, this.active ? enc.backZ : p.z < this.level.rideEnd ? this.level.rideEnd : this.level.maxZ);
 
+    if (p.diving) return updateDepth(this, dt, input);
     const surface = surfaceAt(this.level, p.x, p.z);
     const wasAir = !p.grounded && !p.swimming;
     if (p.vy > 0 || p.y > surface.height + 0.05) {
@@ -577,7 +584,7 @@ export class Sim {
     const p = this.player;
     for (const f of this.fish) {
       f.t += dt;
-      const floor = Math.max(0.2, surfaceAt(this.level, f.x, f.z).height + 0.5);
+      const floor = p.diving ? p.y + 0.9 : Math.max(0.2, surfaceAt(this.level, f.x, f.z).height + 0.5);
       const ex = p.x - f.x;
       const ez = p.z - f.z;
       const d = Math.hypot(ex, ez);

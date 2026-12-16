@@ -25,6 +25,7 @@ describe('shock belt', () => {
       const o = s.pickups.find((q) => q.gear === 'belt');
       expect(surfaceAt(s.level, o.x, o.z).kind, level.id).toBe('land');
       for (const q of s.pickups) if (q !== o) expect(Math.hypot(q.x - o.x, q.z - o.z)).toBeGreaterThan(3.8);
+      s.cleared = level.encounters.filter((e) => e.gateZ > o.z).length; // past any gates before it
       s.placePlayer(o);
       run(s, STEP);
       expect(s.belt).toBe(true);

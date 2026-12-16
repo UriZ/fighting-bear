@@ -23,6 +23,10 @@ export const MISSILE = {
 };
 /** Seconds of ice ray to freeze, seconds it holds, and how much harder frozen enemies are hit. */
 export const FROST = { after: 0.6, hold: 3.6, bossAfter: 2.2, bossHold: 1.8, thaw: 0.4, brittle: 1.6 };
+/** Under water. `cruise` is the depth he drifts back to; `floor` and `roof` keep his body clear of the seabed and the ice. */
+export const DIVE = { speed: 7.2, accel: 26, rise: 6.2, riseAccel: 26, drift: 1.6, cruise: 4.2, floor: 0.2, roof: 2.8, dashSpeed: 18 };
+/** The Storm Eel's wave: seconds of warning, then it spreads at `speed`, hurting within `height` above or below him. */
+export const STORM = { warn: 1.3, speed: 15, radius: 22, height: 2.1, damage: 18 };
 /** Snowboarding: speeds in m/s. */
 export const RIDE = {
   cruise: 19, tuck: 24, brake: 11, slowest: 7, boostSpeed: 31, push: 7, steer: 13, airSteer: 7,
@@ -36,7 +40,7 @@ export const BELT = { windup: 0.2, cooldown: 11, radius: 21, speed: 36, stun: 4.
 export const FISH = { heal: 9, life: 14 };
 
 export const ICE = {
-  coverHp: 130, bergHpPerMetre: 30, boltDamage: 14, laserDps: 55,
+  coverHp: 130, pillarHp: 260, bergHpPerMetre: 30, boltDamage: 14, laserDps: 55,
   /** Landings on one spot before it gives way, and how close counts as "one spot". */
   spotLandings: 3, spotRadius: 1.9, holeRadius: 1.9,
   /** Small floes break up entirely after this many landings anywhere on them. */
@@ -63,5 +67,17 @@ export const ENEMY = {
     boss: true, hp: 2000, r: 2.2, speed: 14, turn: 1.6, damage: 22, sight: 99, windup: 0.8, chargeTime: 1.5, recover: 1.5,
     slamDamage: 24, slamRadius: 7.5, center: 1.5, scale: 1.8, fish: 0,
   },
+  // Under the ice.
+  diver: { hp: 44, r: 0.6, speed: 9, turn: 3.4, damage: 9, windup: 0.5, dart: 19, dartTime: 0.85, center: 0.4, scale: 1, fish: 1 },
+  eel: { hp: 120, r: 0.8, speed: 6, turn: 2.6, damage: 13, charge: 1.25, fix: 0.5, zapTime: 0.3, reach: 17, width: 0.75, nose: 1.4, center: 0, scale: 1, fish: 1 },
+  hunter: {
+    hp: 230, r: 1.4, speed: 8.5, turn: 2.2, damage: 18, windup: 0.8, ram: 18, ramTime: 1.1, center: 0.2, fish: 2,
+    aim: 0.85, shots: 3, shotGap: 0.22, boltDamage: 8, boltSpeed: 19,
+  },
+  storm: {
+    boss: true, hp: 2200, r: 1.7, speed: 8, turn: 2.6, damage: 20, windup: 0.9, ram: 20, ramTime: 1.2,
+    charge: 1.4, fix: 0.55, zapTime: 0.4, reach: 34, width: 0.9, nose: 3, center: 0, scale: 2.7, fish: 0,
+  },
 };
 export const MAX_WOLF_ATTACKERS = 2;
+export const MAX_DEEP_ATTACKERS = 2;

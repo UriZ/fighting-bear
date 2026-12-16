@@ -1,8 +1,11 @@
+import { updateDeep } from './deepbeasts.js';
 import { updatePenguin, updateWalrus } from './slopebeasts.js';
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { FLOE_TOP, isWater, pushOut, rayHit, surfaceAt } from './world.js';
-import { ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS } from './tuning.js';
+import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS } from './tuning.js';
 
+/** Those that live under the ice, and have the run of all three dimensions. */
+const DEEP = ['diver', 'eel', 'hunter', 'storm'];
 const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king'];
 const START = { penguin: 'slide', walrus: 'idle', king: 'idle' };
 const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
@@ -17,7 +20,7 @@ export function createEnemy(sim, spec) {
   const aquatic = !LAND.includes(spec.type);
   return {
     id: sim.nextId++, type: spec.type, def, aquatic,
-    x: spec.x, z: spec.z, y: aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
+    x: spec.x, z: spec.z, y: DEEP.includes(spec.type) ? DIVE.cruise : aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
     yaw: 0, pitch: 0, hp: def.hp, maxHp: def.hp, r: def.r,
     state: START[spec.type] ?? (aquatic ? 'circle' : 'chase'), t: 0, kx: 0, kz: 0, stun: 0, hit: false, speed: 0,
     side: sim.rng() < 0.5 ? -1 : 1, wait: 1.2 + sim.rng() * 1.8, attacks: 0, summoned: false,
@@ -29,7 +32,7 @@ export function createEnemy(sim, spec) {
 export const targetable = (e) => e.hp > 0 && (!e.aquatic || e.y > -1.5);
 export const damageScale = (e) => (e.frozen > 0 ? FROST.brittle : 1) * (e.state === 'beached' || (e.state === 'leap' && e.type !== 'orca') ? 1.5 : 1);
 
-const FLYING = ['leap', 'lunge', 'hop'];
+const FLYING = ['leap', 'lunge', 'hop', 'dart', 'ram'];
 /** Ice ray: frost builds up until he's frozen solid, but never in mid-leap. */
 export function chill(sim, e, dt) {
   const { boss } = e.def;
@@ -42,7 +45,9 @@ export function chill(sim, e, dt) {
 }
 
 /** Moves that have to finish before a shock can hold him: nobody hangs in the air, and the orca doesn't stop out of sight. */
-const BUSY = [...FLYING, 'dive', 'mark', 'slide'];
+const BUSY = [...FLYING, 'dive', 'mark', 'slide', 'zap', 'storm'];
+/** Where a helpless swimmer floats: just under the waves, or wherever he was if there is ice overhead. */
+const adrift = (sim, e, depth) => (sim.level.kind === 'deep' ? e.y : depth);
 const CALM = { wolf: 'chase', alpha: 'chase', walrus: 'recover', king: 'recover', penguin: 'slide' };
 /** Shocked: he forgets what he was doing and sways on the spot. Swimmers float up. @returns true while he's held */
 function dazed(sim, e, dt) {
@@ -59,7 +64,7 @@ function dazed(sim, e, dt) {
   const { riding, z } = sim.player;
   if (riding && !e.def.boss && e.z > z + 16) e.hp = 0; // left behind
   if (!e.aquatic) e.y = surfaceAt(sim.level, e.x, e.z).height;
-  else if (e.state !== 'beached' && isWater(sim.level, e.x, e.z)) e.y = approach(e.y, -0.2, 5 * dt);
+  else if (e.state !== 'beached' && (sim.level.kind === 'deep' || isWater(sim.level, e.x, e.z))) e.y = approach(e.y, adrift(sim, e, -0.2), 5 * dt);
   return true;
 }
 
@@ -68,7 +73,7 @@ export function updateEnemy(sim, e, dt) {
     // Time stands still for him; he picks up where he left off.
     e.frozen -= dt;
     e.speed = 0;
-    if (e.aquatic && e.state !== 'beached') e.y = approach(e.y, -0.25, 3 * dt);
+    if (e.aquatic && e.state !== 'beached') e.y = approach(e.y, adrift(sim, e, -0.25), 3 * dt);
     if (e.frozen <= 0) {
       e.frozen = e.frost = 0;
       sim.emit('thaw', { id: e.id, x: e.x, y: e.y + e.def.center, z: e.z });
@@ -80,7 +85,8 @@ export function updateEnemy(sim, e, dt) {
   if (!e.chilled) e.frost = Math.max(0, e.frost - FROST.thaw * dt);
   dt *= 1 - 0.5 * e.frost; // slower as the frost bites
   e.t += dt;
-  if (e.type === 'orca') updateOrca(sim, e, dt);
+  if (DEEP.includes(e.type)) updateDeep(sim, e, dt);
+  else if (e.type === 'orca') updateOrca(sim, e, dt);
   else if (e.type === 'penguin') updatePenguin(sim, e, dt);
   else if (e.type === 'walrus' || e.type === 'king') updateWalrus(sim, e, dt);
   else if (e.aquatic) updateShark(sim, e, dt);

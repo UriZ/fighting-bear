@@ -1,5 +1,6 @@
 import { createRng, smoothstep } from './math.js';
 import { ICE } from './tuning.js';
+import { seabedHeight } from './dive.js';
 import { courseX, slopeHeight, snowHeight } from './slope.js';
 
 export const FLOE_TOP = 0.55;
@@ -16,6 +17,7 @@ export function floeRadius(floe, angle) {
 
 export function landHeight(level, x, z) {
   if (level.kind === 'slope') return slopeHeight(level, x, z);
+  if (level.kind === 'deep') return seabedHeight(level, x, z);
   let best = -3;
   for (const land of level.land) {
     const wobble = Math.sin(x * 0.35 + land.zMin) * 1.3 + Math.sin(x * 0.9) * 0.5;
@@ -37,6 +39,7 @@ export function landHeight(level, x, z) {
  */
 export function buildWorld(level) {
   if (level.kind === 'slope') return buildSlope(level);
+  if (level.kind === 'deep') return buildDeep(level);
   const rng = createRng(21);
   const blocks = level.obstacles.map((o) => ({ ...o, kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.7 + rng() * 1.2, hp: ICE.coverHp }));
   const arenas = level.encounters.filter((e) => e.arena).map((e) => e.arena);
@@ -72,6 +75,13 @@ function buildSlope(level) {
   };
 }
 
+/** Under water: pillars only, each reaching from the seabed into the ice above. */
+function buildDeep(level) {
+  const rng = createRng(45);
+  const blocks = level.obstacles.map((o, i) => ({ ...o, id: i + 1, kind: 'cover', w: o.r * 2, d: o.r * 2, y: seabedHeight(level, o.x, o.z) - 0.4, h: level.ceiling + 1.5, hp: ICE.pillarHp, maxHp: ICE.pillarHp, lean: rng() }));
+  return { ...level, obstacles: blocks, cracks: [], holes: [], floes: [] };
+}
+
 export const inHole = (level, x, z) => !!level.holes && level.holes.some((h) => Math.hypot(x - h.x, z - h.z) < h.r);
 export const floeAt = (level, x, z) =>
   level.floes.find((f) => !f.gone && Math.hypot(x - f.x, z - f.z) < floeRadius(f, Math.atan2(z - f.z, x - f.x)));
@@ -86,7 +96,7 @@ export function surfaceAt(level, x, z) {
     if (d < f.r * 1.15 && d < floeRadius(f, Math.atan2(dz, dx))) return { kind: 'floe', height: FLOE_TOP };
   }
   const h = landHeight(level, x, z);
-  if (level.kind === 'slope') return { kind: 'land', height: h };
+  if (level.kind === 'slope' || level.kind === 'deep') return { kind: 'land', height: h };
   return h > 0.05 ? { kind: 'land', height: h } : { kind: 'water', height: SWIM_Y };
 }
 
