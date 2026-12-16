@@ -3,6 +3,7 @@ import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { createRng } from '../sim/math.js';
 import { FLOE_TOP, buildWorld, floeRadius, landHeight, surfaceAt } from '../sim/world.js';
 import { ICE } from '../sim/tuning.js';
+import { courseX, rampLift, snowHeight } from '../sim/slope.js';
 import { compact, shared, glow } from './materials.js';
 import { ball, limb, sculpt } from './sculpt.js';
 
@@ -180,7 +181,7 @@ function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = false }
           normal = normalize(normal + (viewMatrix * vec4(tang * gChisel.x + vec3(0.0, gChisel.y, 0.0), 0.0)).xyz * gChisel.z); }`)
       .replace('#include <opaque_fragment>', `
         // Light bleeding through the ice near its edges and waterline.
-        float thru = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.0);
+        float thru = pow(max(1.0 - abs(dot(normalize(vViewPosition), normal)), 0.0), 2.0);
         outgoingLight += (1.0 - snow) * ice * (0.1 + 0.28 * thru);
         outgoingLight += spark * pow(0.5 + 0.5 * sin(uTime * 2.5 + hashS(floor(vW.xz * 42.0 + 911.0)) * 900.0), 6.0) * 1.3;
         #include <opaque_fragment>`);
@@ -206,6 +207,98 @@ function createTerrain(level) {
     group.add(m);
   }
   return group;
+}
+
+/** The mountain: fine mesh where he rides, coarse up the sides, cut into chunks so far ones can be skipped. */
+function createSlope(level) {
+  const group = new THREE.Group();
+  const mat = iceMaterial({ snowLine: 0.56, ground: true });
+  const cols = [];
+  for (let x = 0; x <= 16; x += 0.8) cols.push(x);
+  cols.push(18, 20.5, 24, 28, 34, 42, 54, 70, 95);
+  const xs = [...cols.slice(1).reverse().map((x) => -x), ...cols];
+  const LEN = 80;
+  for (let z0 = 50; z0 > level.home.z - 110; z0 -= LEN) {
+    const pos = [], idx = [];
+    for (let i = 0; i <= LEN; i++) {
+      const z = z0 - i, mid = courseX(level, z);
+      for (const x of xs) pos.push(mid + x, snowHeight(level, mid + x, z), z);
+    }
+    const N = xs.length;
+    for (let i = 0; i < LEN; i++)
+      for (let j = 0; j < N - 1; j++) {
+        const a = i * N + j;
+        idx.push(a, a + 1, a + N, a + 1, a + N + 1, a + N);
+      }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat);
+    m.receiveShadow = true;
+    group.add(m);
+  }
+  group.add(createRamps(level), createPipeLights(level));
+  return group;
+}
+
+/** Kickers, built from the sim's own ramp curve, with chevrons that run up them. */
+function createRamps(level) {
+  const g = new THREE.Group();
+  const ice = iceMaterial({ flat: true, snowLine: 0.97 });
+  const arrow = glow('#ff9a3c', 1.5), edge = glow('#5fe0ff', 1.6);
+  for (const r of level.ramps) {
+    const mid = courseX(level, r.z) + r.x, N = 10, pos = [], idx = [];
+    const top = (x, t) => {
+      const z = r.z - Math.min(t, 0.9999) * r.len;
+      return [x, snowHeight(level, x, z) + rampLift(level, Math.abs(x - mid) > r.w / 2 - 0.01 ? mid + Math.sign(x - mid) * (r.w / 2 - 0.01) : x, z) + 0.02, r.z - t * r.len];
+    };
+    for (let i = 0; i <= N; i++)
+      for (const s of [-1, 1]) {
+        const p = top(mid + (s * r.w) / 2, i / N);
+        pos.push(...p, p[0] + s * 0.35, p[1] - r.h - 1, p[2]);
+      }
+    for (let i = 0; i < N; i++) {
+      const a = i * 4, b = a + 4;
+      idx.push(a, a + 2, b, a + 2, b + 2, b, a, b, a + 1, b, b + 1, a + 1, a + 2, a + 3, b + 2, b + 2, a + 3, b + 3);
+    }
+    const e = N * 4;
+    idx.push(e, e + 2, e + 1, e + 2, e + 3, e + 1);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    g.add(new THREE.Mesh(geo, ice));
+    const strip = (pts, m) => {
+      const q = new THREE.BufferGeometry();
+      q.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3));
+      q.setIndex([0, 1, 2, 2, 1, 3]);
+      q.computeVertexNormals();
+      m.side = THREE.DoubleSide;
+      g.add(new THREE.Mesh(q, m));
+    };
+    const up = ([x, y, z]) => [x, y + 0.05, z];
+    for (const t of [0.25, 0.5, 0.75])
+      for (const s of [-1, 1]) strip([up(top(mid, t + 0.1)), up(top(mid, t + 0.17)), up(top(mid + s * r.w * 0.3, t - 0.03)), up(top(mid + s * r.w * 0.3, t + 0.04))], arrow);
+    strip([up(top(mid - r.w / 2, 0.97)), up(top(mid - r.w / 2, 1)), up(top(mid + r.w / 2, 0.97)), up(top(mid + r.w / 2, 1))], edge);
+  }
+  return compact(g);
+}
+
+/** A line of light along both lips of each half-pipe, so its shape reads at speed. */
+function createPipeLights(level) {
+  const g = new THREE.Group();
+  const m = glow('#5fe0ff', 1.5);
+  for (const p of level.pipes)
+    for (const s of [-1, 1]) {
+      const pts = [];
+      for (let z = p.from - 14; z >= p.to + 14; z -= 4) {
+        const x = courseX(level, z) + s * 8.5;
+        pts.push(new THREE.Vector3(x, snowHeight(level, x, z) + 0.06, z));
+      }
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), pts.length * 2, 0.07, 5), m));
+    }
+  return compact(g);
 }
 
 function createFloes(level) {
@@ -263,6 +356,7 @@ export function bergGeometry(rng, w, h, d, taper = 0.72) {
 
 function createBergs(level) {
   const group = new THREE.Group();
+  const slope = level.kind === 'slope';
   const ice = iceMaterial({ flat: true, snowLine: 0.58 });
   const rng = createRng(77);
   const berg = (parent, x, y, z, w, h, d, taper) => {
@@ -284,13 +378,23 @@ function createBergs(level) {
       }
     else if (rng() < 0.8) berg(g, -Math.sign(o.x) * (o.w * 0.5 + 1), 0.2, rng() * 6 - 3, 4, 2 + rng() * 2.6, 4, 0.6);
     const m = compact(g).children[0];
-    m.position.set(o.x, cover ? 0.2 : -0.8, o.z);
+    m.position.set(o.x, slope ? o.y - (cover ? 0.4 : 1.6) : cover ? 0.2 : -0.8, o.z);
     m.castShadow = m.receiveShadow = true;
     group.add(m);
     blocks.set(o.id, { mesh: m, x: o.x, z: o.z, shake: 0, hp: o.maxHp });
   }
   // Pure scenery, baked into a few chunks.
   const far = new THREE.Group();
+  if (slope) {
+    // Peaks on both sides, following the mountain down.
+    for (let z = 60; z > level.home.z - 260; z -= 34)
+      for (const s of [-1, 1]) {
+        const h = 34 + rng() * 62, x = s * (80 + rng() * 80);
+        berg(far, x, snowHeight(level, x, z) - 12, z + rng() * 20, h * (0.9 + rng() * 0.6), h, h, 0.22 + rng() * 0.25);
+      }
+    group.add(compact(far));
+    return { group, blocks, ice };
+  }
   for (let i = 0; i < 46; i++) {
     const a = rng() * Math.PI * 2, r = 120 + rng() * 170;
     const h = 8 + rng() * 26;
@@ -340,7 +444,7 @@ class Shards {
       o.p.addScaledVector(o.v, dt);
       o.r.x += o.w * dt;
       o.r.z += o.w * 0.7 * dt;
-      if (o.v.y < 0 && o.p.y < 1.2) {
+      if (o.v.y < 0 && (o.p.y < 1.2 || level.kind === 'slope')) {
         const g = surfaceAt(level, o.p.x, o.p.z);
         if (g.kind === 'water') {
           // Bob at the waterline.
@@ -366,6 +470,7 @@ const _mat = new THREE.Matrix4(), _quat = new THREE.Quaternion(), _scl = new THR
 
 function createWater(level) {
   const floes = level.floes.map((f) => new THREE.Vector3(f.x, f.z, f.r));
+  if (!floes.length) floes.push(new THREE.Vector3(0, 0, -50)); // the shader needs at least one
   const m = new THREE.ShaderMaterial({
     uniforms: { ...shared, uFloes: { value: floes }, uHoles: broken.uHoles, uFog: { value: FOG }, uFlash: { value: new THREE.Vector4(0, 0, 0, 0) } },
     vertexShader: `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -379,7 +484,7 @@ function createWater(level) {
         vec2 g = vec2(swell(vW.xz + vec2(e, 0.0)) - h0, swell(vW.xz + vec2(0.0, e)) - h0) / e;
         vec3 N = normalize(vec3(-g.x * 0.55, 1.0, -g.y * 0.55));
         vec3 R = reflect(-V, N); R.y = abs(R.y);
-        float F = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
+        float F = 0.04 + 0.96 * pow(max(1.0 - max(dot(N, V), 0.0), 0.0), 4.0);
         float edge = 9.0;
         for (int i = 0; i < ${floes.length}; i++) edge = min(edge, length(vW.xz - uFloes[i].xy) - uFloes[i].z);
         float hole = holeEdge(vW.xz); if (hole < 0.0) edge = min(edge, 0.25 - hole);
@@ -470,7 +575,7 @@ export class Gate {
   }
 }
 
-function createDen(home) {
+function createDen(home, ground) {
   const g = new THREE.Group();
   const bones = [{ name: 'a', pos: [0, 0, 0] }];
   const geo = sculpt([
@@ -492,12 +597,12 @@ function createDen(home) {
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { ...shared },
       vertexShader: `varying vec2 vU; varying vec3 vN, vV; void main() { vU = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying vec2 vU; varying vec3 vN, vV; uniform float uTime;
-        void main() { float f = pow(abs(dot(vN, vV)), 2.0); gl_FragColor = vec4(vec3(1.0, 0.42, 0.12) * f * pow(1.0 - vU.y, 2.0) * (0.5 + 0.06 * sin(uTime * 2.0)), 1.0); }`,
+        void main() { float f = pow(abs(dot(vN, vV)), 2.0); gl_FragColor = vec4(vec3(1.0, 0.42, 0.12) * f * pow(max(1.0 - vU.y, 0.0), 2.0) * (0.5 + 0.06 * sin(uTime * 2.0)), 1.0); }`,
     }),
   );
   beam.position.set(0, 66, -1);
   g.add(dome, ember, light, beam);
-  g.position.set(home.x, 0.4, home.z - 8);
+  g.position.set(home.x, ground - 0.2, home.z - 8);
   g.userData.beacon = beam;
   return g;
 }
@@ -527,27 +632,31 @@ export function createReflections(renderer) {
 
 export function createEnvironment(scene, source) {
   const level = buildWorld(source);
-  scene.fog = new THREE.FogExp2(FOG, 0.0105);
+  scene.fog ??= new THREE.FogExp2(FOG, 0.0105);
+  const root = new THREE.Group();
+  scene.add(root);
+  const slope = level.kind === 'slope';
   const sky = createSky();
   const snow = createSnow();
   const water = createWater(level);
   const floes = createFloes(level);
   const bergs = createBergs(level);
   const shards = new Shards();
-  scene.add(sky, snow, water, createTerrain(level), floes, bergs.group, shards.mesh);
+  water.visible = !slope;
+  root.add(sky, snow, water, slope ? createSlope(level) : createTerrain(level), floes, bergs.group, shards.mesh);
   // Ragged inner walls, so a hole looks cut through thick ice.
   const wallMat = iceMaterial({ flat: true, snowLine: 0.9 });
   wallMat.side = THREE.DoubleSide;
   const walls = Array.from({ length: MAX_HOLES }, () => {
     const w = new THREE.Mesh(new THREE.CylinderGeometry(1.04, 0.92, 1.1, 22, 1, true), wallMat);
     w.visible = false;
-    scene.add(w);
+    root.add(w);
     return w;
   });
-  const den = createDen(level.home);
-  scene.add(den);
+  const den = createDen(level.home, slope ? snowHeight(level, level.home.x, level.home.z) : 0.6);
+  root.add(den);
 
-  scene.add(new THREE.HemisphereLight('#8fc0ea', '#4a6d8c', 0.95));
+  root.add(new THREE.HemisphereLight('#8fc0ea', '#4a6d8c', 0.95));
   const key = new THREE.DirectionalLight('#eaf3ff', 2.25);
   key.castShadow = true;
   key.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
@@ -556,12 +665,17 @@ export function createEnvironment(scene, source) {
   key.shadow.normalBias = 0.05;
   const aurora = new THREE.DirectionalLight('#4fe0b8', 0.75);
   const violet = new THREE.DirectionalLight('#b06cff', 0.4);
-  scene.add(key, key.target, aurora, violet, aurora.target, violet.target);
+  root.add(key, key.target, aurora, violet, aurora.target, violet.target);
 
   const gates = level.encounters.map((e, i) => new Gate(e.gateZ, level.halfWidth, 40 + i));
-  gates.forEach((g) => scene.add(g.group));
+  gates.forEach((g) => {
+    if (slope) g.group.position.y = snowHeight(level, 0, g.z) - 0.6;
+    root.add(g.group);
+  });
 
   return {
+    root,
+    fog: slope ? 0.0075 : 0.0105,
     gates,
     shards,
     ice: bergs.ice,

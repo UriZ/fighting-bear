@@ -1,4 +1,4 @@
-import { BLAST, CLAW, PLAYER, ROAR } from './sim/tuning.js';
+import { BLAST, CLAW, PLAYER, RIDE, ROAR, WEAPONS } from './sim/tuning.js';
 
 const $ = (s) => document.querySelector(s);
 const scaleX = (el, k) => (el.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`);
@@ -31,6 +31,14 @@ export class Hud {
     void b.offsetWidth;
     b.classList.add('show');
   }
+  trick(name, points) {
+    const t = $('#trick');
+    t.querySelector('b').textContent = name;
+    t.querySelector('span').textContent = points ? `+${points}` : '';
+    t.classList.remove('show');
+    void t.offsetWidth;
+    t.classList.add('show');
+  }
   hideBanner() {
     $('#banner').classList.remove('show');
   }
@@ -42,7 +50,7 @@ export class Hud {
     this.heat.classList.toggle('over', p.overheated);
     for (const el of this.skills) {
       const [key, max] = this.cool[el.dataset.k];
-      el.style.setProperty('--k', 1 - p[key] / max);
+      el.style.setProperty('--k', 1 - p[key] / (p.riding && key === 'dashCd' ? RIDE.dashCooldown : max));
       el.classList.toggle('ready', p[key] <= 0);
     }
     const { start, home } = sim.level;
@@ -51,10 +59,20 @@ export class Hud {
     $('#journey .track em').style.left = `${k * 100}%`;
     $('#place').textContent = sim.level.name;
     $('#dist').textContent = `${Math.max(0, Math.round(Math.hypot(p.x - home.x, p.z - home.z)))} m to home`;
-    const boss = sim.enemies.find((e) => e.type === 'orca');
+    const boss = sim.enemies.find((e) => e.def.boss);
     this.boss.hidden = !boss;
-    if (boss) scaleX(this.bossBar, boss.hp / boss.maxHp);
-    $('#objective').textContent = !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
+    if (boss) {
+      scaleX(this.bossBar, boss.hp / boss.maxHp);
+      $('#boss span').textContent = sim.encounter?.title ?? '';
+    }
+    for (const el of document.querySelectorAll('#guns div')) {
+      el.hidden = !sim.weapons.includes(el.dataset.w);
+      el.classList.toggle('on', el.dataset.w === sim.weapon);
+    }
+    $('[data-t=swap]').hidden = sim.weapons.length < 2;
+    $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].name.split(' ')[0];
+    const board = sim.pickups.some((o) => o.board);
+    $('#objective').textContent = board ? 'Find the snowboard' : p.riding ? `${sim.score} points` : !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
     this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;
     this.reticle.classList.toggle('hot', p.overheated);
     this.reticle.classList.toggle('lock', locked);

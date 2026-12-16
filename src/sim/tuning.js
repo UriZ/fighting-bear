@@ -3,8 +3,21 @@ export const PLAYER = {
   hp: 100, radius: 0.8, speed: 8, swimSpeed: 4.8, accel: 55, gravity: 22, jump: 9,
   dashSpeed: 20, dashTime: 0.28, dashCooldown: 1.1, hurtInvuln: 0.7,
 };
-export const BEAM = { dps: 42, range: 38, heat: 0.28, cool: 0.5, resumeAt: 0.3, width: 0.45, assist: 0.035 };
-export const BLAST = { damage: 48, range: 42, cooldown: 1.7, width: 1.0, knock: 9 };
+export const BEAM = { dps: 50, range: 38, heat: 0.28, cool: 0.5, resumeAt: 0.3, width: 0.45, assist: 0.035 };
+export const BLAST = { damage: 95, range: 42, cooldown: 0.75, width: 1.2, knock: 13 };
+/** What the fire button shoots. The laser's own numbers are in BEAM. */
+export const WEAPONS = {
+  laser: { name: 'Laser', heat: BEAM.heat },
+  mega: { name: 'Mega blaster', heat: 0.3, damage: 8, gap: 4 / 60, range: 40, width: 0.75, spread: 0.035, knock: 0.7 },
+  freeze: { name: 'Freeze blaster', heat: 0.22, dps: 18, range: 26, width: 1.1, pierce: 3 },
+};
+/** Seconds of ice ray to freeze, seconds it holds, and how much harder frozen enemies are hit. */
+export const FROST = { after: 0.6, hold: 3.6, bossAfter: 2.2, bossHold: 1.8, thaw: 0.4, brittle: 1.6 };
+/** Snowboarding: speeds in m/s. */
+export const RIDE = {
+  cruise: 19, tuck: 24, brake: 11, slowest: 7, boostSpeed: 31, push: 7, steer: 13, airSteer: 7,
+  pop: 8, lipPop: 11, spinRate: 9.5, boostTime: 1.3, dashTime: 0.7, dashCooldown: 2.4, trickHeal: 6, crashDamage: 8, assist: 0.5,
+};
 /** `windup` is press to impact, matched by the swing in view/bear.js. `lunge` is a speed, held for `lungeTime`. */
 export const CLAW = { damage: 48, reach: 4.1, arc: 1.35, cooldown: 0.6, knock: 14, windup: 0.13, lunge: 5.5, lungeTime: 0.18 };
 export const ROAR = { radius: 10, stun: 2.2, cooldown: 10, damage: 8 };
@@ -21,16 +34,22 @@ export const ICE = {
 
 export const ENEMY = {
   wolf: { hp: 62, r: 0.75, speed: 7.2, damage: 11, windup: 0.5, lunge: 15, lungeTime: 0.46, recover: 0.85, center: 0.9, scale: 1.25, fish: 1 },
-  alpha: { hp: 170, r: 1.05, speed: 7.8, damage: 17, windup: 0.42, lunge: 17, lungeTime: 0.5, recover: 0.7, center: 1.25, scale: 1.75, fish: 2 },
+  alpha: { hp: 240, r: 1.05, speed: 7.8, damage: 17, windup: 0.42, lunge: 17, lungeTime: 0.5, recover: 0.7, center: 1.25, scale: 1.75, fish: 2 },
   shark: { hp: 95, r: 1.25, speed: 8.5, damage: 16, windup: 0.75, leapSpeed: 15, peak: 3.7, center: 0, fish: 2 },
   raider: {
-    hp: 120, r: 1.35, speed: 8, damage: 18, windup: 0.8, leapSpeed: 14, peak: 4, center: 0.2, fish: 2,
+    hp: 160, r: 1.35, speed: 8, damage: 18, windup: 0.8, leapSpeed: 14, peak: 4, center: 0.2, fish: 2,
     aim: 0.85, shots: 3, shotGap: 0.22, boltDamage: 8, boltSpeed: 19,
   },
   orca: {
-    hp: 1000, r: 2.3, speed: 10, center: 0.4, fish: 0, orbit: 19.5,
+    boss: true, hp: 2300, r: 2.3, speed: 10, center: 0.4, fish: 0, orbit: 19.5,
     slamDamage: 26, slamRadius: 5, slamWarn: 1.25, leapTime: 0.95, beached: 2.3,
     laserDamage: 15, laserCharge: 1.1, laserTime: 1.9, laserSweep: 0.6, laserWidth: 0.95,
+  },
+  penguin: { hp: 40, r: 0.6, speed: 11, damage: 8, hopTime: 0.6, boltDamage: 6, center: 0.6, scale: 1, fish: 1 },
+  walrus: { hp: 190, r: 1.35, speed: 10, turn: 1.5, damage: 18, sight: 42, windup: 0.8, chargeTime: 2.2, recover: 1.4, center: 0.9, scale: 1, fish: 2 },
+  king: {
+    boss: true, hp: 2000, r: 2.2, speed: 14, turn: 1.6, damage: 22, sight: 99, windup: 0.8, chargeTime: 1.5, recover: 1.5,
+    slamDamage: 24, slamRadius: 7.5, center: 1.5, scale: 1.8, fish: 0,
   },
 };
 export const MAX_WOLF_ATTACKERS = 2;

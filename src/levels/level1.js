@@ -3,6 +3,7 @@
 export const level1 = {
   id: 'strait',
   name: 'The Strait',
+  intro: ['The way home', 'Follow the orange light'],
   start: { x: 0, z: 8 },
   maxZ: 16,
   halfWidth: 17,
@@ -34,6 +35,7 @@ export const level1 = {
     { x: -6.5, z: -145, r: 1.5 },
     { x: 6.5, z: -154, r: 1.5 },
   ],
+  pickups: [{ weapon: 'mega', x: 0, z: -4 }, { weapon: 'freeze', x: 0, z: -61.5 }],
   encounters: [
     {
       id: 'wolves',

@@ -185,7 +185,10 @@ export class BearView {
     if (armour) this.addArmour(geo.plates);
     rig.compact();
     this.phase = 0;
-    this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0 };
+    this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0, hold: 0, ride: 0, front: -1, grab: 0, kick: 0 };
+    this.guns = {};
+    this.holder = new THREE.Group();
+    this.group.add(this.holder);
     this.stroke = 0;
     /** Height to add to the group so that the waterline crosses him in the right place. */
     this.sink = 0;
@@ -337,7 +340,19 @@ export class BearView {
     this.muzzleLight = { R: 0, L: 0 };
   }
 
+  addGun(name, gun) {
+    gun.visible = false;
+    this.guns[name] = gun;
+    this.holder.add(gun);
+  }
+  /** Put a two-handed gun in his paws, or null to go back to the arm cannons. */
+  wield(name) {
+    this.gun = this.guns[name] ?? null;
+    for (const g of Object.values(this.guns)) g.visible = g === this.gun;
+    for (const s of ['L', 'R']) this[`cannon${s}`].visible = !this.gun;
+  }
   muzzle(side, out) {
+    if (this.gun) return this.holder.localToWorld(out.copy(this.gun.userData.muzzle));
     return this[`cannon${side}`].muzzle.getWorldPosition(out);
   }
 
@@ -364,6 +379,9 @@ export class BearView {
     s.vz = damp(s.vz, o.vz, 12, dt);
     const speed = Math.hypot(s.vx, s.vz);
     s.speed = speed;
+    s.ride = damp(s.ride, o.ride ? 1 : 0, 8, dt);
+    s.grab = damp(s.grab, o.ride?.grab ? 1 : 0, 14, dt);
+    s.kick = Math.max(0, s.kick - dt * 14);
     s.air = damp(s.air, o.air ? 1 : 0, 14, dt);
     s.swim = damp(s.swim, o.swim ? 1 : 0, 8, dt);
     s.gallop = damp(s.gallop, o.dash && !o.swim ? 1 : 0, 16, dt);
@@ -437,6 +455,22 @@ export class BearView {
       b.head.rotation.set(0.0 + breathe * 0.02, -0.12, -0.07 + shake);
       b.jaw.rotation.x = 0.16 + Math.sin(t * 3.1) * 0.03;
     }
+    // On the board: crouched side-on, shoulders low, leaning into the turn.
+    const rd = s.ride;
+    const along = o.ride ? o.ride.along : (this.alongWas ?? 0);
+    this.alongWas = along;
+    if (rd > 0.01) {
+      const air = s.air, tuck = s.grab;
+      s.front = damp(s.front, Math.sin(along) >= 0 ? 1 : -1, 9, dt);
+      b.hips.position.y -= rd * (0.3 + tuck * 0.16 - air * 0.06) - Math.sin(t * 9) * 0.012 * rd;
+      b.hips.rotation.x += rd * 0.16;
+      b.hips.rotation.z -= rd * (o.ride?.lean ?? 0) * 0.2;
+      b.spine.rotation.x += rd * (0.14 + tuck * 0.3);
+      b.chest.rotation.x += rd * 0.06;
+      b.neck.rotation.x -= rd * 0.2;
+      b.neck.rotation.y += rd * along * 0.4;
+      b.head.rotation.y += rd * along * 0.4;
+    }
     this.group.updateWorldMatrix(true, false);
     b.hips.updateWorldMatrix(false, true);
 
@@ -455,9 +489,23 @@ export class BearView {
       const kick = Math.sin(st * 2 + off);
       _a.set(0.33 * x, 0.32 + kick * 0.12, -0.3 + Math.cos(st * 2 + off) * 0.2).lerp(_b.set(0.28 * x, 0.96 + kick * 0.3, -0.8), cr);
       foot.lerp(_a.applyAxisAngle(UP, s.turn), sw);
+      if (rd > 0.01) foot.lerp(_a.set(Math.sin(along) * 0.62 * x * s.front + Math.cos(along) * 0.04, 0.15, Math.cos(along) * 0.62 * x * s.front), rd);
       if (hero) foot.set(x > 0 ? 0.55 : -0.42, x > 0 ? 0.42 + breathe * 0.015 : 0.14, x > 0 ? 0.62 : -0.45);
       this.rig.reach(`leg${side}`, foot, _a.set(x * 0.25, 0.1, 1).lerp(_b.set(x * 0.3, -1, 0.1), sw * cr));
-      b[`foot${side}`].rotateX(hero && x > 0 ? -0.55 : lift * 1.3 + s.air * 0.5 * (1 - sw) + sw * lerp(1, 2.1, cr));
+      b[`foot${side}`].rotateX(hero && x > 0 ? -0.55 : lift * 1.3 + s.air * 0.5 * (1 - sw) + sw * lerp(1, 2.1, cr) - (rd > 0.5 ? s.air * 0.5 : 0));
+    }
+
+    // A two-handed gun rides at his chest; the paws go to it.
+    s.hold = damp(s.hold, this.gun && !(s.grab > 0.4) ? 1 : 0, 12, dt);
+    const held = this.gun ? s.hold * (1 - rake) * (1 - sw * (1 - s.fireR)) * (1 - s.roar * 0.8) : 0;
+    if (this.gun) {
+      const sway = Math.sin(ph) * 0.05 * run * (1 - rd);
+      const jolt = s.kick * 0.07 + s.fireL ** 2 * 0.3;
+      this.holder.position.set(-0.2 + sway, 1.2 + s.fireR * 0.14 + Math.sin(o.aimPitch ?? 0) * 0.35 - rd * 0.22 + breathe * 0.012 + sw * 0.35, 0.5 - jolt + slam * 0.1 + sw * 0.4);
+      this.holder.rotation.set(-(o.aimPitch ?? 0) + (1 - s.fireR) * 0.1 - jolt * 0.35, (1 - s.fireR) * 0.16, 0);
+      this.holder.updateMatrix();
+      if (o.fire) this.gun.userData.spin.rotation.z += dt * 26;
+      this.gun.visible = sw < 0.6 || s.fireR > 0.3;
     }
 
     // Arms: cannons forward, with recoil, claw swipe and gallop overrides.
@@ -488,6 +536,13 @@ export class BearView {
         const over = x === this.lead ? k : -k;
         hand.lerp(_a.set(_a.x * x, _a.y + over * 0.14, _a.z + over * 0.14), rake);
       }
+      if (rd > 0.01 && held < 1) {
+        // Arms out for balance; in a grab the lead paw takes the edge of the board.
+        _a.set(1.02 * x, 1.12 + Math.sin(t * 3 + x) * 0.08 + s.air * 0.35, 0.25);
+        if (x > 0) _a.lerp(_b.set(0.35, 0.22, 0.42), s.grab);
+        hand.lerp(_a, rd * (1 - up) * (1 - rake));
+      }
+      if (held > 0.01) hand.lerp(_b.copy(this.gun.userData.grips[side]).applyMatrix4(this.holder.matrix), held);
       if (hero) hand.copy(side === 'R' ? V(-0.86, 1.22, 0.78) : V(0.98, 1.78, 0.78));
       this.rig.reach(`arm${side}`, hand, _a.set(x, -0.55 + sw * (1 - up) * 0.75, -0.35));
       b[`hand${side}`].rotateX(-0.25 - up * 0.2 + rake * (k * 1.7 - 0.9) + sw * (1 - up) * cr * 0.6);

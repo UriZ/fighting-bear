@@ -267,12 +267,29 @@ export class Audio {
       o.start();
     }
     f.connect(v).connect(this.out);
+    this.frost = this.hiss(3800, 1.4);
+    this.edge = this.hiss(950, 0.5);
+  }
+  /** A steady band of noise, silent until its gain is raised: the ice ray, and the board's edge on snow. */
+  hiss(hz, q) {
+    const c = this.ctx, s = c.createBufferSource(), b = c.createBiquadFilter(), v = c.createGain();
+    s.buffer = this.noiseBuf;
+    s.loop = true;
+    b.type = 'bandpass';
+    b.frequency.value = hz;
+    b.Q.value = q;
+    v.gain.value = 0;
+    s.connect(b).connect(v).connect(this.out);
+    s.start();
+    return v;
   }
   /** Beam hum plus a war-drum pulse while `fighting`. */
-  update(firing, fighting, boss) {
+  update(firing, fighting, boss, { weapon = 'laser', carve = 0 } = {}) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this.beamGain.gain.setTargetAtTime(firing ? 0.3 : 0, now, 0.03);
+    this.beamGain.gain.setTargetAtTime(firing && weapon === 'laser' ? 0.3 : 0, now, 0.03);
+    this.frost.gain.setTargetAtTime(firing && weapon === 'freeze' ? 0.3 : 0, now, 0.04);
+    this.edge.gain.setTargetAtTime(carve * 0.3, now, 0.05);
     if (!fighting) {
       this.nextBeat = Math.max(this.nextBeat, now);
       this.beat = 0;
@@ -322,6 +339,12 @@ export class Audio {
       case 'laser': t({ f: 155, f2: 118, t: 1.9, g: 0.34, cut: 2300 }); t({ f: 311, f2: 233, t: 1.9, g: 0.18, type: 'square', cut: 1800 }); break;
       case 'whale': t({ f: 330, f2: 720, t: 0.7, g: 0.22, type: 'sine', attack: 0.15 }); t({ f: 720, f2: 190, t: 1.1, g: 0.22, type: 'sine', at: 0.65, attack: 0.1 }); break;
       case 'eat': t({ f: 520, f2: 790, t: 0.1, g: 0.14, type: 'triangle' }); t({ f: 790, f2: 1050, t: 0.13, g: 0.14, type: 'triangle', at: 0.09 }); break;
+      case 'shot': t({ f: 1500, f2: 190, t: 0.09, g: 0.2, type: 'square', cut: 4200 }); n({ f: 3400, f2: 700, t: 0.07, g: 0.22 }); t({ f: 150, f2: 60, t: 0.07, g: 0.3, type: 'sine' }); break;
+      case 'pickup': [392, 523.3, 659.3, 1046.5].forEach((f, i) => t({ f, t: 0.32, g: 0.15, type: 'triangle', at: i * 0.07 })); break;
+      case 'equip': n({ f: 2600, t: 0.05, g: 0.3, q: 4 }); n({ f: 1500, t: 0.07, g: 0.34, q: 4, at: 0.08 }); t({ f: 300, f2: 620, t: 0.16, g: 0.12, at: 0.08 }); break;
+      case 'frozen': for (let i = 0; i < 7; i++) t({ f: 2100 + i * 370, f2: 1500 + i * 330, t: 0.3, g: 0.06, type: 'sine', at: i * 0.03 }); n({ f: 5200, f2: 1800, t: 0.35, g: 0.25, q: 2 }); break;
+      case 'air': n({ f: 500, f2: 1500, t: 0.6, g: 0.2, q: 0.6, attack: 0.15 }); break;
+      case 'trick': [523.3, 784, 1046.5].forEach((f, i) => t({ f, t: 0.26, g: 0.15, type: 'triangle', at: i * 0.06 })); n({ f: 900, f2: 300, t: 0.2, g: 0.25 }); break;
       case 'dash': n({ f: 500, f2: 1900, t: 0.24, g: 0.26, q: 0.7 }); break;
       case 'overheat': t({ f: 620, f2: 150, t: 0.5, g: 0.2, type: 'square', cut: 1500 }); n({ f: 5000, t: 0.7, g: 0.12, type: 'highpass' }); break;
       case 'win': [261.6, 329.6, 392, 523.3, 659.3, 784].forEach((f, i) => t({ f, t: 1.9, g: 0.13, type: 'triangle', at: i * 0.17, attack: 0.03 })); break;

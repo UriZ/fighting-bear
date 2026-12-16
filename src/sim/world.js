@@ -1,5 +1,6 @@
 import { createRng, smoothstep } from './math.js';
 import { ICE } from './tuning.js';
+import { courseX, slopeHeight, snowHeight } from './slope.js';
 
 export const FLOE_TOP = 0.55;
 export const SWIM_Y = -1.05;
@@ -14,6 +15,7 @@ export function floeRadius(floe, angle) {
 }
 
 export function landHeight(level, x, z) {
+  if (level.kind === 'slope') return slopeHeight(level, x, z);
   let best = -3;
   for (const land of level.land) {
     const wobble = Math.sin(x * 0.35 + land.zMin) * 1.3 + Math.sin(x * 0.9) * 0.5;
@@ -34,6 +36,7 @@ export function landHeight(level, x, z) {
  * build matching meshes from its own copy.
  */
 export function buildWorld(level) {
+  if (level.kind === 'slope') return buildSlope(level);
   const rng = createRng(21);
   const blocks = level.obstacles.map((o) => ({ ...o, kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.7 + rng() * 1.2, hp: ICE.coverHp }));
   const arenas = level.encounters.filter((e) => e.arena).map((e) => e.arena);
@@ -51,6 +54,24 @@ export function buildWorld(level) {
   };
 }
 
+/** The same for a slope: pillars on the course, bergs up the banks, and positions made absolute. */
+function buildSlope(level) {
+  const rng = createRng(33);
+  const place = (o) => ({ ...o, x: o.x + courseX(level, o.z) });
+  const blocks = level.obstacles.map((o) => ({ ...place(o), kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 3 + rng() * 1.4, hp: ICE.coverHp }));
+  for (let z = 30; z > level.home.z - 30; z -= 15 + rng() * 9)
+    for (const s of [-1, 1]) {
+      const w = 7 + rng() * 9;
+      const r = w * 0.42;
+      blocks.push({ kind: 'berg', x: courseX(level, z) + s * (15 + r + 2 + rng() * 8), z, r, w, d: w * (0.7 + rng() * 0.5), h: 5 + rng() * 11, hp: Math.round(r * ICE.bergHpPerMetre) });
+    }
+  blocks.forEach((b, i) => Object.assign(b, { id: i + 1, maxHp: b.hp, y: snowHeight(level, b.x, b.z) }));
+  return {
+    ...level, obstacles: blocks, cracks: [], holes: [], floes: [],
+    pickups: level.pickups.map(place), spawns: level.spawns.map(place), checkpoints: level.checkpoints.map(place), board: place(level.board),
+  };
+}
+
 export const inHole = (level, x, z) => !!level.holes && level.holes.some((h) => Math.hypot(x - h.x, z - h.z) < h.r);
 export const floeAt = (level, x, z) =>
   level.floes.find((f) => !f.gone && Math.hypot(x - f.x, z - f.z) < floeRadius(f, Math.atan2(z - f.z, x - f.x)));
@@ -65,6 +86,7 @@ export function surfaceAt(level, x, z) {
     if (d < f.r * 1.15 && d < floeRadius(f, Math.atan2(dz, dx))) return { kind: 'floe', height: FLOE_TOP };
   }
   const h = landHeight(level, x, z);
+  if (level.kind === 'slope') return { kind: 'land', height: h };
   return h > 0.05 ? { kind: 'land', height: h } : { kind: 'water', height: SWIM_Y };
 }
 

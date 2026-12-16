@@ -1,6 +1,6 @@
 # Fighting Bear
 
-An armoured polar bear fights wolves, sharks and an armed orca to get home to his cubs. Built with three.js; every animal, sound and block of ice is generated in code.
+An armoured polar bear fights wolves, sharks and an armed orca to get home to his cubs, then does it again on a snowboard, past penguins and the Walrus King. Built with three.js; every animal, sound and block of ice is generated in code.
 
 ## Play
 
@@ -10,9 +10,12 @@ An armoured polar bear fights wolves, sharks and an armed orca to get home to hi
 | Aim and fire | Mouse, left click |
 | Plasma blast | Right click or F |
 | Two-paw slam | E |
+| Switch weapon | 1, 2, 3, R or mouse wheel |
 | Roar | Q |
 | Jump, dash | Space, Shift |
 | Pause, sound | P, M |
+
+On the snowboard: left and right steer, down brakes, Space jumps. In the air, hold left or right to spin, up or down to flip, and press E to grab the board.
 
 On phones and tablets: the left thumb moves, the right thumb fights. Hold Fire to shoot the nearest enemy, or drag it to aim.
 

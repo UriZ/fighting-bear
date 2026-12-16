@@ -38,8 +38,15 @@ export class Input {
       if (e.button === 0) this.fire = true;
       if (e.button === 2) this.pressed.add('Blast');
     });
+    addEventListener('wheel', (e) => Math.abs(e.deltaY) > 8 && this.spin(Math.sign(e.deltaY)), { passive: true });
     addEventListener('pointerup', (e) => e.pointerType === 'mouse' && e.button === 0 && (this.fire = false));
     addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  /** One weapon per flick of the wheel, however many events it sends. */
+  spin(dir) {
+    const now = performance.now();
+    if (now - (this.spunAt ?? 0) > 220) this.swap = dir;
+    this.spunAt = now;
   }
   setTouch(on) {
     if (on === this.byTouch) return;
@@ -73,7 +80,10 @@ export class Input {
     const out = {
       moveX: x, moveZ: z, aimX: aim.x, aimZ: aim.z, fire: this.fire || this.touch.firing || this.keys.has('KeyJ'),
       blast: hit('Blast', 'KeyF', 'KeyK'), claw: hit('KeyE'), roar: hit('KeyQ'), jump: hit('Space'), dash: hit('ShiftLeft', 'ShiftRight'),
+      weapon: hit('Digit1') ? 'laser' : hit('Digit2') ? 'mega' : hit('Digit3') ? 'freeze' : null,
+      swap: hit('KeyR', 'Swap') ? 1 : (this.swap ?? 0), aiming: !!this.aiming,
     };
+    this.swap = 0;
     this.pressed.clear();
     return out;
   }

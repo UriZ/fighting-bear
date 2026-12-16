@@ -5,7 +5,11 @@ import './style.css';
 import * as THREE from 'three';
 import { Sim, STEP } from './sim/sim.js';
 import { botInput } from './sim/bot.js';
-import { level1 } from './levels/level1.js';
+import { LEVELS } from './levels/index.js';
+import { meetGround, pickOnScreen } from './aim.js';
+import { landHeight } from './sim/world.js';
+import { targetable } from './sim/enemies.js';
+import { pickTarget } from './touch.js';
 import { Stage } from './view/stage.js';
 import { GameView } from './view/gameview.js';
 import { Audio } from './audio.js';
@@ -27,16 +31,42 @@ let mode = 'title'; // title | playing | paused | over
 let acc = 0;
 let last = 0;
 let overT = 0;
+let current = 0; // index into LEVELS
+let arsenal = ['laser']; // weapons carried from one level to the next
 const ray = new THREE.Raycaster();
 const aim = new THREE.Vector3();
 const mark = new THREE.Vector3();
 
+/** On the snowboard the keys steer instead of turning him round. */
+const walk = () => (sim.player.riding ? { x: 0, z: 0 } : input.walk());
+
+/** On the board everything moves too fast to aim by hand, so shots snap to whatever is nearest the pointer, or nearest the bear. */
+let lock = null;
+function lockOn() {
+  const p = sim.player;
+  if (!p.riding) return (lock = null);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const marks = [];
+  for (const e of sim.enemies) {
+    if (!targetable(e) || Math.hypot(e.x - p.x, e.z - p.z) > 45) continue;
+    mark.set(e.x, e.y + e.def.center, e.z).project(stage.camera);
+    if (mark.z < 1 && Math.abs(mark.x) < 1.05 && Math.abs(mark.y) < 1.05) marks.push({ id: e.id, e, x: (mark.x * 0.5 + 0.5) * w, y: (0.5 - mark.y * 0.5) * h });
+  }
+  lock = !input.byTouch && steering.byMouse
+    ? (pickOnScreen(marks, (input.pointer.x * 0.5 + 0.5) * w, (0.5 - input.pointer.y * 0.5) * h, Math.min(w, h) * 0.24, lock?.id)?.e ?? null)
+    : input.touch.dir ? null : pickTarget(marks.map((m) => m.e), p, lock?.id);
+  if (lock) aim.set(lock.x, lock.y + lock.def.center, lock.z);
+  return lock;
+}
+
 function updateAim(dt) {
   if (input.byTouch) {
     const t = input.touch.aim(dt, sim);
-    const at = steering.update(dt, { travel: 0, clicked: !!t, down: false }, input.walk(), sim.player, t ?? aim);
+    const at = steering.update(dt, { travel: 0, clicked: !!t, down: false }, walk(), sim.player, t ?? aim);
+    input.aiming = !!t;
     if (!t) steering.hold = 0;
     aim.set(at.x, Math.max(0, sim.player.y) + 1.2, at.z);
+    lockOn();
     return;
   }
   const cam = stage.camera;
@@ -45,25 +75,31 @@ function updateAim(dt) {
   const plane = Math.max(0, sim.player.y) + 1.2;
   // Above the horizon the ray never meets the ground, so aim far along its heading instead.
   const k = d.y < -0.03 ? Math.min((plane - o.y) / d.y, 80) : 80;
-  aim.copy(o).addScaledVector(d, k);
-  const at = steering.update(dt, input.takeMouse(), input.walk(), sim.player, aim);
-  aim.set(at.x, plane, at.z);
+  if (sim.level.kind === 'slope') aim.copy({ y: 0, ...meetGround(o, d, (x, z) => landHeight(sim.level, x, z)) });
+  else aim.copy(o).addScaledVector(d, k);
+  const at = steering.update(dt, input.takeMouse(), walk(), sim.player, aim);
+  input.aiming = steering.byMouse;
+  aim.set(at.x, sim.level.kind === 'slope' ? landHeight(sim.level, at.x, at.z) + 1.2 : plane, at.z);
+  lockOn();
 }
 
 /** Where to draw the crosshair: on the pointer, or ahead of the bear when he's facing forward. */
 function reticle() {
-  if (steering.byMouse && !input.byTouch) return { x: input.px ?? innerWidth / 2, y: input.py ?? innerHeight / 2 };
+  if (steering.byMouse && !input.byTouch && !lock) return { x: input.px ?? innerWidth / 2, y: input.py ?? innerHeight / 2 };
   mark.copy(aim).project(stage.camera);
   return { x: (mark.x * 0.5 + 0.5) * canvas.clientWidth, y: (0.5 - mark.y * 0.5) * canvas.clientHeight };
 }
 
-function start() {
+function start(n = current) {
   audio.start();
-  sim = new Sim(level1, { seed: (Math.random() * 1e9) | 0 });
+  current = n;
+  const level = LEVELS[n];
+  view.setLevel(level);
+  sim = new Sim(level, { seed: (Math.random() * 1e9) | 0, weapons: arsenal });
   view.env.gates.forEach((g) => (g.t = -1));
   view.beginPlay(sim);
   resume();
-  hud.banner('The way home', 'Follow the orange light');
+  hud.banner(...level.intro);
 }
 function resume() {
   audio.start(); // phones stop the sound whenever the page is left
@@ -100,8 +136,11 @@ function tick(raw) {
     }
   }
   view.play(sim, dt, raw, aim);
-  const boss = sim.enemies.some((e) => e.type === 'orca');
-  audio.update(sim.player.firing, sim.active && sim.phase === 'playing', boss);
+  const p = sim.player;
+  const boss = sim.enemies.some((e) => e.def.boss);
+  audio.update(p.firing, (sim.active || p.riding) && sim.phase === 'playing', boss, {
+    weapon: sim.weapon, carve: p.riding && p.grounded ? Math.min(1, -p.vz / 26) * (0.55 + 0.45 * Math.abs(p.lean)) : 0,
+  });
   hud.update(sim, reticle(), !!sim.player.beamEnd?.id);
   if (sim.phase !== 'playing' && mode === 'playing') {
     overT -= raw;
@@ -109,9 +148,14 @@ function tick(raw) {
       mode = 'over';
       hud.hideBanner();
       if (sim.phase === 'won') {
+        arsenal = [...sim.weapons];
+        const next = current + 1 < LEVELS.length;
+        $('#again').textContent = next ? `Next: ${LEVELS[current + 1].name}` : 'Play again';
+        $('#again').onclick = () => start(next ? current + 1 : 0);
         const s = sim.stats;
         const m = Math.floor(s.time / 60), sec = String(Math.floor(s.time % 60)).padStart(2, '0');
         $('#result').textContent = `${m}:${sec} on the ice, ${s.kills} hunters beaten${s.deaths ? `, ${s.deaths} ${s.deaths === 1 ? 'fall' : 'falls'}` : ', never knocked down'}.`;
+        if (sim.score) $('#result').textContent += ` ${sim.score} points for tricks!`;
       }
       hud.show(sim.phase === 'won' ? 'won' : 'dead');
     }
@@ -128,17 +172,25 @@ function frame(now) {
   stage.adapt(raw);
 }
 
-$('#play').onclick = () => {
+const begin = (n) => {
   // Phones have little height to spare; iPhones don't offer this, and that's fine.
   if (input.byTouch) document.documentElement.requestFullscreen?.().catch(() => {});
-  start();
+  start(n);
+};
+$('#play').onclick = () => begin(0);
+$('#play2').onclick = () => {
+  // Let the button say so before the mountain is built.
+  $('#play2').textContent = 'Climbing the mountain…';
+  setTimeout(() => {
+    begin(1);
+    $('#play2').textContent = 'Level 2: Frost Peak';
+  }, 50);
 };
 $('#pausebtn').onclick = pause;
 $('#soundbtn').onclick = () => setSound();
 function setSound() {
   document.body.classList.toggle('muted', audio.toggle());
 }
-$('#again').onclick = start;
 $('#resume').onclick = resume;
 $('#retry').onclick = () => {
   sim.respawn();
@@ -161,13 +213,13 @@ document.addEventListener('visibilitychange', () => {
 setTimeout(() => {
   try {
     stage = new Stage(canvas);
-    view = new GameView(stage, level1, audio);
+    view = new GameView(stage, LEVELS[0], audio);
   } catch (err) {
     console.error(err);
     $('#play').textContent = 'WebGL 2 is needed to play';
     return;
   }
-  $('#play').disabled = false;
+  $('#play').disabled = $('#play2').disabled = false;
   $('#play').textContent = 'Start the journey';
   window.__ready = true;
   last = performance.now();
@@ -191,11 +243,11 @@ setTimeout(() => {
         sim.cleared = i;
         sim.enemies = [];
         sim.active = false;
-        sim.placePlayer(level1.encounters[i]?.checkpoint ?? { x: 0, z: -190 });
+        sim.placePlayer(LEVELS[current].encounters[i]?.checkpoint ?? { x: 0, z: LEVELS[current].home.z + 22 });
         view.beginPlay(sim);
       },
       freeze() { mode = 'frozen'; },
     };
   }
-  if (auto) start();
+  if (auto) start(Number(params.get('level') ?? 1) - 1);
 }, 60);

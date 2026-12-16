@@ -1,0 +1,172 @@
+import { approach, clamp } from './math.js';
+import { PIPE, courseX, pipeAt, slopeHeight } from './slope.js';
+import { PLAYER, RIDE } from './tuning.js';
+
+const TAU = Math.PI * 2;
+
+export function mount(sim) {
+  const p = sim.player;
+  Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0 });
+  sim.emit('board', { x: p.x, z: p.z });
+}
+
+/** Seconds until he comes down, by looking along the arc. */
+function airTime(sim, p) {
+  for (let t = 0.1; t < 3; t += 0.1)
+    if (p.y + p.vy * t - (PLAYER.gravity * t * t) / 2 < slopeHeight(sim.level, p.x + p.vx * t, p.z + p.vz * t)) return t;
+  return 3;
+}
+
+function takeOff(sim, p) {
+  p.grounded = false;
+  p.airT = 0;
+  p.airLeft = airTime(sim, p);
+  if (p.airLeft > 0.55) sim.emit('air', { time: p.airLeft });
+}
+
+const TURNS = ['', '', 'Double ', 'Triple ', 'Quad '];
+/** Name and points for what he did in the air. */
+export function scoreTrick({ spins = 0, backs = 0, fronts = 0, grab = false, air = 0 }) {
+  const parts = [];
+  let points = 0;
+  if (backs) parts.push(`${TURNS[Math.min(backs, 4)]}backflip`);
+  if (fronts) parts.push(`${TURNS[Math.min(fronts, 4)]}front flip`);
+  if (spins) parts.push(`${spins * 360}`);
+  if (grab) parts.push('paw grab');
+  points += (backs + fronts) * 150 + spins * 100 + (grab ? 50 : 0);
+  if (!parts.length) return air > 1.15 ? { name: 'Big air', points: 50 } : null;
+  if (air > 1.6) points += 50;
+  const name = parts.join(' + ');
+  return { name: name[0].toUpperCase() + name.slice(1), points: points * parts.length };
+}
+
+function land(sim, p) {
+  const tr = p.trick;
+  const count = { spins: 0, backs: 0, fronts: 0, grab: p.grabbed, air: p.airT };
+  for (const d of p.done) count[d]++;
+  // Nearly round counts; barely started doesn't matter; halfway is a wobble.
+  const part = tr ? tr.turn / TAU : 0;
+  if (part > 0.68) count[tr.kind]++;
+  const wobble = part > 0.3 && part <= 0.68;
+  const trick = wobble ? null : scoreTrick(count);
+  if (wobble) {
+    p.vz *= 0.65;
+    sim.emit('wobble');
+  } else if (trick) {
+    sim.score += trick.points;
+    p.boost = RIDE.boostTime;
+    p.hp = Math.min(PLAYER.hp, p.hp + RIDE.trickHeal);
+    sim.emit('trick', trick);
+  }
+  if (p.airT > 0.35) sim.emit('land');
+  Object.assign(p, { grounded: true, spin: 0, flip: 0, trick: null, done: [], grab: 0, grabbed: false, airT: 0, airLeft: 0 });
+}
+
+/** One step on the board. Gravity does the work; the player steers, brakes, jumps and shows off. */
+export function updateRide(sim, dt, input) {
+  const p = sim.player;
+  const L = sim.level;
+  const mx = clamp(input.moveX, -1, 1), mz = clamp(input.moveZ, -1, 1);
+  const pipe = pipeAt(L, p.z);
+  const mid = courseX(L, p.z);
+  const drift = ((courseX(L, p.z - 0.5) - mid) / 0.5) * -p.vz; // sideways speed that follows the bend
+  const u = p.x - mid;
+  p.boost = Math.max(0, p.boost - dt);
+  if (input.dash && p.dashCd <= 0) {
+    p.dashCd = RIDE.dashCooldown;
+    p.boost = Math.max(p.boost, RIDE.dashTime);
+    p.invuln = Math.max(p.invuln, 0.35);
+    sim.emit('dash');
+  }
+  const top = p.boost > 0 ? RIDE.boostSpeed : mz < -0.3 ? RIDE.tuck : mz > 0.3 ? RIDE.brake : RIDE.cruise;
+
+  if (p.grounded) {
+    const grip = pipe > 0.5 ? (Math.abs(mx) > 0.2 ? 3.4 : 0.35) : 5;
+    p.vx += (drift + mx * RIDE.steer - p.vx) * (1 - Math.exp(-grip * dt));
+    if (-p.vz < top) p.vz -= (p.boost > 0 ? 24 : RIDE.push) * dt;
+    else p.vz = approach(p.vz, -top, (mz > 0.3 ? 16 : 6) * dt);
+    if (input.jump) {
+      p.vy = Math.max(p.vy, 0) + RIDE.pop;
+      p.y += 0.05;
+      sim.emit('jump');
+      takeOff(sim, p);
+    }
+  } else {
+    p.airT += dt;
+    p.airLeft -= dt;
+    if (pipe > 0.5 && Math.abs(u) > PIPE.lip - 1.2) p.vx = approach(p.vx, drift - Math.sign(u) * 3.2, 34 * dt); // back over the pipe, not onto the deck
+    else p.vx = approach(p.vx, drift + mx * RIDE.airSteer, 12 * dt);
+    if (p.trick) {
+      const tr = p.trick;
+      tr.turn += RIDE.spinRate * dt;
+      if (tr.turn >= TAU) {
+        p.done.push(tr.kind);
+        p.trick = null;
+        p.spin = p.flip = 0;
+      } else if (tr.kind === 'spins') p.spin = tr.turn * tr.dir;
+      else p.flip = tr.turn * tr.dir;
+    } else if (p.airT > 0.1 && p.airLeft > 0.5) {
+      if (Math.abs(mz) > 0.5) p.trick = { kind: mz > 0 ? 'backs' : 'fronts', dir: mz > 0 ? -1 : 1, turn: 0 };
+      else if (Math.abs(mx) > 0.5) p.trick = { kind: 'spins', dir: -Math.sign(mx), turn: 0 };
+    }
+    if (input.claw && p.airLeft > 0.3) {
+      p.grab = 0.5;
+      p.grabbed = true;
+    }
+    p.grab = Math.max(0, p.grab - dt);
+  }
+
+  p.vy -= PLAYER.gravity * dt;
+  p.x += p.vx * dt;
+  p.z += p.vz * dt;
+  p.y += p.vy * dt;
+  const half = pipe > 0.5 ? PIPE.lip + 1 : L.halfWidth;
+  const off = p.x - courseX(L, p.z);
+  if (Math.abs(off) > half) {
+    p.x -= off - Math.sign(off) * half;
+    p.vx = drift;
+  }
+
+  // Ice in the way: he goes straight through it, and it hurts.
+  for (const b of [...L.obstacles]) {
+    if (Math.abs(b.z - p.z) > 4 || Math.hypot(b.x - p.x, b.z - p.z) > b.r + p.radius || p.y > b.y + b.h) continue;
+    sim.damageBlock(b, 1e4, false);
+    if (p.boost <= 0) {
+      sim.hurtPlayer(RIDE.crashDamage, { x: p.x, z: p.z });
+      p.vz *= 0.55;
+    }
+  }
+
+  const ground = slopeHeight(L, p.x, p.z);
+  const gap = p.y - ground;
+  const lip = pipe > 0.5 && Math.abs(p.x - courseX(L, p.z)) > PIPE.lip - 0.25 && Math.abs(p.vx - drift) > 4;
+  if (p.grounded && (gap > 0.35 || lip)) {
+    if (lip) {
+      p.vy = Math.max(p.vy, RIDE.lipPop);
+      p.y = Math.max(p.y, ground);
+    }
+    takeOff(sim, p);
+  } else if (p.grounded || gap <= 0) {
+    if (!p.grounded) land(sim, p);
+    p.y = gap < -1.2 ? p.y + 14 * dt : ground; // ease up the side of a ramp
+    // Lose only the speed that points into the snow.
+    const e = 0.25;
+    const hx = clamp((slopeHeight(L, p.x + e, p.z) - slopeHeight(L, p.x - e, p.z)) / (2 * e), -1.6, 1.6);
+    const hz = clamp((slopeHeight(L, p.x, p.z) - slopeHeight(L, p.x, p.z + 2 * e)) / (-2 * e), -1.2, 1.2);
+    const n = 1 / Math.sqrt(1 + hx * hx + hz * hz);
+    const into = (-hx * p.vx + p.vy - hz * p.vz) * n;
+    p.vx += hx * n * into;
+    p.vy -= n * into;
+    p.vz += hz * n * into;
+    p.tiltX = hx;
+    p.tiltZ = hz;
+  }
+  p.vz = Math.min(p.vz, -RIDE.slowest);
+  p.heading = Math.atan2(p.vx, p.vz);
+  p.lean += (clamp((p.vx - drift) / RIDE.steer, -1, 1) - p.lean) * (1 - Math.exp(-9 * dt));
+  if (!input.aiming && !input.fire && !input.blast) p.yaw = p.heading;
+  if (p.z < L.rideEnd && p.grounded) {
+    p.riding = false;
+    sim.emit('dismount', { x: p.x, z: p.z });
+  }
+}

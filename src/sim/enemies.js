@@ -1,7 +1,10 @@
+import { updatePenguin, updateWalrus } from './slopebeasts.js';
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { FLOE_TOP, isWater, pushOut, rayHit, surfaceAt } from './world.js';
-import { ENEMY, ICE, MAX_WOLF_ATTACKERS } from './tuning.js';
+import { ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS } from './tuning.js';
 
+const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king'];
+const START = { penguin: 'slide', walrus: 'idle', king: 'idle' };
 const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
 const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
 const enter = (e, state) => {
@@ -11,23 +14,52 @@ const enter = (e, state) => {
 
 export function createEnemy(sim, spec) {
   const def = ENEMY[spec.type];
-  const aquatic = !['wolf', 'alpha'].includes(spec.type);
+  const aquatic = !LAND.includes(spec.type);
   return {
     id: sim.nextId++, type: spec.type, def, aquatic,
     x: spec.x, z: spec.z, y: aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
     yaw: 0, pitch: 0, hp: def.hp, maxHp: def.hp, r: def.r,
-    state: aquatic ? 'circle' : 'chase', t: 0, kx: 0, kz: 0, stun: 0, hit: false, speed: 0,
+    state: START[spec.type] ?? (aquatic ? 'circle' : 'chase'), t: 0, kx: 0, kz: 0, stun: 0, hit: false, speed: 0,
     side: sim.rng() < 0.5 ? -1 : 1, wait: 1.2 + sim.rng() * 1.8, attacks: 0, summoned: false,
+    frost: 0, frozen: 0, calls: 0, lead: 2 + sim.rng() * 5, gap: 3 + sim.rng() * 2.5,
   };
 }
 
 /** Deeply submerged animals can't be hit. */
 export const targetable = (e) => e.hp > 0 && (!e.aquatic || e.y > -1.5);
-export const damageScale = (e) => (e.state === 'beached' || (e.state === 'leap' && e.type !== 'orca') ? 1.5 : 1);
+export const damageScale = (e) => (e.frozen > 0 ? FROST.brittle : 1) * (e.state === 'beached' || (e.state === 'leap' && e.type !== 'orca') ? 1.5 : 1);
+
+const FLYING = ['leap', 'lunge', 'hop'];
+/** Ice ray: frost builds up until he's frozen solid, but never in mid-leap. */
+export function chill(sim, e, dt) {
+  const { boss } = e.def;
+  if (e.frozen > 0) return;
+  e.frost = Math.min(1, e.frost + dt / (boss ? FROST.bossAfter : FROST.after));
+  e.chilled = 0.2;
+  if (e.frost < 1 || FLYING.includes(e.state)) return;
+  e.frozen = boss ? FROST.bossHold : FROST.hold;
+  sim.emit('frozen', { id: e.id, x: e.x, y: e.y, z: e.z, r: e.r });
+}
 
 export function updateEnemy(sim, e, dt) {
+  if (e.frozen > 0) {
+    // Time stands still for him; he picks up where he left off.
+    e.frozen -= dt;
+    e.speed = 0;
+    if (e.aquatic && e.state !== 'beached') e.y = approach(e.y, -0.25, 3 * dt);
+    if (e.frozen <= 0) {
+      e.frozen = e.frost = 0;
+      sim.emit('thaw', { id: e.id, x: e.x, y: e.y + e.def.center, z: e.z });
+    }
+    return;
+  }
+  e.chilled = Math.max(0, (e.chilled ?? 0) - dt);
+  if (!e.chilled) e.frost = Math.max(0, e.frost - FROST.thaw * dt);
+  dt *= 1 - 0.5 * e.frost; // slower as the frost bites
   e.t += dt;
   if (e.type === 'orca') updateOrca(sim, e, dt);
+  else if (e.type === 'penguin') updatePenguin(sim, e, dt);
+  else if (e.type === 'walrus' || e.type === 'king') updateWalrus(sim, e, dt);
   else if (e.aquatic) updateShark(sim, e, dt);
   else updateWolf(sim, e, dt);
 }
@@ -72,10 +104,10 @@ function updateWolf(sim, e, dt) {
       }
     }
     walk(sim, e, dx * d.speed + e.kx, dz * d.speed + e.kz, dt);
-    const attackers = sim.enemies.filter((o) => o.state === 'windup' || o.state === 'lunge').length;
+    const attackers = sim.enemies.filter((o) => !(o.frozen > 0) && (o.state === 'windup' || o.state === 'lunge')).length;
     if (e.t > e.wait && dist < 8.5 && attackers < MAX_WOLF_ATTACKERS) {
       enter(e, 'windup');
-      sim.emit('windup', { id: e.id, type: e.type });
+      sim.emit('windup', { id: e.id, kind: e.type });
     }
   } else if (e.state === 'windup') {
     e.yaw = turnToward(e.yaw, toPlayer, 8 * dt);
@@ -193,10 +225,10 @@ function updateShark(sim, e, dt) {
   if (d.shots && dist < 24 && e.attacks++ % 3 !== 2) {
     enter(e, 'aim');
     e.shots = 0;
-    sim.emit('windup', { id: e.id, type: e.type });
+    sim.emit('windup', { id: e.id, kind: e.type });
   } else if (dist > 4.5 && dist < 15) {
     enter(e, 'windup');
-    sim.emit('windup', { id: e.id, type: e.type });
+    sim.emit('windup', { id: e.id, kind: e.type });
   }
 }
 

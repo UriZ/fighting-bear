@@ -1,11 +1,14 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
 import { SWIM_Y, buildWorld, floeAt, pushOut, rayHit, surfaceAt } from './world.js';
-import { BEAM, BLAST, CLAW, FISH, ICE, PLAYER, ROAR } from './tuning.js';
-import { createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
+import { BEAM, BLAST, CLAW, FISH, ICE, PLAYER, RIDE, ROAR, WEAPONS } from './tuning.js';
+import { mount, updateRide } from './ride.js';
+import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
 
 export const STEP = 1 / 60;
 export const NO_INPUT = Object.freeze({
   moveX: 0, moveZ: 0, aimX: 0, aimZ: -100, fire: false, blast: false, claw: false, roar: false, jump: false, dash: false,
+  /** `weapon` picks one by name, `swap` steps through them; `aiming` means the aim is deliberate. */
+  weapon: null, swap: 0, aiming: false,
 });
 
 /**
@@ -13,7 +16,7 @@ export const NO_INPUT = Object.freeze({
  * `events`; nothing here knows about three.js, so it can be tested headless.
  */
 export class Sim {
-  constructor(level, { seed = 7 } = {}) {
+  constructor(level, { seed = 7, weapons = ['laser'] } = {}) {
     this.source = level;
     this.level = buildWorld(level);
     this.rng = createRng(seed);
@@ -29,6 +32,13 @@ export class Sim {
     this.wave = 0;
     this.waveDelay = 0;
     this.stats = { kills: 0, deaths: 0, time: 0 };
+    this.score = 0;
+    this.weapons = [...weapons];
+    this.weapon = this.weapons.at(-1);
+    this.pickups = (this.level.pickups ?? []).map((o, i) => ({ ...o, id: `w${i}` }));
+    if (this.level.board) this.pickups.push({ ...this.level.board, id: 'board', board: true });
+    this.spawned = 0;
+    this.check = null;
     this.placePlayer(level.start);
   }
 
@@ -52,7 +62,7 @@ export class Sim {
       x, z, y: surfaceAt(this.level, x, z).height, vx: 0, vy: 0, vz: 0, yaw: Math.PI,
       radius: PLAYER.radius, hp: PLAYER.hp, heat: 0, overheated: false, firing: false, beamEnd: null,
       blastCd: 0, clawCd: 0, clawT: 0, roarCd: 0, dashCd: 0, dashT: 0, dashX: 0, dashZ: 0, invuln: 1,
-      grounded: true, swimming: false,
+      grounded: true, swimming: false, shotT: 0, riding: false,
     };
   }
 
@@ -66,6 +76,7 @@ export class Sim {
   /** Return to the last checkpoint with the current encounter reset. */
   respawn() {
     if (this.phase !== 'dead') return;
+    const wasActive = this.active;
     this.enemies = [];
     this.fish = [];
     this.bolts = [];
@@ -73,7 +84,13 @@ export class Sim {
     this.wave = 0;
     this.phase = 'playing';
     this.level = buildWorld(this.source);
-    this.placePlayer(this.encounter?.checkpoint ?? this.level.encounters.at(-1).checkpoint);
+    const L = this.level;
+    if (L.kind === 'slope' && !wasActive) {
+      const c = this.check;
+      this.placePlayer(c ?? L.start);
+      this.spawned = c ? L.spawns.filter((s) => s.at > c.z).length : 0;
+      if (c) mount(this);
+    } else this.placePlayer(this.encounter?.checkpoint ?? L.encounters.at(-1).checkpoint);
     this.emit('respawn');
   }
 
@@ -94,6 +111,8 @@ export class Sim {
     this.updateBolts(dt);
     this.updateIce(dt);
     this.updateFish(dt);
+    this.updatePickups();
+    if (this.level.kind === 'slope') this.updateRun();
     this.updateEncounter(dt);
   }
 
@@ -101,6 +120,8 @@ export class Sim {
   updatePlayer(dt, input) {
     const p = this.player;
     for (const k of ['blastCd', 'clawCd', 'roarCd', 'dashCd', 'invuln']) p[k] = Math.max(0, p[k] - dt);
+    if (p.riding && (input.aiming || input.fire || input.blast)) p.yaw = Math.atan2(input.aimX - p.x, input.aimZ - p.z);
+    if (p.riding) return updateRide(this, dt, input);
 
     let mx = input.moveX;
     let mz = input.moveZ;
@@ -147,7 +168,7 @@ export class Sim {
     pushOut(this.level, p, p.radius);
     p.x = clamp(p.x, -this.level.halfWidth, this.level.halfWidth);
     const enc = this.encounter;
-    p.z = clamp(p.z, enc ? enc.gateZ + 1.6 : this.level.home.z - 3, this.active ? enc.backZ : this.level.maxZ);
+    p.z = clamp(p.z, enc ? enc.gateZ + 1.6 : this.level.home.z - 3, this.active ? enc.backZ : p.z < this.level.rideEnd ? this.level.rideEnd : this.level.maxZ);
 
     const surface = surfaceAt(this.level, p.x, p.z);
     const wasAir = !p.grounded && !p.swimming;
@@ -197,21 +218,21 @@ export class Sim {
   }
 
   // ── Ice ─────────────────────────────────────────────────────────────────
-  damageBlock(block, amount) {
+  damageBlock(block, amount, loot = true) {
     if (block.hp <= 0) return;
     block.hp -= amount;
     if (block.hp > 0) return;
     block.hp = 0;
     this.level.obstacles = this.level.obstacles.filter((o) => o !== block);
-    this.emit('iceBreak', { id: block.id, x: block.x, z: block.z, size: block.w, h: block.h });
+    this.emit('iceBreak', { id: block.id, x: block.x, y: block.y ?? 0, z: block.z, size: block.w, h: block.h });
     // Something was frozen inside the cover blocks.
-    if (block.kind === 'cover') this.fish.push({ id: this.nextId++, x: block.x, y: 1.5, z: block.z, t: 0 });
+    if (loot && block.kind === 'cover') this.fish.push({ id: this.nextId++, x: block.x, y: (block.y ?? 0) + 1.5, z: block.z, t: 0 });
   }
 
   /** A hard landing: cracks spread, then the ice gives way. */
   crackAt(x, z, force = 1) {
     const L = this.level;
-    if (surfaceAt(L, x, z).kind === 'water') return;
+    if (L.kind === 'slope' || surfaceAt(L, x, z).kind === 'water') return;
     let c = L.cracks.find((o) => Math.hypot(o.x - x, o.z - z) < ICE.spotRadius);
     if (!c) L.cracks.push((c = { id: this.nextId++, x, z, n: 0, t: 0 }));
     c.n += force;
@@ -278,24 +299,25 @@ export class Sim {
     const dx = Math.sin(p.yaw);
     const dz = Math.cos(p.yaw);
 
+    if (input.weapon && input.weapon !== this.weapon && this.weapons.includes(input.weapon)) this.equip(input.weapon);
+    if (input.swap && this.weapons.length > 1) {
+      const n = this.weapons.length;
+      this.equip(this.weapons[(this.weapons.indexOf(this.weapon) + Math.sign(input.swap) + n) % n]);
+    }
     p.firing = input.fire && !p.overheated;
     if (p.firing) {
-      p.heat += BEAM.heat * dt;
+      p.heat += WEAPONS[this.weapon].heat * dt;
       if (p.heat >= 1) {
         p.heat = 1;
         p.overheated = true;
         this.emit('overheat');
       }
-      const ice = rayHit(this.level, p.x, p.z, dx, dz, BEAM.range);
-      const range = ice.dist;
-      const hit = this.alongRay(dx, dz, range, BEAM.width)[0];
-      if (hit) {
-        const e = hit.e;
-        p.beamEnd = { x: e.x, y: e.y + e.def.center, z: e.z, id: e.id };
-        this.damage(e, BEAM.dps * dt, { beam: true });
-      } else {
-        p.beamEnd = { x: p.x + dx * range, y: p.y + 0.9, z: p.z + dz * range, id: 0, block: ice.block?.id ?? 0 };
-        if (ice.block) this.damageBlock(ice.block, BEAM.dps * dt);
+      if (this.weapon === 'mega') this.fireMega(dt, p);
+      else if (this.weapon === 'freeze') this.fireFreeze(dt, dx, dz);
+      else {
+        const { hits, ice } = this.trace(dx, dz, BEAM.range, BEAM.width);
+        if (hits[0]) this.damage(hits[0].e, BEAM.dps * dt, { beam: true });
+        else if (ice.block) this.damageBlock(ice.block, BEAM.dps * dt);
       }
     } else {
       p.beamEnd = null;
@@ -315,6 +337,7 @@ export class Sim {
       for (const { e } of hits) this.damage(e, BLAST.damage, { kx: dx * BLAST.knock, kz: dz * BLAST.knock });
     }
 
+    if (p.riding && !p.grounded) input = { ...input, claw: false }; // that's a grab
     // The paws take a moment to come down: damage lands with them, where he faces by then.
     if (p.clawT > 0 && (p.clawT -= dt) < 1e-6) this.clawStrike(dx, dz);
     if (input.claw && p.clawCd <= 0) {
@@ -328,10 +351,80 @@ export class Sim {
       this.emit('roar', { r: ROAR.radius });
       for (const e of this.enemies) {
         if (Math.hypot(e.x - p.x, e.z - p.z) > ROAR.radius + e.r || !targetable(e)) continue;
-        if (e.type !== 'orca') e.stun = ROAR.stun;
+        if (!e.def.boss) e.stun = ROAR.stun;
         this.damage(e, ROAR.damage);
       }
     }
+  }
+
+  equip(name) {
+    this.weapon = name;
+    this.emit('equip', { weapon: name });
+  }
+
+  /** What a shot from the bear meets. Also leaves `beamEnd` for the view and the crosshair. */
+  trace(dx, dz, reach, width) {
+    const p = this.player;
+    const ice = rayHit(this.level, p.x, p.z, dx, dz, reach);
+    const hits = this.alongRay(dx, dz, ice.dist, width);
+    const e = hits[0]?.e;
+    if (e) p.beamEnd = { x: e.x, y: e.y + e.def.center, z: e.z, id: e.id };
+    else {
+      const x = p.x + dx * ice.dist, z = p.z + dz * ice.dist;
+      const y = this.level.kind === 'slope' ? Math.max(surfaceAt(this.level, x, z).height + 0.9, p.y - ice.dist * 0.35) : p.y + 0.9;
+      p.beamEnd = { x, y, z, id: 0, block: ice.block?.id ?? 0 };
+    }
+    return { hits, ice };
+  }
+
+  /** Laser rounds, fast, with a little spray. */
+  fireMega(dt, p) {
+    const w = WEAPONS.mega;
+    const dx = Math.sin(p.yaw), dz = Math.cos(p.yaw);
+    const { hits, ice } = this.trace(dx, dz, w.range, w.width);
+    p.shotT -= dt;
+    if (p.shotT > 1e-6) return;
+    p.shotT = w.gap;
+    const e = hits[0]?.e;
+    const spray = (this.rng() - 0.5) * 2 * w.spread;
+    const { x, y, z } = p.beamEnd;
+    const d = Math.hypot(x - p.x, z - p.z);
+    this.emit('shot', { x: x + dz * spray * d, y: y + (this.rng() - 0.5) * 0.5, z: z - dx * spray * d, id: e?.id ?? 0, block: ice.block && !e ? ice.block.id : 0 });
+    if (e) this.damage(e, w.damage, { kx: dx * w.knock, kz: dz * w.knock, beam: true });
+    else if (ice.block) this.damageBlock(ice.block, w.damage);
+  }
+
+  /** The ice ray goes through several enemies, chilling them all. */
+  fireFreeze(dt, dx, dz) {
+    const w = WEAPONS.freeze;
+    for (const { e } of this.trace(dx, dz, w.range, w.width).hits.slice(0, w.pierce)) {
+      chill(this, e, dt);
+      this.damage(e, w.dps * dt, { beam: true });
+    }
+  }
+
+  updatePickups() {
+    const p = this.player;
+    this.pickups = this.pickups.filter((o) => {
+      if (Math.hypot(o.x - p.x, o.z - p.z) > 1.9) return true;
+      if (o.board) mount(this);
+      else {
+        if (!this.weapons.includes(o.weapon)) this.weapons.push(o.weapon);
+        p.heat = 0;
+        p.overheated = false;
+        this.weapon = o.weapon;
+        this.emit('pickup', { weapon: o.weapon, x: o.x, z: o.z });
+      }
+      return false;
+    });
+  }
+
+  /** The descent: enemies wait along the way, and checkpoints move with the rider. */
+  updateRun() {
+    const L = this.level;
+    const z = this.player.z;
+    while (this.spawned < L.spawns.length && z < L.spawns[this.spawned].at) this.spawn(L.spawns[this.spawned++]);
+    for (const c of L.checkpoints) if (z < c.z && (!this.check || c.z < this.check.z)) this.check = c;
   }
 
   /** Both paws land: everything in a wide arc in front is raked. */
@@ -385,7 +478,7 @@ export class Sim {
       const along = ex * dx + ez * dz;
       if (along < -e.r || along - e.r > range) continue;
       const perp = Math.abs(ex * dz - ez * dx);
-      if (perp < e.r + width + Math.max(0, along) * BEAM.assist) out.push({ e, along });
+      if (perp < e.r + width + (p.riding ? RIDE.assist : 0) + Math.max(0, along) * BEAM.assist) out.push({ e, along });
     }
     return out.sort((a, b) => a.along - b.along);
   }
@@ -393,7 +486,7 @@ export class Sim {
   damage(e, amount, { kx = 0, kz = 0, beam = false } = {}) {
     if (e.hp <= 0) return;
     e.hp -= amount * damageScale(e);
-    if (e.type !== 'orca') {
+    if (!e.def.boss) {
       e.kx += kx;
       e.kz += kz;
     }
@@ -401,10 +494,19 @@ export class Sim {
     if (e.hp > 0) return;
     e.hp = 0;
     this.stats.kills++;
-    this.emit('death', { id: e.id, kind: e.type, x: e.x, y: e.y, z: e.z });
+    this.emit('death', { id: e.id, kind: e.type, x: e.x, y: e.y, z: e.z, r: e.r, frozen: e.frozen > 0 });
     for (let i = 0; i < e.def.fish; i++)
       this.fish.push({ id: this.nextId++, x: e.x + (this.rng() - 0.5) * 2, y: e.y + 1, z: e.z + (this.rng() - 0.5) * 2, t: 0 });
-    if (e.type === 'orca') for (const o of this.enemies) if (o !== e) this.damage(o, o.hp * 2);
+    if (e.def.boss) for (const o of this.enemies) if (o !== e) this.damage(o, o.hp * 2);
+  }
+
+  /** A snowball, thrown where the bear will be. */
+  lob(e) {
+    const p = this.player;
+    const T = 0.55, y = e.y + 1.4;
+    const vx = (p.x - e.x) / T + p.vx, vz = (p.z - e.z) / T + p.vz;
+    this.bolts.push({ id: this.nextId++, snow: true, x: e.x, y, z: e.z, vx, vy: (p.y + 1.3 + (p.riding ? p.vy * T : 0) - y) / T, vz, t: 0, damage: e.def.boltDamage });
+    this.emit('throw', { x: e.x, y, z: e.z });
   }
 
   /** A turret shot, aimed where the bear is now so that moving dodges it. */
@@ -435,7 +537,7 @@ export class Sim {
       const near = Math.hypot(b.x - p.x, b.z - p.z) < p.radius + 0.3 && b.y > p.y - 0.1 && b.y < p.y + 2.7;
       if (near && this.hurtPlayer(b.damage, { x: b.x - b.vx, z: b.z - b.vz })) b.dead = true;
       if (blocked || b.y < surfaceAt(this.level, b.x, b.z).height) b.dead = true;
-      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z });
+      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow });
     }
     this.bolts = this.bolts.filter((b) => !b.dead && b.t < 2.5);
   }

@@ -1,10 +1,12 @@
 import { NO_INPUT } from './sim.js';
+import { courseX, pipeAt } from './slope.js';
 import { targetable } from './enemies.js';
 
 /** Plays the game imperfectly. Used to prove the level can be finished, and for ?autoplay. */
 export function botInput(sim) {
   const p = sim.player;
   const input = { ...NO_INPUT };
+  if (sim.weapons.length > 1) input.weapon = sim.weapons[Math.floor(sim.time / 6) % sim.weapons.length];
   const enc = sim.encounter;
   const near = sim.enemies
     .filter(targetable)
@@ -31,6 +33,18 @@ export function botInput(sim) {
   }
   input.aimX = gx;
   input.aimZ = gz;
+
+  if (p.riding) {
+    const ahead = p.z - 14;
+    let want = courseX(sim.level, ahead) + (pipeAt(sim.level, p.z) > 0.5 ? Math.sin(sim.time * 2.2) * 9 : 0);
+    for (const o of sim.level.obstacles) if (o.kind === 'cover' && o.z < p.z && o.z > p.z - 26 && Math.abs(o.x - want) < o.r + 2) want += o.x > want ? -5 : 5;
+    input.moveX = Math.max(-1, Math.min(1, (want - p.x) / 3));
+    input.moveZ = 0;
+    if (!p.grounded) [input.moveX, input.moveZ] = p.airLeft > 0.75 ? (sim.time % 2 < 1 ? [0, 1] : [1, 0]) : [0, 0];
+    for (const e of sim.enemies) if (e.type === 'walrus' && Math.abs(e.z - p.z) < 9 && Math.abs(e.x - p.x) < 3) input.jump = true;
+    input.aimX = p.x;
+    input.aimZ = p.z - 20;
+  }
 
   const target = near[0];
   if (target) {
