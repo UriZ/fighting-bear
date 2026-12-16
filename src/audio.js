@@ -118,20 +118,22 @@ export class Audio {
     this.voice.gain.cancelScheduledValues(this.ctx.currentTime);
     this.voice.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02);
   }
-  roar() {
+  /** The bear's roar. `cat` makes it the sabre-tooth's: a smaller throat, a faster rasp, and a second snarl on the way out. */
+  roar({ cat = false, gain = 1 } = {}) {
+    const pitch = cat ? 0.84 : 1, mouth = cat ? 1.28 : 1, rasp = cat ? 1.35 : 1;
     const c = this.ctx, now = c.currentTime, end = now + 1.45;
     this.hush();
     // Everything else steps back, then returns under the echo.
     const m = this.mix.gain;
     m.cancelScheduledValues(now);
-    m.setTargetAtTime(0.22, now, 0.025);
+    m.setTargetAtTime(1 - 0.78 * Math.min(1, gain), now, 0.025);
     m.setTargetAtTime(1, now + 1.15, 0.28);
 
     // Vocal cords: rough saws that rise into the roar and sag out of it, plus breath.
     const cords = this.gain(0.5), breath = this.gain(0.55);
     for (const [k, g, type] of [[1, 0.5, 'sawtooth'], [1.013, 0.4, 'sawtooth'], [0.5, 0.5, 'square']]) {
       const o = this.source(now, end, type);
-      this.env(o.frequency, now, [[0, 85 * k], [0.16, 148 * k], [0.55, 126 * k], [1.35, 56 * k]]);
+      this.env(o.frequency, now, [[0, 85 * k * pitch], [0.16, 148 * k * pitch], [0.55, 126 * k * pitch], ...(cat ? [[0.78, 84 * k], [0.92, 118 * k]] : []), [1.35, 56 * k * pitch]]);
       o.connect(this.gain(g)).connect(cords);
     }
     this.source(now, end).connect(this.filter('lowpass', 3800, 0.5)).connect(breath);
@@ -139,7 +141,7 @@ export class Audio {
     const growl = this.gain(0.62), rattle = this.gain(0.66);
     for (const [f, f2, g] of [[31, 21, 0.3], [47, 34, 0.17]]) {
       const l = this.source(now, end, 'triangle');
-      this.env(l.frequency, now, [[0, f], [1.3, f2]]);
+      this.env(l.frequency, now, [[0, f * rasp], [1.3, f2 * rasp]]);
       l.connect(this.gain(g)).connect(growl.gain);
       l.connect(this.gain(g * 1.1)).connect(rattle.gain);
     }
@@ -148,8 +150,8 @@ export class Audio {
     // Throat: formants of a huge open mouth that slowly closes.
     const throat = this.gain(1);
     for (const [f, peak, f2, q, g] of [[330, 560, 260, 2.2, 1.5], [800, 1150, 620, 3, 1.5], [1900, 2500, 1500, 3, 1.1]]) {
-      const b = this.filter('bandpass', f, q);
-      this.env(b.frequency, now, [[0, f], [0.2, peak], [0.6, peak * 0.92], [1.35, f2]]);
+      const b = this.filter('bandpass', f * mouth, q);
+      this.env(b.frequency, now, [[0, f * mouth], [0.2, peak * mouth], [0.6, peak * 0.92 * mouth], [1.35, f2 * mouth]]);
       growl.connect(b).connect(this.gain(g)).connect(throat);
     }
     growl.connect(this.filter('lowpass', 260)).connect(this.gain(0.7)).connect(throat);
@@ -157,10 +159,10 @@ export class Audio {
     const drive = c.createWaveShaper(), v = this.gain(0);
     drive.curve = curve((x) => Math.tanh(x * 3.2));
     drive.oversample = '2x';
-    this.env(v.gain, now, [[0, 0], [0.07, 0.8], [0.22, 1], [0.7, 0.85], [1.1, 0.3], [1.4, 0]]);
+    this.env(v.gain, now, cat ? [[0, 0], [0.09, 0.7], [0.24, 1], [0.62, 0.8], [0.8, 0.34], [0.94, 0.78], [1.15, 0.4], [1.42, 0]] : [[0, 0], [0.07, 0.8], [0.22, 1], [0.7, 0.85], [1.1, 0.3], [1.4, 0]]);
     throat.connect(drive).connect(this.filter('highpass', 75, 0.7)).connect(rattle).connect(v);
-    v.connect(this.gain(0.86)).connect(this.loud);
-    v.connect(this.gain(0.6)).connect(this.canyon);
+    v.connect(this.gain(0.86 * gain)).connect(this.loud);
+    v.connect(this.gain(0.6 * gain)).connect(this.canyon);
     // Weight you feel: kept clear of the drive so that it doesn't smother the growl.
     const sub = this.source(now, end, 'sine'), sv = this.gain(0);
     this.env(sub.frequency, now, [[0, 78], [0.2, 62], [1.3, 34]]);
@@ -364,13 +366,7 @@ export class Audio {
       case 'charge': t({ f: 130, f2: 1150, t: 1.1, g: 0.2, attack: 0.5 }); break;
       case 'laser': t({ f: 155, f2: 118, t: 1.9, g: 0.34, cut: 2300 }); t({ f: 311, f2: 233, t: 1.9, g: 0.18, type: 'square', cut: 1800 }); break;
       case 'whale': t({ f: 330, f2: 720, t: 0.7, g: 0.22, type: 'sine', attack: 0.15 }); t({ f: 720, f2: 190, t: 1.1, g: 0.22, type: 'sine', at: 0.65, attack: 0.1 }); break;
-      case 'bigcat':
-        // Deeper and rougher than the wolves, with a rasp that opens up and falls away.
-        for (const [f, g] of [[62, 0.5], [93, 0.34], [124.6, 0.2]]) t({ f, f2: f * 0.62, t: 1.5, g, cut: 900, attack: 0.14 });
-        n({ f: 260, f2: 900, t: 0.5, g: 0.7, q: 1.6, attack: 0.12 });
-        n({ f: 900, f2: 180, t: 1.1, g: 0.6, q: 1.4, at: 0.35, attack: 0.08 });
-        for (let i = 0; i < 16; i++) n({ f: 420 - i * 12, t: 0.05, g: 0.4 - i * 0.018, q: 2, at: 0.16 + i * 0.066 });
-        break;
+      case 'bigcat': this.roar({ cat: true, gain: 0.9, ...opts }); break;
       case 'spike': n({ f: 5200, f2: 1900, t: 0.07, g: 0.2, q: 1.5 }); t({ f: 2300, f2: 620, t: 0.08, g: 0.1, type: 'triangle' }); t({ f: 170, f2: 70, t: 0.06, g: 0.22, type: 'sine' }); break;
       case 'spikeHit': t({ f: 2900 + Math.random() * 900, f2: 1700, t: 0.12, g: 0.09, type: 'triangle' }); n({ f: 3200, f2: 900, t: 0.06, g: 0.2, q: 1.5 }); break;
       case 'eat': t({ f: 520, f2: 790, t: 0.1, g: 0.14, type: 'triangle' }); t({ f: 790, f2: 1050, t: 0.13, g: 0.14, type: 'triangle', at: 0.09 }); break;

@@ -711,7 +711,7 @@ export class GameView {
         break;
       case 'enrage': hud.banner(ev.title ?? 'Raiders!', ev.text ?? 'The orca calls its pack'); a.play(this.env.cave ? 'bigcat' : 'whale'); break;
       case 'sabreRoar': {
-        a.play('bigcat');
+        a.play('bigcat', { gain: ev.soft ? 0.5 : 0.9 });
         if (ev.soft) break;
         this.shake = Math.max(this.shake, 1);
         this.rings.add(ev.x, ev.y + 0.15, ev.z, 13, 0.8, '#bff2ff');
@@ -863,7 +863,7 @@ export class GameView {
     this.shake = Math.max(this.shake, boss ? 1.6 : 0.45);
     this.audio.play(boss ? 'slam' : 'hit');
     if (['orca', 'storm', 'whale'].includes(ev.kind)) this.audio.play('whale');
-    else if (boss) this.audio.play(ev.kind === 'sabre' ? 'bigcat' : 'growl');
+    else if (boss) this.audio.play(ev.kind === 'sabre' ? 'bigcat' : 'growl', { gain: 0.3 }); // before a pounce, only a warning
   }
   /** A flash of light that fades at once. */
   boom(at, power, color) {
