@@ -8,6 +8,7 @@ import { botInput } from './sim/bot.js';
 import { LEVELS } from './levels/index.js';
 import { meetGround, pickOnScreen } from './aim.js';
 import { landHeight } from './sim/world.js';
+import { MISSILE } from './sim/tuning.js';
 import { targetable } from './sim/enemies.js';
 import { pickTarget } from './touch.js';
 import { Stage } from './view/stage.js';
@@ -91,6 +92,29 @@ function reticle() {
   return { x: (mark.x * 0.5 + 0.5) * canvas.clientWidth, y: (0.5 - mark.y * 0.5) * canvas.clientHeight };
 }
 
+/** Put brackets round everything the missiles are locked on to or chasing. */
+function drawLocks() {
+  const p = sim.player, cam = stage.camera;
+  const hunted = new Set(sim.missiles.map((m) => m.target));
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const marks = [];
+  for (const e of sim.enemies) {
+    const l = sim.locks.find((o) => o.id === e.id);
+    if ((!l && !hunted.has(e.id)) || !targetable(e)) continue;
+    mark.set(e.x, e.y + e.def.center, e.z);
+    const far = mark.distanceTo(cam.position);
+    mark.project(cam);
+    if (mark.z > 1) continue;
+    const size = (e.r * 2.7 * h) / (2 * Math.tan((cam.fov * Math.PI) / 360) * far);
+    marks.push({
+      x: (mark.x * 0.5 + 0.5) * w, y: (0.5 - mark.y * 0.5) * h, size: Math.max(34, Math.min(size, h * 0.5)),
+      k: !l || l.on ? 1 : l.t / l.need, on: !l || l.on, hunted: hunted.has(e.id), dist: Math.round(Math.hypot(e.x - p.x, e.z - p.z)),
+    });
+  }
+  const armed = sim.weapon === 'missile';
+  hud.locks(marks, armed ? p.ammo : null, 1 - p.reload / MISSILE.reload);
+}
+
 function start(n = current) {
   audio.start();
   current = n;
@@ -143,6 +167,7 @@ function tick(raw) {
     weapon: sim.weapon, carve: p.riding && p.grounded ? Math.min(1, -p.vz / 26) * (0.55 + 0.45 * Math.abs(p.lean)) : 0,
   });
   hud.update(sim, reticle(), !!sim.player.beamEnd?.id);
+  drawLocks();
   if (sim.phase !== 'playing' && mode === 'playing') {
     overT -= raw;
     if (overT <= 0) {
@@ -237,6 +262,7 @@ setTimeout(() => {
           for (const ev of sim.drainEvents()) view.handle(ev, sim, hud);
           view.play(sim, STEP, STEP, aim.set(sim.player.x + Math.sin(sim.player.yaw) * 9, 0, sim.player.z + Math.cos(sim.player.yaw) * 9));
           hud.update(sim, reticle(), false);
+          drawLocks();
         }
         stage.render();
       },

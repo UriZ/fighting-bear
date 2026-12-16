@@ -10,7 +10,8 @@ An armoured polar bear fights wolves, sharks and an armed orca to get home to hi
 | Aim and fire | Mouse, left click |
 | Plasma blast | Right click or F |
 | Two-paw slam | E |
-| Switch weapon | 1, 2, 3, R or mouse wheel |
+| Switch weapon | 1, 2, 3, 4, R or mouse wheel |
+| Heat-seeking missiles, once found | Aim until the red lock, then fire |
 | Infrared shades, once found | V |
 | Roar | Q |
 | Jump, dash | Space, Shift |

@@ -12,6 +12,7 @@ import { createRng } from '../sim/math.js';
 import { courseX, slopeHeight } from '../sim/slope.js';
 import { WEAPONS } from '../sim/tuning.js';
 import { framing } from './framing.js';
+import { MissileFlight, createPod } from './missiles.js';
 import { Calls, heard } from '../calls.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a';
@@ -75,6 +76,7 @@ export class GameView {
     this.slash = new Slash(MAGENTA, '#0a7dff');
     this.bear.group.add(this.slash.mesh);
     for (const k of ['mega', 'freeze']) this.bear.addGun(k, createGun(k));
+    this.flight = new MissileFlight(scene);
     this.lightR = new THREE.PointLight(CYAN, 0, 16, 1.6);
     this.lightL = new THREE.PointLight(MAGENTA, 0, 20, 1.6);
     this.lightE = new THREE.PointLight(CYAN, 0, 14, 1.6);
@@ -277,6 +279,8 @@ export class GameView {
     this.pickupViews.clear();
     this.carved = 0;
     this.rings.clear();
+    this.flight.clear();
+    this.boomT = 0;
     this.hurt = this.shake = this.blastT = 0;
     this.calls.reset();
   }
@@ -386,11 +390,39 @@ export class GameView {
           a.play('shadesOn');
           break;
         }
-        hud.banner(WEAPONS[ev.weapon].name, 'Yours to keep');
-        this.sparks.burst(at.setY(p.y + 1.4), 40, { color: ev.weapon === 'mega' ? ORANGE : FROSTY, power: 4, speed: 6, up: 4, size: 0.1, life: 0.8 });
+        hud.banner(WEAPONS[ev.weapon].name, ev.weapon === 'missile' ? 'Wait for the red lock, then fire' : 'Yours to keep');
+        this.sparks.burst(at.setY(p.y + 1.4), 40, { color: ev.weapon === 'freeze' ? FROSTY : ORANGE, power: 4, speed: 6, up: 4, size: 0.1, life: 0.8 });
         a.play('pickup');
         break;
       case 'equip': a.play('equip'); break;
+      case 'locking': a.play('locking'); break;
+      case 'locked': a.play('locked'); break;
+      case 'reloaded': if (sim.weapon === 'missile') a.play('equip'); break;
+      case 'launch': {
+        const pod = this.bear.pods[ev.n % 2];
+        pod.updateWorldMatrix(true, false);
+        const nose = pod.localToWorld(V(0, 0, 0.5)), tail = pod.localToWorld(V(0, 0, -0.45));
+        const back = tail.clone().sub(nose).normalize();
+        this.sparks.burst(nose, 12, { color: ORANGE, power: 5, speed: 6, up: 2, size: 0.12, life: 0.3 });
+        this.puffs.burst(nose, 8, { color: '#e4e7ec', speed: 2.5, up: 1, size: 0.4, life: 0.9, gravity: -0.5, drag: 2, alpha: 0.5, grow: 1.4 });
+        this.puffs.burst(tail, 10, { color: '#d5dae2', speed: 4, up: 0.5, size: 0.35, life: 0.8, gravity: -0.5, drag: 3, alpha: 0.45, grow: 1.5, dir: back });
+        this.boom(nose, 9, '#ff9a4a');
+        this.shake = Math.max(this.shake, 0.4);
+        a.play('launch');
+        break;
+      }
+      case 'boom': {
+        const b = V(ev.x, ev.y, ev.z);
+        this.explode(b, 1.15);
+        this.boom(b, 40, '#ff8a3c');
+        const floor = Math.max(0, surfaceAt(this.world, ev.x, ev.z).height);
+        if (ev.y - floor < 3) this.rings.add(ev.x, floor + 0.12, ev.z, 4.2, 0.45, '#ffb070');
+        if (ev.wet) this.splash(ev, 1.1, 34);
+        else if (ev.y - floor < 2.5) this.puffs.burst(V(ev.x, floor + 0.2, ev.z), 26, { color: '#eef6fb', speed: 6, up: 7, size: 0.26, life: 0.9, spread: 0.6, gravity: 13 });
+        this.shake = Math.max(this.shake, 0.6);
+        a.play('boom');
+        break;
+      }
       case 'frozen':
         this.sparks.burst(V(ev.x, ev.y + 1, ev.z), 24, { color: FROSTY, power: 3, speed: 4, up: 3, size: 0.09, life: 0.7, spread: ev.r });
         a.play('frozen');
@@ -559,6 +591,10 @@ export class GameView {
     if (ev.kind === 'orca') this.audio.play('whale');
     else if (boss) this.audio.play('growl');
   }
+  /** A flash of light that fades at once. */
+  boom(at, power, color) {
+    Object.assign(this, { boomAt: at.clone(), boomPower: power, boomColor: color, boomT: 1 });
+  }
   explode(at, s) {
     this.sparks.burst(at, 60 * s, { color: '#ff9a3c', power: 5, speed: 10 * s, up: 5, size: 0.11 * s, life: 0.8, drag: 1.5 });
     this.sparks.burst(at, 6, { color: '#ffd9a0', power: 2.4, speed: 1, size: 1.9 * s, life: 0.22, gravity: 0 });
@@ -603,6 +639,7 @@ export class GameView {
       if (!this.board.userData.waiting) this.board.visible = !!this.dropBoard;
     }
     bear.wield(sim.weapon);
+    bear.ammo = p.ammo;
     bear.wear(sim.shades, sim.infrared, rawDt);
     this.look(sim.infrared, rawDt);
     // Real polar bears hardly show in infrared: their fur keeps the heat in.
@@ -676,6 +713,14 @@ export class GameView {
       this.beamR.hide();
       this.lightE.intensity = 0;
     }
+    // One light does for laser hits and explosions, so no new light means no recompiled materials.
+    this.boomT = Math.max(0, (this.boomT ?? 0) - dt * 5);
+    if (this.boomT > 0) {
+      this.lightE.position.copy(this.boomAt);
+      this.lightE.color.set(this.boomColor);
+      this.lightE.intensity = this.boomPower * this.boomT ** 2;
+    } else this.lightE.color.set(CYAN);
+    this.flight.update(sim.missiles, dt, t, cam, this.sparks, this.puffs);
     this.lightR.position.copy(from);
     this.lightR.color.set(sim.weapon === 'mega' ? ORANGE : CYAN);
     this.lightR.intensity = damp(this.lightR.intensity, p.firing ? (sim.weapon === 'mega' ? 4 + Math.random() * 8 : 6) : 0, 25, rawDt);
@@ -877,14 +922,14 @@ export class GameView {
       live.add(o.id);
       let v = this.pickupViews.get(o.id);
       if (!v) {
-        v = o.gear ? createShades() : createGun(o.weapon);
+        v = o.gear ? createShades() : o.weapon === 'missile' ? createPod() : createGun(o.weapon);
         v.scale.setScalar(o.gear ? 2.1 : 1.25);
         this.pickupViews.set(o.id, v);
         this.scene.add(v);
       }
       v.position.set(o.x, y + 1.35 + Math.sin(t * 2.2 + o.x) * 0.14, o.z);
       v.rotation.set(-0.25, t * 1.3, 0, 'YXZ');
-      if (Math.random() < 0.3) this.sparks.burst(V(o.x, y + 0.3, o.z), 1, { color: o.gear ? RED : o.weapon === 'mega' ? ORANGE : FROSTY, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
+      if (Math.random() < 0.3) this.sparks.burst(V(o.x, y + 0.3, o.z), 1, { color: o.gear ? RED : o.weapon === 'freeze' ? FROSTY : ORANGE, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
     }
     for (const [id, v] of this.pickupViews)
       if (!live.has(id)) {

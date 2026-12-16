@@ -12,6 +12,12 @@ export class Hud {
     this.boss = $('#boss');
     this.bossBar = $('#boss b');
     this.reticle = $('#reticle');
+    this.marks = Array.from({ length: 8 }, () => {
+      const m = $('#locks').appendChild(document.createElement('div'));
+      m.innerHTML = '<i></i><i></i><i></i><i></i><b></b>';
+      m.hidden = true;
+      return m;
+    });
     this.skills = [...document.querySelectorAll('[data-k]')];
     this.cool = { blast: ['blastCd', BLAST.cooldown], claw: ['clawCd', CLAW.cooldown], roar: ['roarCd', ROAR.cooldown], dash: ['dashCd', PLAYER.dashCooldown] };
   }
@@ -38,6 +44,26 @@ export class Hud {
     t.classList.remove('show');
     void t.offsetWidth;
     t.classList.add('show');
+  }
+  /** Brackets around missile targets: `{ x, y, size, k, on, hunted, dist }`, with `k` running to 1 as the lock closes. */
+  locks(list, ammo, reload) {
+    this.marks.forEach((m, i) => {
+      const o = list[i];
+      m.hidden = !o;
+      if (!o) return;
+      // They shrink onto the target from twice its size, turning as they come.
+      const open = 1 - o.k;
+      m.style.width = m.style.height = `${o.size * (1 + open * open * 1.3)}px`;
+      m.style.transform = `translate(${o.x}px, ${o.y}px) translate(-50%, -50%) rotate(${open * 90}deg)`;
+      m.classList.toggle('on', o.on);
+      m.classList.toggle('hunted', o.hunted);
+      m.lastChild.textContent = o.hunted ? `${o.dist} m` : o.on ? 'LOCK' : '';
+    });
+    this.reticle.classList.toggle('sight', ammo !== null);
+    if (ammo !== null) {
+      this.reticle.dataset.ammo = ammo;
+      this.reticle.style.setProperty('--load', reload);
+    }
   }
   hideBanner() {
     $('#banner').classList.remove('show');
@@ -74,7 +100,7 @@ export class Hud {
       el.classList.toggle('on', sim.infrared);
     }
     $('[data-t=swap]').hidden = sim.weapons.length < 2;
-    $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].name.split(' ')[0];
+    $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].short ?? WEAPONS[sim.weapon].name.split(' ')[0];
     const board = sim.pickups.some((o) => o.board);
     $('#objective').textContent = board ? 'Find the snowboard' : p.riding ? `${sim.score} points` : !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
     this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;

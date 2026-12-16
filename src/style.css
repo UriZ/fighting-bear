@@ -10,6 +10,27 @@ body.playing { cursor: none; }
 #reticle.hot { border-color: var(--ember) transparent; filter: drop-shadow(0 0 6px var(--ember)); }
 #reticle.lock { border-color: #fff transparent; }
 
+/* Missile sight: a wider ring, with a pip for each missile left. */
+#reticle.sight { width: 58px; height: 58px; margin: -29px; border-color: var(--ember) transparent; filter: drop-shadow(0 0 6px #ff6a2c); }
+#reticle.sight i { inset: 26px; }
+#reticle .pips { display: none; }
+#reticle.sight .pips { position: absolute; left: 50%; top: calc(100% + 8px); display: flex; gap: 4px; transform: translateX(-50%); }
+.pips u { width: 6px; height: 13px; border-radius: 3px 3px 1px 1px; background: #dff1fb33; }
+#reticle[data-ammo='4'] .pips u, #reticle[data-ammo='3'] .pips u:nth-child(n + 2), #reticle[data-ammo='2'] .pips u:nth-child(n + 3), #reticle[data-ammo='1'] .pips u:nth-child(n + 4) { background: var(--ember); }
+#reticle[data-ammo='0'] .pips u { background: linear-gradient(0deg, var(--ember) calc(var(--load) * 100%), #dff1fb33 0); }
+#locks div { --c: var(--ember); position: absolute; left: 0; top: 0; filter: drop-shadow(0 0 5px #04101f) drop-shadow(0 0 7px var(--c)); }
+#locks i { position: absolute; width: 28%; height: 28%; border: 0 solid var(--c); }
+#locks i:nth-child(1) { left: 0; top: 0; border-width: 3px 0 0 3px; }
+#locks i:nth-child(2) { right: 0; top: 0; border-width: 3px 3px 0 0; }
+#locks i:nth-child(3) { right: 0; bottom: 0; border-width: 0 3px 3px 0; }
+#locks i:nth-child(4) { left: 0; bottom: 0; border-width: 0 0 3px 3px; }
+#locks .on { --c: #ff3b24; animation: snap .22s; }
+#locks .on i { border-color: #ff3b24; }
+#locks .hunted i { border-radius: 2px; animation: blink .18s steps(2) infinite; }
+#locks b { position: absolute; left: 50%; bottom: calc(100% + 3px); transform: translateX(-50%); font: 800 italic 17px/1 'Barlow Condensed', sans-serif; color: #fff; white-space: nowrap; }
+@keyframes snap { 0% { scale: 1.35; } 60% { scale: .9; } 100% { scale: 1; } }
+@keyframes blink { 50% { opacity: .35; } }
+
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 5px #04101fcc; }
 .bar { position: relative; height: 12px; background: #06142499; transform: skewX(-18deg); overflow: hidden; box-shadow: 0 0 0 1.5px #dff1fb55; }
 .bar b, .bar u { position: absolute; inset: 0; transform-origin: left; }

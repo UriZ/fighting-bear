@@ -3,6 +3,7 @@ import { ball, both, limb, sculpt } from './sculpt.js';
 import { Rig, bezier } from './rig.js';
 import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './materials.js';
 import { createShades } from './shades.js';
+import { createPod } from './missiles.js';
 
 const BONES = [
   { name: 'hips', pos: [0, 1.0, 0] },
@@ -25,6 +26,7 @@ const BONES = [
 ];
 
 const SHADES = [0, 2.535, 0.34];
+const POD = [0.66, 2.46, -0.08];
 const WHITE = '#ece8df';
 const CREAM = '#e4dccb';
 const GUM = '#7a1c28';
@@ -191,6 +193,14 @@ export class BearView {
       this.shades = createShades();
       this.shades.visible = false;
       rig.attach('head', this.shades, SHADES);
+      // Missile pods, one on each shoulder. They rise from behind his back when drawn.
+      this.pods = [1, -1].map((x) => {
+        const pod = createPod();
+        pod.visible = false;
+        pod.userData.x = x;
+        return rig.attach('chest', pod, [POD[0] * x, POD[1], POD[2]]);
+      });
+      this.podUp = 0;
     }
     this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0, hold: 0, ride: 0, front: -1, grab: 0, kick: 0 };
     this.guns = {};
@@ -364,12 +374,32 @@ export class BearView {
   /** Put a two-handed gun in his paws, or null to go back to the arm cannons. */
   wield(name) {
     this.gun = this.guns[name] ?? null;
+    this.armed = name === 'missile';
     for (const g of Object.values(this.guns)) g.visible = g === this.gun;
     for (const s of ['L', 'R']) this[`cannon${s}`].visible = !this.gun;
   }
   muzzle(side, out) {
     if (this.gun) return this.holder.localToWorld(out.copy(this.gun.userData.muzzle));
     return this[`cannon${side}`].muzzle.getWorldPosition(out);
+  }
+
+  /** Raise the pods, level them with the ground however he leans, and show which missiles are left. */
+  updatePods(dt, pitch) {
+    this.podUp = damp(this.podUp, this.armed ? 1 : 0, 11, dt);
+    for (const pod of this.pods) {
+      const { x, loaded } = pod.userData;
+      pod.visible = this.podUp > 0.04;
+      if (!pod.visible) continue;
+      const k = this.podUp;
+      pod.position.set(POD[0] * x, POD[1] - (1 - k) * 0.75, POD[2] - (1 - k) * 0.4).sub(this.rig.rest.chest);
+      pod.scale.setScalar(0.4 + 0.6 * k);
+      pod.parent.updateWorldMatrix(true, false);
+      _q.setFromRotationMatrix(_m.extractRotation(pod.parent.matrixWorld)).invert();
+      _g.setFromRotationMatrix(_m.extractRotation(this.group.matrixWorld));
+      pod.quaternion.copy(_q.multiply(_g).multiply(_h.setFromEuler(_e.set(-0.2 - pitch + (1 - k) * 1.2, 0, 0))));
+      // The left pod holds the first and third.
+      loaded.forEach((m, i) => (m.visible = (this.ammo ?? 4) < 4 ? 4 - (this.ammo ?? 4) <= i * 2 + (x > 0 ? 0 : 1) : true));
+    }
   }
 
   trigger(name) {
@@ -577,6 +607,7 @@ export class BearView {
         c.translateZ(-recoil);
       }
     }
+    if (this.pods) this.updatePods(dt, o.aimPitch ?? 0);
     this.uniforms.uFlash.value = s.hurt * 0.5;
     if (this.core) this.core.material.color.set('#4fdcff').multiplyScalar(1.8 + Math.sin(t * 5) * 0.4 + s.fireR * 1.5);
   }

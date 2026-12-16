@@ -1,7 +1,8 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
 import { SWIM_Y, buildWorld, floeAt, pushOut, rayHit, surfaceAt } from './world.js';
-import { BEAM, BLAST, CLAW, FISH, ICE, PLAYER, RIDE, ROAR, WEAPONS } from './tuning.js';
+import { BEAM, BLAST, CLAW, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, WEAPONS } from './tuning.js';
 import { mount, updateRide } from './ride.js';
+import { updateMissiles } from './missiles.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
 
 export const STEP = 1 / 60;
@@ -27,6 +28,9 @@ export class Sim {
     this.enemies = [];
     this.fish = [];
     this.bolts = [];
+    /** Homing missiles in the air, and the enemies they would go for: `{ id, t, need, on }`. */
+    this.missiles = [];
+    this.locks = [];
     this.cleared = 0;
     this.active = false;
     this.wave = 0;
@@ -66,6 +70,7 @@ export class Sim {
       radius: PLAYER.radius, hp: PLAYER.hp, heat: 0, overheated: false, firing: false, beamEnd: null,
       blastCd: 0, clawCd: 0, clawT: 0, roarCd: 0, dashCd: 0, dashT: 0, dashX: 0, dashZ: 0, invuln: 1,
       grounded: true, swimming: false, shotT: 0, riding: false,
+      ammo: MISSILE.salvo, reload: 0, salvo: false, launchT: 0, trigger: null,
     };
   }
 
@@ -83,6 +88,8 @@ export class Sim {
     this.enemies = [];
     this.fish = [];
     this.bolts = [];
+    this.missiles = [];
+    this.locks = [];
     this.active = false;
     this.wave = 0;
     this.phase = 'playing';
@@ -308,7 +315,8 @@ export class Sim {
       const n = this.weapons.length;
       this.equip(this.weapons[(this.weapons.indexOf(this.weapon) + Math.sign(input.swap) + n) % n]);
     }
-    p.firing = input.fire && !p.overheated;
+    updateMissiles(this, dt, input.fire);
+    p.firing = input.fire && !p.overheated && this.weapon !== 'missile';
     if (p.firing) {
       p.heat += WEAPONS[this.weapon].heat * dt;
       if (p.heat >= 1) {

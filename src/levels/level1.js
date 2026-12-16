@@ -35,7 +35,7 @@ export const level1 = {
     { x: -6.5, z: -145, r: 1.5 },
     { x: 6.5, z: -154, r: 1.5 },
   ],
-  pickups: [{ weapon: 'mega', x: 0, z: -4 }, { weapon: 'freeze', x: 0, z: -61.5 }, { gear: 'shades', x: 5, z: -60 }],
+  pickups: [{ weapon: 'mega', x: 0, z: -4 }, { weapon: 'freeze', x: 0, z: -61.5 }, { gear: 'shades', x: 5, z: -60 }, { weapon: 'missile', x: -5, z: -60 }],
   encounters: [
     {
       id: 'wolves',

@@ -10,6 +10,16 @@ export const WEAPONS = {
   laser: { name: 'Laser', heat: BEAM.heat },
   mega: { name: 'Mega blaster', heat: 0.3, damage: 8, gap: 4 / 60, range: 40, width: 0.75, spread: 0.035, knock: 0.7 },
   freeze: { name: 'Freeze blaster', heat: 0.22, dps: 18, range: 26, width: 1.1, pierce: 3 },
+  missile: { name: 'Heat seekers', short: 'Missiles', heat: 0 },
+};
+/**
+ * Heat-seeking missiles, four to a salvo. `cone` is how far off his aim an enemy can be locked, in radians.
+ * They leave slowly and take their time on purpose: watching them fly is the fun.
+ */
+export const MISSILE = {
+  salvo: 4, gap: 0.12, reload: 1.7, range: 48, cone: 0.6, rideCone: 1.35, lockTime: 0.35, lockStep: 0.14, blind: 34,
+  launchSpeed: 9, speed: 27, accel: 24, boost: 0.2, turn: 3.2, tighten: 5, climb: 4.5, life: 5, seek: 26, fuse: 0.35,
+  damage: 68, splash: 2.2, splashDamage: 22, knock: 8,
 };
 /** Seconds of ice ray to freeze, seconds it holds, and how much harder frozen enemies are hit. */
 export const FROST = { after: 0.6, hold: 3.6, bossAfter: 2.2, bossHold: 1.8, thaw: 0.4, brittle: 1.6 };
