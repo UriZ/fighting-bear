@@ -63,7 +63,9 @@ function launch(sim, n) {
     id: sim.nextId++, target: id, goal, n, t: 0,
     x: p.x + fz * side * 0.62 + fx * 0.3, y: p.y + 2.45, z: p.z - fx * side * 0.62 + fz * 0.3,
     dx: (fx + fz * out) / len, dy: up / len, dz: (fz - fx * out) / len,
-    speed: M.launchSpeed, carry: p.riding ? Math.hypot(p.vx, p.vz) : 0, // keeps the board's speed
+    speed: M.launchSpeed,
+    // On the snowboard they keep his speed, and stay low enough to be seen.
+    cx: p.riding ? p.vx : 0, cy: p.riding ? p.vy : 0, cz: p.riding ? p.vz : 0, climb: p.riding ? M.rideClimb : M.climb,
   };
   sim.missiles.push(m);
   sim.emit('launch', { id: m.id, n, target: id });
@@ -117,27 +119,37 @@ function fly(sim, m, dt) {
     e = sim.enemies.filter(targetable).map((o) => ({ o, d: flat(o, m) })).filter((o) => o.d < M.seek).sort((a, b) => a.d - b.d)[0]?.o;
     if (e) m.target = e.id;
   }
-  if (e) m.goal = middle(e);
+  if (e) {
+    const at = middle(e), was = m.seen === e.id && m.goal;
+    if (was) m.gv = { x: (at.x - was.x) / dt, y: (at.y - was.y) / dt, z: (at.z - was.z) / dt };
+    m.goal = at;
+    m.seen = e.id;
+  }
   m.goal ??= { x: m.x + m.dx * 30, y: 1, z: m.z + m.dz * 30 };
-  m.speed = approach(m.speed, M.speed, M.accel * dt);
-  const v = m.speed + m.carry;
+  const v = m.speed;
+  let facing = 1;
   if (m.t > M.boost) {
     const far = flat(m.goal, m);
     // Cruise above the ice, then dive.
-    const lift = clamp((far - 5) * 0.4, 0, M.climb);
-    const gx = m.goal.x - m.x, gy = m.goal.y + lift - m.y, gz = m.goal.z - m.z;
+    const lift = clamp((far - 5) * 0.4, 0, m.climb);
+    // Aim where the target will be, allowing for the speed the missile was carried off with.
+    const T = Math.min(1, far / v), gv = (e && m.gv) || { x: 0, y: 0, z: 0 };
+    const gx = m.goal.x + (gv.x - m.cx) * T - m.x, gy = m.goal.y + lift + (clamp(gv.y, -15, 15) - m.cy) * T - m.y, gz = m.goal.z + (gv.z - m.cz) * T - m.z;
     const g = Math.hypot(gx, gy, gz) || 1;
     // Turning ever harder means it can never circle its target for good.
-    const turn = (M.turn + (m.t - M.boost) * M.tighten) * (v / M.speed) * dt;
+    const turn = (M.turn + (m.t - M.boost) * M.tighten + M.close / Math.max(g, 1)) * dt;
     const angle = Math.acos(clamp((m.dx * gx + m.dy * gy + m.dz * gz) / g, -1, 1));
+    facing = Math.cos(angle);
     const k = angle > 1e-4 ? Math.min(1, turn / angle) : 1;
     let nx = m.dx + (gx / g - m.dx) * k, ny = m.dy + (gy / g - m.dy) * k, nz = m.dz + (gz / g - m.dz) * k;
     const n = Math.hypot(nx, ny, nz);
     if (n > 1e-3) [m.dx, m.dy, m.dz] = [nx / n, ny / n, nz / n];
   }
-  m.x += m.dx * v * dt;
-  m.y += m.dy * v * dt;
-  m.z += m.dz * v * dt;
+  // Ease off in the turns, open up on the straight.
+  m.speed = approach(m.speed, M.speed * clamp(0.5 + facing * 0.5, 0.4, 1), M.accel * (facing < 0.5 ? 2 : 1) * dt);
+  m.x += (m.dx * v + m.cx) * dt;
+  m.y += (m.dy * v + m.cy) * dt;
+  m.z += (m.dz * v + m.cz) * dt;
 
   const hit = (e && near(m, e) && e) || sim.enemies.find((o) => targetable(o) && near(m, o));
   if (hit) return explode(sim, m, hit);

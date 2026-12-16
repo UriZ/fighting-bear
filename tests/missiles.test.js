@@ -146,6 +146,26 @@ describe('heat-seeking missiles', () => {
     expect(s.missiles.length).toBeGreaterThan(0);
     for (const m of s.missiles) expect(m.z).toBeLessThan(s.player.z);
   });
+  it('hit penguins racing beside the snowboard, without climbing out of sight', () => {
+    const s = new Sim(LEVELS[1], { weapons: ['missile'] });
+    s.pickups = s.pickups.filter((o) => o.board);
+    s.placePlayer({ x: s.pickups[0].x, z: s.pickups[0].z });
+    s.player.invuln = 999;
+    s.spawned = 99;
+    run(s, 2, { aimX: 0, aimZ: -900 });
+    const { x, z } = s.player;
+    const birds = [-4, 4].map((o) => Object.assign(s.spawn({ type: 'penguin', x: x + o, z: z - 10 }), { hp: 9999, wait: 99 }));
+    run(s, 0.8, { aimX: 0, aimZ: -900 });
+    s.drainEvents();
+    let top = 0;
+    for (let i = 0; i < 240; i++) {
+      run(s, STEP, { aimX: 0, aimZ: -900, fire: i === 0 });
+      for (const m of s.missiles) top = Math.max(top, m.y - s.player.y);
+    }
+    const hit = events(s, 'boom').map((b) => b.hit);
+    for (const b of birds) expect(hit).toContain(b.id);
+    expect(top).toBeLessThan(7);
+  });
   it('wait on solid ground in every level', () => {
     for (const level of LEVELS) {
       const s = new Sim(level);

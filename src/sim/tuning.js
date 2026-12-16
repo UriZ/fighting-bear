@@ -18,7 +18,7 @@ export const WEAPONS = {
  */
 export const MISSILE = {
   salvo: 4, gap: 0.12, reload: 1.7, range: 48, cone: 0.6, rideCone: 1.35, lockTime: 0.35, lockStep: 0.14, blind: 34,
-  launchSpeed: 9, speed: 27, accel: 24, boost: 0.2, turn: 3.2, tighten: 5, climb: 4.5, life: 5, seek: 26, fuse: 0.35,
+  launchSpeed: 9, speed: 27, accel: 24, boost: 0.2, turn: 3.2, tighten: 5, close: 28, climb: 4.5, rideClimb: 1.5, life: 5, seek: 26, fuse: 0.35,
   damage: 68, splash: 2.2, splashDamage: 22, knock: 8,
 };
 /** Seconds of ice ray to freeze, seconds it holds, and how much harder frozen enemies are hit. */
@@ -31,6 +31,8 @@ export const RIDE = {
 /** `windup` is press to impact, matched by the swing in view/bear.js. `lunge` is a speed, held for `lungeTime`. */
 export const CLAW = { damage: 48, reach: 4.1, arc: 1.35, cooldown: 0.6, knock: 14, windup: 0.13, lunge: 5.5, lungeTime: 0.18 };
 export const ROAR = { radius: 10, stun: 2.2, cooldown: 10, damage: 8 };
+/** The shock belt. `windup` is press to wave, matched by his paw in view/bear.js; `speed` is how fast the wave spreads. */
+export const BELT = { windup: 0.2, cooldown: 11, radius: 21, speed: 36, stun: 4.5, bossStun: 2.4, damage: 12 };
 export const FISH = { heal: 9, life: 14 };
 
 export const ICE = {

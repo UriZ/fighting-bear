@@ -80,7 +80,7 @@ export class Particles {
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { uScale: { value: 600 } },
       vertexShader: `attribute vec4 aCol; attribute float aSize; uniform float uScale; varying vec4 vC;
-        void main() { vC = aCol; vec4 mv = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5), 260.0); }`,
+        void main() { vC = aCol; vec4 mv = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; ${additive ? '' : 'vC.a *= smoothstep(1.5, 6.5, -mv.z);'} gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5), 260.0); }`,
       fragmentShader: `varying vec4 vC; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = ${additive ? 'pow(max(1.0 - d, 0.0), 1.6)' : 'smoothstep(1.0, 0.35, d)'}; gl_FragColor = vec4(vC.rgb, a * vC.a); }`,
     });
     this.points = new THREE.Points(g, this.mat);
