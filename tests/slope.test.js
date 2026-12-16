@@ -44,6 +44,10 @@ describe('Frost Peak', () => {
 });
 
 describe('snowboarding', () => {
+  it('knows which way he faces the moment he gets on', () => {
+    const p = rider(-44).player;
+    expect(Math.cos(p.heading)).toBeCloseTo(-1);
+  });
   it('rolls by itself, and steers', () => {
     const s = rider(-44);
     run(s, 1.2);

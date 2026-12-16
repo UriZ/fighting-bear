@@ -7,6 +7,7 @@ const TAU = Math.PI * 2;
 export function mount(sim) {
   const p = sim.player;
   Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0 });
+  p.heading = Math.atan2(p.vx, p.vz); // the view needs it on the very first frame
   sim.emit('board', { x: p.x, z: p.z });
 }
 
