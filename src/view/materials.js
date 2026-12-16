@@ -47,6 +47,15 @@ function fbmTexture() {
   return t;
 }
 
+/** Merge shapes from different makers: keeps only the attributes they all have, and drops the index unless all have one. */
+export function mergeAny(list) {
+  const indexed = list.every((g) => g.index);
+  const all = indexed ? list : list.map((g) => (g.index ? g.toNonIndexed() : g));
+  const shared = Object.keys(all[0].attributes).filter((k) => all.every((g) => g.attributes[k]));
+  for (const g of all) for (const k of Object.keys(g.attributes)) if (!shared.includes(k)) g.deleteAttribute(k);
+  return mergeGeometries(all);
+}
+
 /** Bakes an object's static meshes into one mesh per material. `userData.keep` opts out. */
 export function compact(root, children = root.children) {
   root.updateWorldMatrix(true, true);
@@ -67,7 +76,7 @@ export function compact(root, children = root.children) {
   doomed.forEach(visit);
   doomed.forEach((c) => root.remove(c));
   for (const [mat, { list, cast }] of groups) {
-    const m = new THREE.Mesh(mergeGeometries(list), mat);
+    const m = new THREE.Mesh(mergeAny(list), mat);
     m.castShadow = cast;
     root.add(m);
   }
