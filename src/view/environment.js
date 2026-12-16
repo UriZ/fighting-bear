@@ -1,3 +1,4 @@
+import { HEAT } from './shades.js';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { createRng } from '../sim/math.js';
@@ -601,6 +602,7 @@ function createDen(home, ground) {
     }),
   );
   beam.position.set(0, 66, -1);
+  beam.layers.enable(HEAT); // the way home must show through infrared shades too
   g.add(dome, ember, light, beam);
   g.position.set(home.x, ground - 0.2, home.z - 8);
   g.userData.beacon = beam;

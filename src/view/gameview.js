@@ -4,6 +4,7 @@ import { OrcaView, createBeast } from './beasts.js';
 import { bergGeometry, createEnvironment, createReflections } from './environment.js';
 import { Beam, Particles, Rings, Slash } from './effects.js';
 import { glow, shared } from './materials.js';
+import { HEAT, createShades } from './shades.js';
 import { FLOE_TOP, SWIM_Y, surfaceAt } from '../sim/world.js';
 import { ENEMY } from '../sim/tuning.js';
 import { PenguinView, WalrusView, createGun, createSnowboard } from './arctic.js';
@@ -53,6 +54,8 @@ export class GameView {
     this.rounds = Array.from({ length: 7 }, () => Object.assign(new Beam(ORANGE, 0.55), { t: 9, a: V(), b: V() }));
     this.beamF = new Beam(FROSTY, 2.4);
     for (const b of [...this.rounds, this.beamF]) scene.add(b.mesh);
+    // Every shot is hot except the freeze ray.
+    for (const b of [this.beamR, this.beamL, this.beamE, ...this.boltBeams, ...this.rounds]) b.mesh.layers.enable(HEAT);
     this.snowballs = Array.from({ length: 8 }, () => {
       const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), new THREE.MeshStandardMaterial({ color: '#f4faff', roughness: 0.9, emissive: '#86b8d8', emissiveIntensity: 0.35 }));
       m.visible = false;
@@ -130,12 +133,16 @@ export class GameView {
     this.scene.add(...extras);
     const saved = [];
     this.scene.traverse((o) => {
+      // Same lights in both passes, or three.js would rethink every material twice a frame.
+      if (o.isLight) o.layers.enable(HEAT);
       if (o.isLight || [...this.envs.values()].some((e) => e !== this.env && e.root === o)) return;
       saved.push([o, o.visible, o.frustumCulled]);
       o.visible = true;
       o.frustumCulled = false;
     });
+    this.stage.infrared = 1;
     this.stage.render();
+    this.stage.infrared = 0;
     for (const [o, v, c] of saved) {
       o.visible = v;
       o.frustumCulled = c;
@@ -179,6 +186,8 @@ export class GameView {
 
   // ── Title ───────────────────────────────────────────────────────────────
   title(dt, rawDt) {
+    this.look(false, 1);
+    this.bear.wear(false, false, 1);
     this.board.visible = false;
     this.bear.wield(null);
     this.hero.visible = true;
@@ -366,7 +375,17 @@ export class GameView {
         a.play('shot');
         break;
       }
+      case 'shades':
+        a.play(ev.on ? 'shadesOn' : 'shadesOff');
+        break;
       case 'pickup':
+        if (ev.gear) {
+          hud.banner('Infrared shades', document.body.classList.contains('touch') ? 'See enemies through the ice. Tap Shades to lift them' : 'See enemies through the ice. Press V to lift them');
+          this.sparks.burst(at.setY(p.y + 1.6), 40, { color: RED, power: 4, speed: 6, up: 4, size: 0.1, life: 0.8 });
+          a.play('pickup');
+          a.play('shadesOn');
+          break;
+        }
         hud.banner(WEAPONS[ev.weapon].name, 'Yours to keep');
         this.sparks.burst(at.setY(p.y + 1.4), 40, { color: ev.weapon === 'mega' ? ORANGE : FROSTY, power: 4, speed: 6, up: 4, size: 0.1, life: 0.8 });
         a.play('pickup');
@@ -584,6 +603,10 @@ export class GameView {
       if (!this.board.userData.waiting) this.board.visible = !!this.dropBoard;
     }
     bear.wield(sim.weapon);
+    bear.wear(sim.shades, sim.infrared, rawDt);
+    this.look(sim.infrared, rawDt);
+    // Real polar bears hardly show in infrared: their fur keeps the heat in.
+    bear.rig.warmth.value = 0.2;
     if (sim.phase === 'won') {
       const h = this.level.home;
       this.wonYaw = damp(this.wonYaw ?? p.yaw, Math.atan2(h.x - p.x, h.z - 3 - p.z), 4, dt);
@@ -683,6 +706,7 @@ export class GameView {
       // Above zero glows hot from a hit; below zero turns icy blue.
       const hot = v.flash * 0.45, cold = e.frozen > 0 ? 0.3 : e.frost * 0.25;
       v.uniforms.uFlash.value = hot > cold ? hot : -cold;
+      v.rig.warmth.value = e.frozen > 0 ? 0.1 : 0.85 - e.frost * 0.5 + v.flash * 0.3;
       if (e.aquatic && e.y > -1.2 && e.y < 0.4 && e.speed > 2 && Math.random() < 0.5)
         this.puffs.burst(V(e.x + Math.sin(e.yaw) * e.r, 0.02, e.z + Math.cos(e.yaw) * e.r), e.type === 'orca' ? 4 : 2, { color: '#d8ecf6', speed: 1.6, up: 2.2, size: e.type === 'orca' ? 0.26 : 0.13, life: 0.6, spread: e.r * 0.6 });
       if (e.state === 'windup' && e.type === 'shark' && Math.random() < 0.6) this.sparks.burst(V(e.x, 0.3, e.z), 1, { color: RED, power: 4, speed: 2, up: 3, size: 0.14, life: 0.4, spread: 1 });
@@ -716,6 +740,7 @@ export class GameView {
       const k = d.t / d.life;
       const q = d.view.group;
       d.view.uniforms.uFlash.value = Math.max(0, 0.4 - d.t * 3);
+      d.view.rig.warmth.value = Math.max(0, 0.8 * (1 - k));
       if (d.wolf) {
         q.rotation.z = Math.min(1, d.t * 3.4) * 1.5;
         q.position.y = d.y - Math.max(0, k - 0.5) * 2.4;
@@ -852,14 +877,14 @@ export class GameView {
       live.add(o.id);
       let v = this.pickupViews.get(o.id);
       if (!v) {
-        v = createGun(o.weapon);
-        v.scale.setScalar(1.25);
+        v = o.gear ? createShades() : createGun(o.weapon);
+        v.scale.setScalar(o.gear ? 2.1 : 1.25);
         this.pickupViews.set(o.id, v);
         this.scene.add(v);
       }
       v.position.set(o.x, y + 1.35 + Math.sin(t * 2.2 + o.x) * 0.14, o.z);
       v.rotation.set(-0.25, t * 1.3, 0, 'YXZ');
-      if (Math.random() < 0.3) this.sparks.burst(V(o.x, y + 0.3, o.z), 1, { color: o.weapon === 'mega' ? ORANGE : FROSTY, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
+      if (Math.random() < 0.3) this.sparks.burst(V(o.x, y + 0.3, o.z), 1, { color: o.gear ? RED : o.weapon === 'mega' ? ORANGE : FROSTY, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
     }
     for (const [id, v] of this.pickupViews)
       if (!live.has(id)) {
@@ -872,6 +897,12 @@ export class GameView {
       this.board.rotation.set(0, 2.4, 0);
       this.board.visible = true;
     }
+  }
+
+  /** Slide infrared sight over the picture, or lift it off. */
+  look(infrared, dt) {
+    this.ir = THREE.MathUtils.clamp((this.ir ?? 0) + (infrared ? dt : -dt) / 0.32, 0, 1);
+    this.stage.infrared = this.ir;
   }
 
   finish(dt, rawDt, focus) {

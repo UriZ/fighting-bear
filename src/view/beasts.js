@@ -72,7 +72,7 @@ export class WolfView {
     this.group.add(rig.group);
     const fur = furMaterials({ shells: 7, length: 0.085, density: 2.1, rim: alpha ? '#ff6a5a' : '#79c8ff', rimPower: alpha ? 0.3 : 0.6, root: 0.35, droop: 0.5 });
     this.uniforms = fur.uniforms;
-    fur.layers.forEach((m, i) => rig.skin(geo, m, { cast: i === 0, order: i }));
+    fur.layers.forEach((m, i) => rig.skin(geo, m, { cast: i === 0, order: i, warm: i === 0 }));
     for (const s of ['L', 'R']) {
       rig.defineLimb(`f${s}`, `fu${s}`, `fl${s}`, `fp${s}`);
       rig.defineLimb(`h${s}`, `hu${s}`, `hl${s}`, `hp${s}`);
@@ -205,7 +205,7 @@ class SwimmerView {
     this.group.add(rig.group);
     const wet = wetMaterial({ rim, rimPower });
     this.uniforms = wet.uniforms;
-    rig.skin(geo, wet.material);
+    rig.skin(geo, wet.material, { warm: true });
     this.eye = glow(RED, 3);
     this.ph = Math.random() * 6;
     this.open = 0;

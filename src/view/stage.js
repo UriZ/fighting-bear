@@ -4,11 +4,35 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { HEAT } from './shades.js';
 
 const Grade = {
-  uniforms: { tDiffuse: { value: null }, uHurt: { value: 0 }, uTime: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uHurt: { value: 0 }, tHeat: { value: null }, uPixel: { value: new THREE.Vector2(1, 1) }, uInfrared: { value: 0 } },
   vertexShader: `varying vec2 vU; void main() { vU = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-  fragmentShader: `varying vec2 vU; uniform sampler2D tDiffuse; uniform float uHurt;
+  fragmentShader: `varying vec2 vU; uniform sampler2D tDiffuse; uniform float uHurt, uInfrared; uniform sampler2D tHeat; uniform vec2 uPixel;
+    // Violet, red, orange, then white hot.
+    vec3 thermal(float h) {
+      vec3 c = mix(vec3(0.16, 0.05, 0.5), vec3(0.85, 0.06, 0.3), smoothstep(0.12, 0.45, h));
+      c = mix(c, vec3(1.0, 0.48, 0.05), smoothstep(0.45, 0.72, h));
+      return mix(c, vec3(1.0, 0.95, 0.66), smoothstep(0.72, 1.0, h));
+    }
+    vec3 infrared(vec3 c, float l) {
+      // Bodies write red only, lasers their own colour.
+      vec3 t = texture2D(tHeat, vU).rgb;
+      float body = max(t.r, max(t.g, t.b)), halo = 0.0;
+      for (int i = 0; i < 12; i++) {
+        float a = float(i) * 2.399963, r = 3.0 + float(i) * 1.5;
+        halo += texture2D(tHeat, vU + vec2(cos(a), sin(a)) * r * uPixel).r;
+      }
+      // Fire, lasers and fish show up by their colour.
+      float fire = smoothstep(0.22, 0.75, c.r - c.b) * 0.85;
+      float h = max(max(body, halo / 12.0 * 0.55), fire);
+      vec3 cold = mix(vec3(0.01, 0.025, 0.1), vec3(0.06, 0.25, 0.58), smoothstep(0.0, 0.5, l));
+      cold = mix(cold, vec3(0.34, 0.7, 0.86), smoothstep(0.4, 0.95, l));
+      cold += vec3(0.25, 0.6, 0.6) * smoothstep(0.3, 0.6, c.b - c.r) * smoothstep(0.5, 0.9, l);
+      cold = mix(cold, thermal(h) * (0.85 + 0.3 * l), smoothstep(0.05, 0.3, h));
+      return cold * (0.95 + 0.05 * sin(vU.y / uPixel.y * 2.1));
+    }
     void main() {
       vec2 d = vU - 0.5;
       vec3 c = texture2D(tDiffuse, vU).rgb;
@@ -18,6 +42,9 @@ const Grade = {
       c = pow(max(c, 0.0), vec3(1.07));
       c *= mix(vec3(0.94, 1.0, 1.07), vec3(1.02, 1.0, 0.98), smoothstep(0.05, 0.7, l));
       float v = dot(d, d);
+      // They slide down over the view from the top.
+      float edge = 1.0 - uInfrared * 1.05;
+      if (uInfrared > 0.0 && vU.y > edge) c = infrared(c, l) + vec3(1.0, 0.16, 0.06) * (1.0 - smoothstep(0.0, 0.02, vU.y - edge)) * step(uInfrared, 0.99);
       c *= 1.0 - v * 0.75;
       c = mix(c, vec3(0.8, 0.05, 0.03), uHurt * smoothstep(0.08, 0.5, v));
       gl_FragColor = vec4(c, 1.0);
@@ -36,6 +63,8 @@ export function guardBloom(bloom) {
   pick.fragmentShader = clean;
 }
 
+const _clear = new THREE.Color();
+
 export class Stage {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -53,6 +82,8 @@ export class Stage {
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(Grade);
     this.composer.addPass(this.grade);
+    this.heat = new THREE.WebGLRenderTarget(4, 4);
+    this.grade.uniforms.tHeat.value = this.heat.texture;
     this.ratio = Math.min(devicePixelRatio, 1.5);
     // Small dense screens look rough below one pixel per point, and have few pixels to save.
     this.minRatio = Math.min(innerWidth, innerHeight) < 600 ? 1 : 0.75;
@@ -70,6 +101,9 @@ export class Stage {
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.ratio);
     this.composer.setSize(w, h);
+    const k = this.ratio / 2;
+    this.heat.setSize(Math.ceil(w * k), Math.ceil(h * k));
+    this.grade.uniforms.uPixel.value.set(1 / this.heat.width, 1 / this.heat.height);
     this.camera.updateProjectionMatrix();
     this.onResize(h * this.ratio);
   }
@@ -83,7 +117,29 @@ export class Stage {
       this.resize();
     }
   }
+  /** 0 is ordinary sight, 1 is infrared; between the two the shades are on their way down. */
+  set infrared(k) {
+    this.grade.uniforms.uInfrared.value = k;
+  }
+  /** Warm bodies alone, with nothing in the way: that is how the shades see through ice. */
+  renderHeat() {
+    const { renderer: r, camera, scene } = this;
+    const shadows = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false;
+    camera.layers.set(HEAT);
+    r.setRenderTarget(this.heat);
+    r.getClearColor(_clear);
+    const alpha = r.getClearAlpha();
+    r.setClearColor(0, 1);
+    r.clear();
+    r.render(scene, camera);
+    r.setClearColor(_clear, alpha);
+    r.setRenderTarget(null);
+    camera.layers.set(0);
+    r.shadowMap.autoUpdate = shadows;
+  }
   render() {
+    if (this.grade.uniforms.uInfrared.value > 0) this.renderHeat();
     this.composer.render();
   }
 }

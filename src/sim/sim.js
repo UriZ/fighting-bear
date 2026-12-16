@@ -8,7 +8,7 @@ export const STEP = 1 / 60;
 export const NO_INPUT = Object.freeze({
   moveX: 0, moveZ: 0, aimX: 0, aimZ: -100, fire: false, blast: false, claw: false, roar: false, jump: false, dash: false,
   /** `weapon` picks one by name, `swap` steps through them; `aiming` means the aim is deliberate. */
-  weapon: null, swap: 0, aiming: false,
+  weapon: null, swap: 0, aiming: false, shades: false,
 });
 
 /**
@@ -16,7 +16,7 @@ export const NO_INPUT = Object.freeze({
  * `events`; nothing here knows about three.js, so it can be tested headless.
  */
 export class Sim {
-  constructor(level, { seed = 7, weapons = ['laser'] } = {}) {
+  constructor(level, { seed = 7, weapons = ['laser'], shades = false } = {}) {
     this.source = level;
     this.level = buildWorld(level);
     this.rng = createRng(seed);
@@ -35,7 +35,10 @@ export class Sim {
     this.score = 0;
     this.weapons = [...weapons];
     this.weapon = this.weapons.at(-1);
-    this.pickups = (this.level.pickups ?? []).map((o, i) => ({ ...o, id: `w${i}` }));
+    this.pickups = (this.level.pickups ?? []).map((o, i) => ({ ...o, id: `w${i}` })).filter((o) => !(shades && o.gear === 'shades'));
+    /** Infrared shades: whether he has found them, and whether they're over his eyes. */
+    this.shades = shades;
+    this.infrared = false;
     if (this.level.board) this.pickups.push({ ...this.level.board, id: 'board', board: true });
     this.spawned = 0;
     this.check = null;
@@ -112,6 +115,7 @@ export class Sim {
     this.updateIce(dt);
     this.updateFish(dt);
     this.updatePickups();
+    if (input.shades && this.shades) this.wearShades(!this.infrared);
     if (this.level.kind === 'slope') this.updateRun();
     this.updateEncounter(dt);
   }
@@ -403,11 +407,20 @@ export class Sim {
     }
   }
 
+  wearShades(on) {
+    this.infrared = on;
+    this.emit('shades', { on });
+  }
+
   updatePickups() {
     const p = this.player;
     this.pickups = this.pickups.filter((o) => {
       if (Math.hypot(o.x - p.x, o.z - p.z) > 1.9) return true;
       if (o.board) mount(this);
+      else if (o.gear === 'shades') {
+        this.shades = this.infrared = true;
+        this.emit('pickup', { gear: 'shades', x: o.x, z: o.z });
+      }
       else {
         if (!this.weapons.includes(o.weapon)) this.weapons.push(o.weapon);
         p.heat = 0;

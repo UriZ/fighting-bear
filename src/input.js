@@ -81,7 +81,7 @@ export class Input {
       moveX: x, moveZ: z, aimX: aim.x, aimZ: aim.z, fire: this.fire || this.touch.firing || this.keys.has('KeyJ'),
       blast: hit('Blast', 'KeyF', 'KeyK'), claw: hit('KeyE'), roar: hit('KeyQ'), jump: hit('Space'), dash: hit('ShiftLeft', 'ShiftRight'),
       weapon: hit('Digit1') ? 'laser' : hit('Digit2') ? 'mega' : hit('Digit3') ? 'freeze' : null,
-      swap: hit('KeyR', 'Swap') ? 1 : (this.swap ?? 0), aiming: !!this.aiming,
+      swap: hit('KeyR', 'Swap') ? 1 : (this.swap ?? 0), aiming: !!this.aiming, shades: hit('KeyV'),
     };
     this.swap = 0;
     this.pressed.clear();

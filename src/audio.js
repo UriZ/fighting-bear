@@ -341,6 +341,8 @@ export class Audio {
       case 'eat': t({ f: 520, f2: 790, t: 0.1, g: 0.14, type: 'triangle' }); t({ f: 790, f2: 1050, t: 0.13, g: 0.14, type: 'triangle', at: 0.09 }); break;
       case 'shot': t({ f: 1500, f2: 190, t: 0.09, g: 0.2, type: 'square', cut: 4200 }); n({ f: 3400, f2: 700, t: 0.07, g: 0.22 }); t({ f: 150, f2: 60, t: 0.07, g: 0.3, type: 'sine' }); break;
       case 'pickup': [392, 523.3, 659.3, 1046.5].forEach((f, i) => t({ f, t: 0.32, g: 0.15, type: 'triangle', at: i * 0.07 })); break;
+      case 'shadesOn': t({ f: 240, f2: 1900, t: 0.34, g: 0.12, type: 'sine', attack: 0.05 }); t({ f: 1960, t: 0.14, g: 0.08, type: 'sine', at: 0.32 }); n({ f: 1800, t: 0.05, g: 0.25, q: 4 }); break;
+      case 'shadesOff': t({ f: 1500, f2: 260, t: 0.22, g: 0.1, type: 'sine' }); n({ f: 1400, t: 0.05, g: 0.22, q: 4, at: 0.14 }); break;
       case 'equip': n({ f: 2600, t: 0.05, g: 0.3, q: 4 }); n({ f: 1500, t: 0.07, g: 0.34, q: 4, at: 0.08 }); t({ f: 300, f2: 620, t: 0.16, g: 0.12, at: 0.08 }); break;
       case 'frozen': for (let i = 0; i < 7; i++) t({ f: 2100 + i * 370, f2: 1500 + i * 330, t: 0.3, g: 0.06, type: 'sine', at: i * 0.03 }); n({ f: 5200, f2: 1800, t: 0.35, g: 0.25, q: 2 }); break;
       case 'air': n({ f: 500, f2: 1500, t: 0.6, g: 0.2, q: 0.6, attack: 0.15 }); break;

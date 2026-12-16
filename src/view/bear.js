@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ball, both, limb, sculpt } from './sculpt.js';
 import { Rig, bezier } from './rig.js';
 import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './materials.js';
+import { createShades } from './shades.js';
 
 const BONES = [
   { name: 'hips', pos: [0, 1.0, 0] },
@@ -23,6 +24,7 @@ const BONES = [
   }),
 ];
 
+const SHADES = [0, 2.535, 0.34];
 const WHITE = '#ece8df';
 const CREAM = '#e4dccb';
 const GUM = '#7a1c28';
@@ -176,7 +178,7 @@ export class BearView {
     const fur = furMaterials({ shells, length, density: 1.3, rim: '#a8dcff', rimPower: 0.42, root: 0.5, droop: 0.6 });
     this.uniforms = fur.uniforms;
     const g = armour ? geo.armoured : (geo.plain ??= geo.plainMake());
-    this.shells = fur.layers.map((m, i) => rig.skin(g, m, { cast: i === 0, order: i }));
+    this.shells = fur.layers.map((m, i) => rig.skin(g, m, { cast: i === 0, order: i, warm: i === 0 }));
     for (const s of ['L', 'R']) {
       rig.defineLimb(`arm${s}`, `arm${s}`, `fore${s}`, `hand${s}`);
       rig.defineLimb(`leg${s}`, `thigh${s}`, `shin${s}`, `foot${s}`);
@@ -185,6 +187,11 @@ export class BearView {
     if (armour) this.addArmour(geo.plates);
     rig.compact();
     this.phase = 0;
+    if (armour) {
+      this.shades = createShades();
+      this.shades.visible = false;
+      rig.attach('head', this.shades, SHADES);
+    }
     this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0, hold: 0, ride: 0, front: -1, grab: 0, kick: 0 };
     this.guns = {};
     this.holder = new THREE.Group();
@@ -338,6 +345,15 @@ export class BearView {
       rig.attach(`fore${s}`, cuff, [1.04 * x, 1.34, 0.29]);
     }
     this.muzzleLight = { R: 0, L: 0 };
+  }
+
+  /** Infrared shades: over his eyes when `on`, pushed up on his forehead when not. */
+  wear(owned, on, dt) {
+    const g = this.shades;
+    g.visible = owned;
+    this.worn = damp(this.worn ?? 0, on ? 1 : 0, 14, dt);
+    g.rotation.x = -0.5 * (1 - this.worn);
+    g.userData.lens.emissiveIntensity = 0.12 + this.worn * 0.4;
   }
 
   addGun(name, gun) {

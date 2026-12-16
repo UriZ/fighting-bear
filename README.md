@@ -11,6 +11,7 @@ An armoured polar bear fights wolves, sharks and an armed orca to get home to hi
 | Plasma blast | Right click or F |
 | Two-paw slam | E |
 | Switch weapon | 1, 2, 3, R or mouse wheel |
+| Infrared shades, once found | V |
 | Roar | Q |
 | Jump, dash | Space, Shift |
 | Pause, sound | P, M |

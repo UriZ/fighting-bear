@@ -4,7 +4,7 @@ const RADIUS = 38; // pixels of thumb travel for full speed
 const AIM_SLOP = 16; // a thumb resting on Fire wobbles; less than this isn't aiming
 const LOCK_RANGE = 34;
 const LINGER = 0.6; // seconds he keeps facing a target after an attack
-const PRESS = { blast: 'Blast', claw: 'KeyE', roar: 'KeyQ', jump: 'Space', dash: 'ShiftLeft', swap: 'Swap' };
+const PRESS = { blast: 'Blast', claw: 'KeyE', roar: 'KeyQ', jump: 'Space', dash: 'ShiftLeft', swap: 'Swap', shades: 'KeyV' };
 
 /** Thumb offset in pixels to a movement vector: dead in the middle, full speed before the rim. */
 export function stickVector(dx, dy, radius = RADIUS) {

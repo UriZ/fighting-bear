@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { compact } from './materials.js';
+import { HEAT, heatMaterial } from './shades.js';
 
 /** Point on a cubic Bezier. */
 export const bezier = ([a, b, c, d], k, out) => {
@@ -34,10 +35,12 @@ export class Rig {
     this.group.updateMatrixWorld(true);
     this.skeleton = new THREE.Skeleton(list);
     this.ik = {};
+    /** How warm he looks through infrared shades: 0 is ice, 1 is hot. */
+    this.warmth = { value: 1 };
   }
 
-  /** Adds a skinned mesh driven by this skeleton. */
-  skin(geometry, material, { cast = true, order = 0 } = {}) {
+  /** Adds a skinned mesh driven by this skeleton. `warm` also shows it to infrared. */
+  skin(geometry, material, { cast = true, order = 0, warm = false } = {}) {
     const m = new THREE.SkinnedMesh(geometry, material);
     m.bind(this.skeleton, new THREE.Matrix4());
     m.castShadow = cast;
@@ -45,6 +48,13 @@ export class Rig {
     m.frustumCulled = false;
     m.renderOrder = order;
     this.group.add(m);
+    if (warm) {
+      const h = new THREE.SkinnedMesh(geometry, heatMaterial(this.warmth));
+      h.bind(this.skeleton, new THREE.Matrix4());
+      h.frustumCulled = false;
+      h.layers.set(HEAT);
+      this.group.add(h);
+    }
     return m;
   }
 

@@ -65,9 +65,13 @@ export class Hud {
       scaleX(this.bossBar, boss.hp / boss.maxHp);
       $('#boss span').textContent = sim.encounter?.title ?? '';
     }
-    for (const el of document.querySelectorAll('#guns div')) {
+    for (const el of document.querySelectorAll('#guns [data-w]')) {
       el.hidden = !sim.weapons.includes(el.dataset.w);
       el.classList.toggle('on', el.dataset.w === sim.weapon);
+    }
+    for (const el of document.querySelectorAll('.shades')) {
+      el.hidden = !sim.shades;
+      el.classList.toggle('on', sim.infrared);
     }
     $('[data-t=swap]').hidden = sim.weapons.length < 2;
     $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].name.split(' ')[0];

@@ -241,7 +241,7 @@ function assemble(view, bones, { body, hard }, skin, lamps, scale) {
   rig.group.scale.setScalar(scale);
   view.group.add(rig.group);
   view.uniforms = skin.uniforms;
-  rig.skin(body, skin.material);
+  rig.skin(body, skin.material, { warm: true });
   const h = hardMaterial(lamps, skin.uniforms.uFlash);
   view.lamps = h.uniforms;
   rig.skin(hard, h.material);
