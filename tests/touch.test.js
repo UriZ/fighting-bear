@@ -11,7 +11,7 @@ describe('thumb stick', () => {
     expect(v.z).toBe(0);
   });
   it('up the screen is towards home, and half a push is half speed or so', () => {
-    const v = stickVector(0, -24);
+    const v = stickVector(0, -24, 52);
     expect(v.z).toBeLessThan(-0.3);
     expect(v.z).toBeGreaterThan(-0.7);
   });
