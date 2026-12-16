@@ -380,7 +380,7 @@ export class GameView {
   }
   /** Out on open water with something huge: high and wide enough to see where it will come up. */
   composeHunt(p, e, ax) {
-    const dx = THREE.MathUtils.clamp(e.x - p.x, -34, 34), behind = THREE.MathUtils.clamp(e.z - p.z, 0, 30), ahead = THREE.MathUtils.clamp(p.z - e.z, 0, 40);
+    const dx = THREE.MathUtils.clamp(e.x - p.x, -25, 25), behind = THREE.MathUtils.clamp(e.z - p.z, 0, 17), ahead = THREE.MathUtils.clamp(p.z - e.z, 0, 40);
     const leap = (this.leapt = damp(this.leapt ?? 0, e.state === 'leap' ? 1 : 0, 3.5, 1 / 60));
     return {
       pos: V(p.x + dx * (0.3 + leap * 0.15), p.y * 0.4 + 6.4 + Math.abs(dx) * 0.06 + behind * 0.32, p.z + 12.5 + Math.abs(dx) * 0.16 + behind * 0.95 + leap * 10),
@@ -405,7 +405,7 @@ export class GameView {
     }
     // Higher and off to one side with the mini sub, or the bear would hide it.
     const tow = (this.towing = damp(this.towing ?? 0, sim.sub ? 1 : 0, 2, 1 / 60));
-    return { pos: V(p.x * 0.88 - ax * 0.7 + tow * 2.7, Math.min(top, p.y + 3.4 + tow * 1.9), p.z + 8.4 + az - tow * 0.6), look: V(p.x + ax, p.y + 1.5 - tow * 1.1, p.z - 5.5 + az) };
+    return { pos: V(p.x * 0.88 - ax * 0.7 + tow * 1.5, Math.min(top, p.y + 3.4 + tow * 1.1), p.z + 8.4 + az), look: V(p.x + ax, p.y + 1.5 - tow * 0.1, p.z - 5.5 + az) };
   }
   composeFlat(sim, p, lift, ax, az) {
     const orca = sim.enemies.find((e) => e.def.boss);
@@ -717,7 +717,7 @@ export class GameView {
     if (this.env.deep) {
       if (bear.paddle && !sim.sub && !(bear.paddle === 'R' && p.firing)) this.fizz(bear.rig.bones[`hand${bear.paddle}`].getWorldPosition(V()), 5, { speed: 1, size: 0.11, spread: 0.2 });
       for (const s of ['L', 'R']) if (speed > 2 && Math.random() < 0.3) this.fizz(bear.rig.bones[`foot${s}`].getWorldPosition(V()), 1, { speed: 0.5, size: 0.1, spread: 0.2 });
-      if (sim.sub) this.fizz(bear.sub.localToWorld(V(0, 0, -0.3)), 1 + (speed > 6) + (p.dashT > 0) * 4, { speed: 0.9, size: 0.13, spread: 0.25 });
+      if (sim.sub) for (const x of [-0.66, 0.66]) if (speed > 2 || Math.random() < 0.2) this.fizz(bear.sub.localToWorld(V(x, 0.04, 0.1)), 1 + (p.dashT > 0) * 3, { speed: 0.7, size: 0.12, spread: 0.2 });
       // A breath out through the valve, every few seconds.
       const beat = (shared.uTime.value * 0.42) % 1;
       if (beat < 0.22 && Math.random() < 0.6) this.fizz(bear.gear.tanks.localToWorld(V(0.22, 0.2, 1.12)), 2, { speed: 0.6, size: 0.2, spread: 0.12, life: 2 });
@@ -1011,6 +1011,7 @@ export class GameView {
         this.scene.remove(m);
         this.shells.delete(id);
       }
+    this.env.shards.eye = cam.position;
     this.env.syncIce(sim.level, dt);
     this.env.syncSea?.(sim, dt);
     this.wake.update(sim.level, this.jet && p.riding ? p : null, dt);

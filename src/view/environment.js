@@ -5,6 +5,7 @@ import { createRng } from '../sim/math.js';
 import { FLOE_TOP, buildWorld, floeRadius, landHeight, surfaceAt } from '../sim/world.js';
 import { ICE } from '../sim/tuning.js';
 import { courseX, rampLift, snowHeight } from '../sim/slope.js';
+import { seaHeight } from '../sim/sea.js';
 import { compact, shared, glow } from './materials.js';
 import { ball, limb, sculpt } from './sculpt.js';
 
@@ -447,12 +448,13 @@ export class Shards {
       o.p.addScaledVector(o.v, dt);
       o.r.x += o.w * dt;
       o.r.z += o.w * 0.7 * dt;
-      if (o.v.y < 0 && (o.p.y < 1.2 || deep || level.kind === 'slope')) {
+      if (o.v.y < 0 && (o.p.y < 3 || deep || level.kind === 'slope')) {
         const g = surfaceAt(level, o.p.x, o.p.z);
         if (g.kind === 'water') {
           // Bob at the waterline.
-          if (o.p.y < -0.1) {
-            o.p.y = -0.1;
+          const top = seaHeight(level, o.p.x, o.p.z) - 0.1;
+          if (o.p.y < top) {
+            o.p.y = top;
             o.v.set(o.v.x * 0.3, 0, o.v.z * 0.3);
             o.w *= 0.5;
           }
@@ -463,7 +465,9 @@ export class Shards {
         }
       }
       const fade = Math.min(1, (o.life - o.t) / 0.6);
-      this.mesh.setMatrixAt(i, _mat.compose(o.p, _quat.setFromEuler(o.r), _scl.setScalar(o.s * fade)));
+      // Pieces that fly at the camera melt away before they can fill the screen.
+      const near = THREE.MathUtils.smoothstep(this.eye ? o.p.distanceTo(this.eye) - o.s : 99, 2, 9);
+      this.mesh.setMatrixAt(i, _mat.compose(o.p, _quat.setFromEuler(o.r), _scl.setScalar(o.s * fade * near)));
     });
     this.mesh.count = this.list.length;
     this.mesh.instanceMatrix.needsUpdate = true;

@@ -215,7 +215,7 @@ export class BearView {
       gear.fins.forEach((f, i) => rig.attach(i ? 'footR' : 'footL', f, [i ? -0.39 : 0.39, 0.08, 0.06]));
       this.sub = createSub();
       this.sub.visible = false;
-      this.sub.scale.setScalar(1.45);
+      this.sub.scale.setScalar(1.65);
       this.group.add(this.sub);
       this.dive(false);
     }
@@ -627,11 +627,11 @@ export class BearView {
     const tow = this.towed ? (1 - s.free) * (1 - rake * 0.9 - s.roar * 0.5) : 0;
     if (this.towed) {
       const g = this.sub;
-      g.position.set(Math.sin(t * 1.7) * 0.03, 1.2 + Math.sin(t * 2.3) * 0.03, 2.0 + s.fireL ** 2 * -0.2 - s.fireR * 0.03);
+      g.position.set(Math.sin(t * 1.7) * 0.03, 1.95 + Math.sin(t * 2.3) * 0.03, 2.25 + s.fireL ** 2 * -0.2 - s.fireR * 0.03);
       g.position.x -= s.free * 2.4;
       g.position.y -= s.free * 1.6;
       g.rotation.set(-(o.aimPitch ?? 0) * 0.6 + s.free * 0.3, 0, -s.turn * 0.5);
-      g.userData.screw.rotation.z += dt * (9 + speed * 5);
+      g.userData.screws.forEach((o, i) => (o.rotation.z += dt * (9 + speed * 5) * (i ? 1 : -1)));
       g.updateMatrix();
     }
     for (const [side, x] of [['R', -1], ['L', 1]]) {

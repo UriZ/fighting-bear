@@ -1,7 +1,7 @@
 // Animals and kit for the underwater level.
 import * as THREE from 'three';
 import { ball, both, limb, sculpt } from './sculpt.js';
-import { Kit, PenguinView, STEEL, assemble, box, cyl, hardMaterial, orb, ring, skinMaterial, tube } from './arctic.js';
+import { DARK, Kit, PenguinView, STEEL, assemble, box, cyl, hardMaterial, orb, ring, skinMaterial, tube } from './arctic.js';
 import { compact, glow, metal } from './materials.js';
 
 const { damp, clamp } = THREE.MathUtils;
@@ -165,46 +165,62 @@ export class DiverView extends PenguinView {
  */
 export function createSub() {
   const YELLOW = { c: '#ffae00', m: 0.1, r: 0.28 }, RUBBER = { c: '#14181f', r: 0.6 }, LAMP = { c: '#ffe9b0', e: 1 }, TEAL = { c: '#22c8ff', e: -1 }, RED = { c: '#ff2a12', e: -1 };
+  const ORANGE = { c: '#ff5a1c', m: 0.1, r: 0.3 }, WHITE = { c: '#f3f1e8', m: 0.05, r: 0.3 }, BRASS = { c: '#e0a24a', m: 0.8, r: 0.28 };
+  const lathe = (pts, n = 32) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n).rotateX(H);
+  const PX = 0.66; // how far out the thrusters sit
   const body = once('sub', () => {
     const k = new Kit();
-    const hull = new THREE.LatheGeometry([[0, -0.62], [0.16, -0.6], [0.27, -0.42], [0.35, -0.05], [0.36, 0.35], [0.31, 0.68], [0.2, 0.9], [0, 0.98]].map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateX(H);
-    k.add(0, hull, YELLOW, [0, 0, 0.55]);
-    for (const z of [0.2, 0.78]) k.add(0, ring(0.362, 0.022, 30, 6), STEEL, [0, 0, z + 0.06]);
-    // Conning tower, hatch and periscope.
-    k.add(0, cyl(0.15, 0.19, 0.24, 18), YELLOW, [0, 0.42, 0.5], [0, 0, 0], [1, 1, 1.35]);
-    k.add(0, cyl(0.12, 0.12, 0.04, 16), STEEL, [0, 0.55, 0.5]);
-    k.add(0, tube([[0.05, 0.5, 0.42], [0.05, 0.82, 0.42], [0.05, 0.87, 0.47], [0.05, 0.87, 0.58]], [0.026, 0.026], { n: 8, seg: 12 }), STEEL);
-    k.add(0, cyl(0.036, 0.036, 0.02, 10), TEAL, [0.05, 0.87, 0.59], [H, 0, 0]);
-    // Portholes, lit from inside.
-    for (const z of [0.36, 0.66, 0.94]) {
-      const r = z > 0.9 ? 0.338 : 0.362;
-      k.pair('', cyl(0.075, 0.075, 0.02, 16), TEAL, [r, 0.06, z], [0, 0, H]);
-      k.pair('', ring(0.08, 0.018, 18, 6), STEEL, [r + 0.008, 0.06, z], [0, H, 0]);
-    }
-    // Headlamps.
-    k.pair('', cyl(0.1, 0.07, 0.16, 16), STEEL, [0.25, -0.2, 1.2], [H, 0, 0]);
-    k.pair('', orb(0.085, 14), LAMP, [0.25, -0.2, 1.27], [0, 0, 0], [1, 1, 0.45]);
-    // Handles, with a trigger each.
+    // Yellow hull with a white belly band and an orange tail, open at the front for the cockpit.
+    k.add(0, lathe([[0, -0.52], [0.13, -0.5], [0.22, -0.36]]), ORANGE, [0, 0, 0.55]);
+    k.add(0, lathe([[0.22, -0.36], [0.33, -0.08], [0.375, 0.22], [0.375, 0.5]]), YELLOW, [0, 0, 0.55]);
+    k.add(0, lathe([[0.378, 0.36], [0.378, 0.44]]), WHITE, [0, 0, 0.55]);
+    k.add(0, ring(0.365, 0.035, 34, 8), BRASS, [0, 0, 1.06]);
+    for (let i = 0; i < 12; i++) k.add(0, orb(0.018, 6), STEEL, [Math.sin((i * Math.PI) / 6) * 0.372, Math.cos((i * Math.PI) / 6) * 0.372, 1.085]);
+    k.add(0, ring(0.335, 0.02, 30, 6), STEEL, [0, 0, 0.44]);
+    // Inside the cockpit: a glowing dashboard, dials and a little wheel.
+    k.add(0, cyl(0.34, 0.34, 0.02, 26), RUBBER, [0, 0, 1.03], [H, 0, 0]);
+    k.add(0, box(0.42, 0.15, 0.05), DARK, [0, -0.12, 1.1], [-0.5, 0, 0]);
+    for (const [x, fin] of [[-0.13, TEAL], [0, RED], [0.13, TEAL]]) k.add(0, cyl(0.045, 0.045, 0.02, 14), fin, [x, -0.1, 1.135], [H - 0.5, 0, 0]);
+    k.add(0, ring(0.085, 0.014, 18, 6), BRASS, [0, 0.06, 1.16]);
+    // Tower, hatch, rail and periscope.
+    k.add(0, cyl(0.14, 0.2, 0.26, 20), YELLOW, [0, 0.44, 0.62], [0, 0, 0], [1, 1, 1.45]);
+    k.add(0, cyl(0.15, 0.15, 0.035, 20), ORANGE, [0, 0.58, 0.62], [0, 0, 0], [1, 1, 1.4]);
+    k.add(0, ring(0.07, 0.014, 16, 6), BRASS, [0, 0.61, 0.64], [H, 0, 0]);
+    k.add(0, tube([[0, 0.55, 0.48], [0, 0.88, 0.48], [0, 0.94, 0.53], [0, 0.94, 0.65]], [0.028, 0.028], { n: 8, seg: 12 }), BRASS);
+    k.add(0, cyl(0.04, 0.04, 0.02, 12), TEAL, [0, 0.94, 0.66], [H, 0, 0]);
     for (const x of [-1, 1]) {
-      k.add(0, tube([[0.26 * x, 0.02, 0.2], [0.5 * x, 0.06, 0.16], [0.56 * x, 0.06, 0], [0.5 * x, 0.06, -0.14], [0.24 * x, 0.0, -0.1]], [0.03, 0.036, 0.04, 0.036, 0.03], { n: 8, seg: 18 }), STEEL);
-      k.add(0, cyl(0.05, 0.05, 0.17, 10), RUBBER, [0.555 * x, 0.06, 0], [H, 0, 0]);
-      k.add(0, box(0.02, 0.05, 0.03), RED, [0.5 * x, 0.1, 0.07]);
+      // Portholes, lit from inside.
+      for (const z of [0.6, 0.83]) {
+        k.add(0, cyl(0.07, 0.07, 0.03, 18), TEAL, [0.365 * x, 0.08, z], [0, 0, H]);
+        k.add(0, ring(0.076, 0.02, 20, 6), BRASS, [0.375 * x, 0.08, z], [0, H, 0]);
+      }
+      // A wing out to each thruster: a fat duct with a glowing ring that faces the camera.
+      k.add(0, box(0.46, 0.05, 0.3), ORANGE, [0.46 * x, 0.02, 0.42], [0, 0, 0.06 * x]);
+      k.add(0, lathe([[0.17, -0.2], [0.215, -0.16], [0.235, 0.02], [0.215, 0.18], [0.175, 0.22], [0.16, 0.16], [0.165, -0.14], [0.17, -0.2]], 26), YELLOW, [PX * x, 0.04, 0.4]);
+      k.add(0, ring(0.195, 0.022, 28, 8), { c: '#22c8ff', e: 1 }, [PX * x, 0.04, 0.2]);
+      k.add(0, ring(0.2, 0.02, 28, 6), STEEL, [PX * x, 0.04, 0.6]);
+      // Headlamps on stalks under the nose.
+      k.add(0, cyl(0.1, 0.07, 0.17, 16), STEEL, [0.24 * x, -0.3, 1.08], [H, 0, 0]);
+      k.add(0, orb(0.085, 14), LAMP, [0.24 * x, -0.3, 1.16], [0, 0, 0], [1, 1, 0.45]);
+      k.add(0, cyl(0.035, 0.045, 0.34, 10), STEEL, [0.08 * x, -0.36, 1.05], [H, 0, 0]);
+      k.add(0, ring(0.036, 0.01, 12, 5), TEAL, [0.08 * x, -0.36, 1.22]);
+      // The tow bar he hangs from, with rubber grips.
+      k.add(0, tube([[0.16 * x, -0.14, 0.32], [0.2 * x, -0.24, 0.05], [0.22 * x, -0.27, -0.14]], [0.028, 0.028, 0.028], { n: 8, seg: 12 }), STEEL);
+      k.add(0, cyl(0.046, 0.046, 0.2, 12), RUBBER, [0.32 * x, -0.27, -0.15], [0, 0, H]);
+      k.add(0, box(0.06, 0.03, 0.03), RED, [0.19 * x, -0.24, -0.16]);
     }
-    // Fins, and the ring round the propeller.
-    for (const a of [0, H, Math.PI, -H]) k.add(0, box(0.02, 0.3, 0.22), YELLOW, [Math.sin(a) * 0.33, Math.cos(a) * 0.33, -0.02], [0, 0, -a]);
-    k.add(0, new THREE.TorusGeometry(0.4, 0.035, 8, 30), STEEL, [0, 0, -0.1], [0, 0, 0], [1, 1, 2.6]);
-    k.pair('', box(0.012, 0.05, 0.5), RED, [0.3, 0.19, 0.6]);
-    // Twin gun ports under the nose.
-    k.pair('', cyl(0.035, 0.045, 0.34, 10), STEEL, [0.08, -0.27, 1.25], [H, 0, 0]);
-    k.pair('', ring(0.036, 0.01, 12, 5), TEAL, [0.08, -0.27, 1.42]);
+    k.add(0, cyl(0.026, 0.026, 0.8, 10), STEEL, [0, -0.27, -0.15], [0, 0, H]);
+    // Tail fins: one up, two raked out.
+    k.add(0, box(0.035, 0.34, 0.24), ORANGE, [0, 0.3, 0.12], [-0.45, 0, 0]);
+    for (const x of [-1, 1]) k.add(0, box(0.3, 0.035, 0.2), ORANGE, [0.24 * x, 0.06, 0.1], [0, 0.4 * x, 0.35 * x]);
     return k.build();
   });
   const blades = once('screw', () => {
     const k = new Kit();
-    k.add(0, orb(0.07, 12), STEEL);
-    for (let i = 0; i < 4; i++) {
-      const a = i * H;
-      k.add(0, box(0.12, 0.29, 0.016), { c: '#e0a24a', m: 0.8, r: 0.25 }, [Math.sin(a) * 0.19, Math.cos(a) * 0.19, 0], [0, 0.6, -a]);
+    k.add(0, orb(0.045, 12), BRASS);
+    for (let i = 0; i < 5; i++) {
+      const a = (i * Math.PI * 2) / 5;
+      k.add(0, box(0.07, 0.14, 0.012), BRASS, [Math.sin(a) * 0.09, Math.cos(a) * 0.09, 0], [0, 0.6, -a]);
     }
     return k.build();
   });
@@ -217,10 +233,19 @@ export function createSub() {
     return m;
   };
   add(body);
-  const screw = new THREE.Object3D();
-  screw.position.z = -0.1;
-  add(blades, screw);
-  g.add(screw);
+  const screws = [-1, 1].map((x) => {
+    const o = new THREE.Object3D();
+    o.position.set(PX * x, 0.04, 0.36);
+    add(blades, o);
+    g.add(o);
+    return o;
+  });
+  // The glass nose.
+  const glass = new THREE.Mesh(new THREE.SphereGeometry(0.36, 28, 14, 0, Math.PI * 2, 0, H).rotateX(H), new THREE.MeshStandardMaterial({ color: '#9fe6ff', roughness: 0.04, metalness: 0.3, emissive: '#1b8fc0', emissiveIntensity: 0.35, transparent: true, opacity: 0.38, depthWrite: false }));
+  glass.position.z = 1.06;
+  glass.scale.z = 1.05;
+  glass.renderOrder = 41;
+  g.add(glass);
   // Two soft cones of light through the murk.
   const cone = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
@@ -229,12 +254,12 @@ export function createSub() {
   });
   for (const x of [-1, 1]) {
     const c = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 1.5, 9, 20, 1, true).translate(0, -4.5, 0).rotateX(-H), cone);
-    c.position.set(0.25 * x, -0.2, 1.3);
+    c.position.set(0.24 * x, -0.3, 1.18);
     c.rotation.set(0.06, 0.05 * x, 0);
     c.renderOrder = 42;
     g.add(c);
   }
-  g.userData = { keep: true, screw, uniforms, muzzle: new THREE.Vector3(0, -0.27, 1.5), grips: { R: new THREE.Vector3(-0.56, 0.06, -0.04), L: new THREE.Vector3(0.56, 0.06, -0.04) } };
+  g.userData = { keep: true, screws, uniforms, muzzle: new THREE.Vector3(0, -0.36, 1.3), grips: { R: new THREE.Vector3(-0.32, -0.27, -0.2), L: new THREE.Vector3(0.32, -0.27, -0.2) } };
   return g;
 }
 
