@@ -6,6 +6,7 @@ import { Beam, Particles, Rings, Slash } from './effects.js';
 import { glow, shared } from './materials.js';
 import { FLOE_TOP, SWIM_Y, surfaceAt } from '../sim/world.js';
 import { ENEMY } from '../sim/tuning.js';
+import { framing } from './framing.js';
 import { Calls, heard } from '../calls.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a';
@@ -143,10 +144,19 @@ export class GameView {
     bear.update(dt, { vx: 0, vz: 0, time: t, fire: true, aimPitch: 0, pose: 'hero' });
     bear.group.updateWorldMatrix(true, true);
     const cam = this.stage.camera;
-    cam.fov = 36;
+    const swayX = Math.sin(t * 0.22) * 0.2, swayY = Math.sin(t * 0.31) * 0.05;
+    if (cam.aspect < 1) {
+      // Upright: the bear stands above the title instead of beside it.
+      const far = Math.max(1, 0.56 / cam.aspect);
+      cam.fov = 46;
+      cam.position.set(HERO.x + swayX, 1.9 + swayY, HERO.z + 7 * far);
+      cam.lookAt(HERO.x, 0.75, HERO.z);
+    } else {
+      cam.fov = 36;
+      cam.position.set(0.75 + swayX, 2.0 + swayY, -110.7);
+      cam.lookAt(0.85, 2.08, -117.2);
+    }
     cam.updateProjectionMatrix();
-    cam.position.set(0.75 + Math.sin(t * 0.22) * 0.2, 2.0 + Math.sin(t * 0.31) * 0.05, -110.7);
-    cam.lookAt(0.85, 2.08, -117.2);
 
     const from = V(), q = new THREE.Quaternion();
     for (const [side, beam, light, color] of [['R', this.beamR, this.lightR, CYAN], ['L', this.beamL, this.lightL, MAGENTA]]) {
@@ -192,7 +202,7 @@ export class GameView {
     this.env.beacon.visible = true;
     this.env.gates.forEach((g, i) => (g.group.visible = i >= sim.cleared));
     this.reset();
-    this.stage.camera.fov = 50;
+    this.frameShot(sim);
     this.stage.camera.updateProjectionMatrix();
     this.snapCamera(sim);
   }
@@ -212,7 +222,24 @@ export class GameView {
     this.camPos.copy(pos);
     this.camLook.copy(look);
   }
+  /** Lens and distance for this screen shape; the boss needs more width than a walk. */
+  frameShot(sim) {
+    const cam = this.stage.camera;
+    const boss = sim.enemies.some((e) => e.type === 'orca');
+    const f = framing(50, cam.aspect, boss ? { maxBack: 1.9 } : undefined);
+    if (Math.abs(cam.fov - f.fov) > 0.01) {
+      cam.fov = f.fov;
+      cam.updateProjectionMatrix();
+    }
+    return f.back;
+  }
   cameraGoal(sim, aim) {
+    const goal = this.composeShot(sim, aim);
+    const back = this.frameShot(sim);
+    if (back > 1) goal.pos.sub(goal.look).multiplyScalar(back).add(goal.look);
+    return goal;
+  }
+  composeShot(sim, aim) {
     const p = sim.player;
     const ax = THREE.MathUtils.clamp((aim.x - p.x) * 0.16, -2.4, 2.4);
     const az = THREE.MathUtils.clamp((aim.z - p.z) * 0.12, -1.5, 2.2);

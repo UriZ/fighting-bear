@@ -550,7 +550,7 @@ export function createEnvironment(scene, source) {
   scene.add(new THREE.HemisphereLight('#8fc0ea', '#4a6d8c', 0.95));
   const key = new THREE.DirectionalLight('#eaf3ff', 2.25);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
   Object.assign(key.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 80 });
   key.shadow.bias = -0.0006;
   key.shadow.normalBias = 0.05;

@@ -14,7 +14,9 @@ An armoured polar bear fights wolves, sharks and an armed orca to get home to hi
 | Jump, dash | Space, Shift |
 | Pause, sound | P, M |
 
-Needs a keyboard, a mouse and a browser with WebGL 2.
+On phones and tablets: the left thumb moves, the right thumb fights. Hold Fire to shoot the nearest enemy, or drag it to aim.
+
+Needs a browser with WebGL 2 (Safari 15 or later on iPhone).
 
 ## Develop
 

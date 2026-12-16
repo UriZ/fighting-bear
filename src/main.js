@@ -20,7 +20,7 @@ const auto = params.has('autoplay');
 const hud = new Hud();
 const audio = new Audio();
 const canvas = $('#view');
-const input = new Input(canvas);
+const input = new Input(canvas, $('#touch'));
 const steering = new Steering();
 let stage, view, sim;
 let mode = 'title'; // title | playing | paused | over
@@ -32,6 +32,13 @@ const aim = new THREE.Vector3();
 const mark = new THREE.Vector3();
 
 function updateAim(dt) {
+  if (input.byTouch) {
+    const t = input.touch.aim(dt, sim);
+    const at = steering.update(dt, { travel: 0, clicked: !!t, down: false }, input.walk(), sim.player, t ?? aim);
+    if (!t) steering.hold = 0;
+    aim.set(at.x, Math.max(0, sim.player.y) + 1.2, at.z);
+    return;
+  }
   const cam = stage.camera;
   ray.setFromCamera(input.pointer, cam);
   const { origin: o, direction: d } = ray.ray;
@@ -45,9 +52,9 @@ function updateAim(dt) {
 
 /** Where to draw the crosshair: on the pointer, or ahead of the bear when he's facing forward. */
 function reticle() {
-  if (steering.byMouse) return { x: input.px ?? innerWidth / 2, y: input.py ?? innerHeight / 2 };
+  if (steering.byMouse && !input.byTouch) return { x: input.px ?? innerWidth / 2, y: input.py ?? innerHeight / 2 };
   mark.copy(aim).project(stage.camera);
-  return { x: (mark.x * 0.5 + 0.5) * innerWidth, y: (0.5 - mark.y * 0.5) * innerHeight };
+  return { x: (mark.x * 0.5 + 0.5) * canvas.clientWidth, y: (0.5 - mark.y * 0.5) * canvas.clientHeight };
 }
 
 function start() {
@@ -59,6 +66,7 @@ function start() {
   hud.banner('The way home', 'Follow the orange light');
 }
 function resume() {
+  audio.start(); // phones stop the sound whenever the page is left
   mode = 'playing';
   acc = 0;
   input.release();
@@ -120,7 +128,16 @@ function frame(now) {
   stage.adapt(raw);
 }
 
-$('#play').onclick = start;
+$('#play').onclick = () => {
+  // Phones have little height to spare; iPhones don't offer this, and that's fine.
+  if (input.byTouch) document.documentElement.requestFullscreen?.().catch(() => {});
+  start();
+};
+$('#pausebtn').onclick = pause;
+$('#soundbtn').onclick = () => setSound();
+function setSound() {
+  document.body.classList.toggle('muted', audio.toggle());
+}
 $('#again').onclick = start;
 $('#resume').onclick = resume;
 $('#retry').onclick = () => {
@@ -131,9 +148,14 @@ $('#retry').onclick = () => {
 };
 addEventListener('keydown', (e) => {
   if (e.code === 'KeyP' || e.code === 'Escape') mode === 'paused' ? resume() : pause();
-  if (e.code === 'KeyM') audio.toggle();
+  if (e.code === 'KeyM') setSound();
 });
 addEventListener('blur', () => auto || pause());
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  pause();
+  audio.ctx?.suspend();
+});
 
 // Let the title paint before the sculpting blocks the main thread.
 setTimeout(() => {
@@ -147,12 +169,13 @@ setTimeout(() => {
   }
   $('#play').disabled = false;
   $('#play').textContent = 'Start the journey';
+  window.__ready = true;
   last = performance.now();
   requestAnimationFrame(frame);
   if (import.meta.env.DEV) {
     // Dev handle for tests and screenshots.
     window.__game = {
-      get sim() { return sim; }, get mode() { return mode; }, view, stage, start, tick,
+      get sim() { return sim; }, input, audio, get mode() { return mode; }, view, stage, start, tick,
       advance(s) { for (let i = 0; i < s * 60; i++) tick(1 / 60); stage.render(); },
       bot(s, until = () => false) {
         for (let i = 0; i < s * 60 && !until(sim); i++) {

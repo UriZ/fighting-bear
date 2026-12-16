@@ -12,7 +12,7 @@ export class Hud {
     this.boss = $('#boss');
     this.bossBar = $('#boss b');
     this.reticle = $('#reticle');
-    this.skills = [...document.querySelectorAll('#skills div')];
+    this.skills = [...document.querySelectorAll('[data-k]')];
     this.cool = { blast: ['blastCd', BLAST.cooldown], claw: ['clawCd', CLAW.cooldown], roar: ['roarCd', ROAR.cooldown], dash: ['dashCd', PLAYER.dashCooldown] };
   }
   show(id) {

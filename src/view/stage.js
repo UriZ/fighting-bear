@@ -40,13 +40,17 @@ export class Stage {
     this.grade = new ShaderPass(Grade);
     this.composer.addPass(this.grade);
     this.ratio = Math.min(devicePixelRatio, 1.5);
+    // Small dense screens look rough below one pixel per point, and have few pixels to save.
+    this.minRatio = Math.min(innerWidth, innerHeight) < 600 ? 1 : 0.75;
     this.slow = 0;
     this.onResize = () => {};
-    addEventListener('resize', () => this.resize());
+    // Watch the canvas, not the window: phone address bars change one without the other.
+    new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
   }
   resize() {
-    const w = innerWidth || 1280, h = innerHeight || 720;
+    const { clientWidth, clientHeight } = this.renderer.domElement;
+    const w = clientWidth || 1280, h = clientHeight || 720;
     this.camera.aspect = w / h;
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h, false);
@@ -59,8 +63,8 @@ export class Stage {
   adapt(dt) {
     if (dt > 0.06) return; // a hitch or tab switch says nothing about steady speed
     this.slow = THREE.MathUtils.lerp(this.slow, dt, 0.015);
-    if (this.slow > 1 / 48 && this.ratio > 0.75) {
-      this.ratio = Math.max(0.75, this.ratio - 0.25);
+    if (this.slow > 1 / 48 && this.ratio > this.minRatio) {
+      this.ratio = Math.max(this.minRatio, this.ratio - 0.25);
       this.slow = 1 / 60;
       this.resize();
     }

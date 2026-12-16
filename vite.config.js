@@ -1,2 +1,3 @@
 import { defineConfig } from 'vite';
-export default defineConfig({ base: './', build: { chunkSizeWarningLimit: 900 } });
+// Safari 15 is the first iPhone version with WebGL 2, so older syntax buys nothing.
+export default defineConfig({ base: './', build: { target: ['es2021', 'safari15'], chunkSizeWarningLimit: 900 } });
