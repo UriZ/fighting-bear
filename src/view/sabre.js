@@ -13,6 +13,16 @@ const SCALE = 2.05;
 const memo = {};
 const once = (k, f) => (memo[k] ??= f());
 
+/** The tail at rest, root to tip, as [y, z]: down from the rump, along, and up again at the end. Each point but the last is a joint. */
+const TAIL = [[0.96, -0.88], [0.86, -1.1], [0.73, -1.32], [0.61, -1.55], [0.52, -1.79], [0.46, -2.04], [0.44, -2.29], [0.47, -2.54], [0.55, -2.77], [0.67, -2.97]];
+const TAIL_R = [0.115, 0.112, 0.118, 0.127, 0.134, 0.138, 0.138, 0.132, 0.118, 0.07];
+const JOINTS = TAIL.length - 1;
+/** Height of the middle of the tail at `z`. */
+const tailY = (z) => {
+  for (let i = 1; i < TAIL.length; i++) if (z > TAIL[i][1]) return TAIL[i - 1][0] + ((TAIL[i][0] - TAIL[i - 1][0]) * (z - TAIL[i - 1][1])) / (TAIL[i][1] - TAIL[i - 1][1]);
+  return TAIL.at(-1)[0];
+};
+
 const BONES = [
   { name: 'hips', pos: [0, 0.94, -0.62] },
   { name: 'spine', parent: 'hips', pos: [0, 0.97, -0.15] },
@@ -20,11 +30,7 @@ const BONES = [
   { name: 'neck', parent: 'chest', pos: [0, 1.06, 0.6] },
   { name: 'head', parent: 'neck', pos: [0, 1.22, 0.9] },
   { name: 'jaw', parent: 'head', pos: [0, 1.13, 0.98] },
-  { name: 't1', parent: 'hips', pos: [0, 0.96, -0.92] },
-  { name: 't2', parent: 't1', pos: [0, 0.8, -1.22] },
-  { name: 't3', parent: 't2', pos: [0, 0.62, -1.52] },
-  { name: 't4', parent: 't3', pos: [0, 0.52, -1.87] },
-  { name: 't5', parent: 't4', pos: [0, 0.53, -2.22] },
+  ...TAIL.map(([y, z], i) => ({ name: `t${i + 1}`, parent: i ? `t${i}` : 'hips', pos: [0, y, z] })).slice(0, -1),
   ...['L', 'R'].flatMap((s) => {
     const x = s === 'L' ? 1 : -1;
     return [
@@ -47,11 +53,7 @@ const body = [
   ball('chest', [0, 0.82, 0.56], [0.2, 0.26, 0.16], { color: PALE, fur: 1.7 }),
   limb('neck', [0, 1.0, 0.5], [0, 1.2, 0.84], 0.28, 0.22, { color: COAT, fur: 1.3 }),
   ball('neck', [0, 0.98, 0.76], [0.17, 0.17, 0.14], { color: PALE, fur: 1.6 }),
-  limb('t1', [0, 0.96, -0.86], [0, 0.8, -1.22], 0.12, 0.115, { color: COAT, fur: 1.3 }),
-  limb('t2', [0, 0.8, -1.22], [0, 0.62, -1.52], 0.12, 0.135, { color: COAT, fur: 1 }),
-  limb('t3', [0, 0.62, -1.52], [0, 0.52, -1.87], 0.135, 0.14, { color: COAT, fur: 0.9 }),
-  limb('t4', [0, 0.52, -1.87], [0, 0.53, -2.22], 0.14, 0.14, { color: COAT, fur: 0.9 }),
-  limb('t5', [0, 0.53, -2.22], [0, 0.62, -2.5], 0.125, 0.08, { color: INK, fur: 1.5 }),
+  ...TAIL.slice(1).map(([y, z], i) => limb(`t${i + 1}`, [0, TAIL[i][0], TAIL[i][1]], [0, y, z], TAIL_R[i], TAIL_R[i + 1], { color: i === JOINTS - 1 ? INK : COAT, fur: i < 2 ? 1.3 : 1.1 })),
   ...both(limb('fuL', [0.2, 0.86, 0.38], [0.235, 0.48, 0.32], 0.2, 0.135, { color: COAT, fur: 0.9 })),
   ...both(limb('flL', [0.235, 0.48, 0.32], [0.235, 0.13, 0.42], 0.128, 0.1, { color: TAN, fur: 0.6, k: 0.06 })),
   ...both(ball('fpL', [0.235, 0.085, 0.49], [0.142, 0.09, 0.18], { color: PALE, fur: 0.45, k: 0.05 })),
@@ -109,9 +111,8 @@ function geometry() {
     paint: (p, out) => {
       if (p.z < -1) {
         // Rings round the tail, closing up towards the tip; white underneath.
-        const k = (-p.z - 1) * 8;
-        out.color.lerp(white, step(-p.y + 0.96 - (-p.z - 0.86) * 0.44, 0, 0.1) * 0.6);
-        out.color.lerp(ink, step(Math.sin(k * 2.1), -0.2, 0.1));
+        out.color.lerp(white, (1 - step(p.y - tailY(p.z), -0.07, 0.01)) * 0.7);
+        out.color.lerp(ink, step(Math.sin((-p.z - 1) * 15), 0.05, 0.35) * step(-p.z, 1.12, 1.3));
       } else if (p.y > 1.05) out.color.lerp(back, step(p.y, 1.05, 1.2) * 0.8);
       else if (p.y < 0.78 && Math.abs(p.x) < 0.12 && p.z > -0.7 && p.z < 0.5) out.color.lerp(white, 0.8);
       // Cream on the inside of each leg.
@@ -178,11 +179,52 @@ export class SabreView {
     }
     for (const k of ['run', 'low', 'fly', 'roar', 'stuck', 'cling', 'swat', 'look', 'side']) this[k] = 0;
     this.ph = 0;
+    this.tail = Array.from({ length: JOINTS }, () => ({ yaw: 0, pitch: 0, vy: 0, vp: 0 }));
+    this.beat = this.flick = 0;
+    this.was = null;
     this.yaw = null;
   }
   /** The tip of his nose, where his breath comes out. */
   mouth(out) {
     return this.rig.bones.jaw.localToWorld(out.set(0, 0, 0.25));
+  }
+
+  /**
+   * The tail: a chain of springs, stiff at the root and loose at the tip. The rump leads and the rest follows,
+   * so it swings wide in a turn, streams out in a leap, and the end is always last to arrive.
+   */
+  swish(e, dt, t, turn) {
+    if (dt <= 0) return;
+    const { run: r, low, fly, roar, stuck, cling, tail } = this;
+    // A cat's tail is never regular: it sweeps, hangs a moment, then sweeps again. A crouch or a roar speeds it up.
+    const mood = 0.5 + 0.5 * Math.sin(t * 0.9 + Math.sin(t * 0.37) * 2);
+    this.beat += dt * (0.7 + mood * 1.5 + low * 1.1 + roar * 3.2) * (1 - stuck * 0.6);
+    const sweep = (0.6 + mood * 0.4) * (1 - r * 0.55) * (1 - fly * 0.8) * (1 - stuck * 0.75) * (1 - low * 0.4);
+    // Every so often the tip twitches on its own; constantly when he is about to spring.
+    this.flick = Math.max(0, this.flick - dt * 2.6);
+    if (this.flick === 0 && Math.sin(t * 1.7) + Math.sin(t * 2.9) > 1.5 - low * 1.6) this.flick = 1;
+    const twitch = Math.sin(this.flick * Math.PI * 2) * this.flick * (0.3 + low * 0.3);
+    const vy = this.was === null ? 0 : clamp((e.y - this.was) / dt, -16, 16);
+    this.was = e.y;
+    const h = Math.min(dt, 1 / 30) / 2, spin = clamp(turn, -7, 7);
+    for (let i = 0; i < JOINTS; i++) {
+      const q = tail[i], k = i / (JOINTS - 1), end = step(k, 0.55, 1);
+      const yaw = Math.sin(this.beat * 1.9 - i * 0.48) * (0.07 + k * 0.17) * sweep + Math.sin(this.ph - i * 0.55) * 0.07 * r + twitch * end;
+      const pitch =
+        Math.sin(this.beat * 1.15 - i * 0.6 + 1) * 0.045 * sweep // a little rise and fall, so the tip draws a figure of eight
+        + r * [0.2, 0.1, 0.06, 0.02, -0.03, -0.06, -0.06, -0.05, -0.04][i] // carried out behind him at a run
+        - low * (i < 2 ? 0.03 : 0) + roar * (i < 4 ? 0.13 : 0.05)
+        - stuck * (i < 3 ? 0.06 : -0.03) + fly * [0.16, 0.1, 0.06, 0, -0.04, -0.08, -0.1, -0.1, -0.1][i]
+        - cling * (i < 5 ? 0.2 : -0.1) - clamp(vy * 0.012, -0.12, 0.12) * (0.4 + k);
+      const stiff = 130 - 85 * k, drag = 12 - 6 * k;
+      for (let n = 0; n < 2; n++) {
+        q.vy += ((yaw - q.yaw) * stiff - q.vy * drag - spin * (5 + k * 4)) * h;
+        q.vp += ((pitch - q.pitch) * stiff - q.vp * drag) * h;
+        q.yaw = clamp(q.yaw + q.vy * h, -0.5, 0.5);
+        q.pitch = clamp(q.pitch + q.vp * h, -0.45, 0.45);
+      }
+      this.rig.bones[`t${i + 1}`].rotation.set(q.pitch, q.yaw, 0);
+    }
   }
 
   update(e, dt, t) {
@@ -218,9 +260,7 @@ export class SabreView {
     b.neck.rotation.set(low * 0.34 + r * 0.16 + stuck * 0.5 - roar * 0.1 + tug * 0.1, look * 0.5, 0);
     b.head.rotation.set(-low * 0.42 - r * 0.14 + stuck * 0.3 - roar * 0.16 + tug * 0.12 + Math.sin(ph * 2) * 0.02 * r, look * 0.5 + stuck * Math.sin(t * 13) * 0.08, roar * Math.sin(t * 15) * 0.03);
     b.jaw.rotation.x = 0.04 + roar * (0.75 + Math.sin(t * 38) * 0.03) + low * 0.16 + stuck * 0.3 + breath * 0.015;
-    // The tail has a mind of its own.
-    const lash = 0.16 + low * 0.2 + roar * 0.25;
-    for (let i = 1; i <= 5; i++) b[`t${i}`].rotation.set([0.1, 0.12, 0, -0.12, -0.25][i - 1] * (1 - fly * 1.2) - roar * 0.12 + Math.sin(t * 1.4 - i * 0.6) * 0.05 + fly * 0.14, Math.sin(t * (2.4 + low * 2) - i * 0.7) * lash - side * 0.35, 0);
+    this.swish(e, dt, t, turn);
 
     this.group.updateWorldMatrix(true, false);
     b.hips.updateWorldMatrix(true, true);
