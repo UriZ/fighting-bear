@@ -1,0 +1,7 @@
+node_modules
+dist
+.DS_Store
+
+# Kept locally: large or not ours to publish
+media
+reference

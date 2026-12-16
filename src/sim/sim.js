@@ -1,0 +1,503 @@
+import { approach, clamp, createRng, wrapAngle } from './math.js';
+import { SWIM_Y, buildWorld, floeAt, pushOut, rayHit, surfaceAt } from './world.js';
+import { BEAM, BLAST, CLAW, FISH, ICE, PLAYER, ROAR } from './tuning.js';
+import { createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
+
+export const STEP = 1 / 60;
+export const NO_INPUT = Object.freeze({
+  moveX: 0, moveZ: 0, aimX: 0, aimZ: -100, fire: false, blast: false, claw: false, roar: false, jump: false, dash: false,
+});
+
+/**
+ * The whole game without any rendering. The view reads state and drains
+ * `events`; nothing here knows about three.js, so it can be tested headless.
+ */
+export class Sim {
+  constructor(level, { seed = 7 } = {}) {
+    this.source = level;
+    this.level = buildWorld(level);
+    this.rng = createRng(seed);
+    this.nextId = 1;
+    this.time = 0;
+    this.phase = 'playing';
+    this.events = [];
+    this.enemies = [];
+    this.fish = [];
+    this.bolts = [];
+    this.cleared = 0;
+    this.active = false;
+    this.wave = 0;
+    this.waveDelay = 0;
+    this.stats = { kills: 0, deaths: 0, time: 0 };
+    this.placePlayer(level.start);
+  }
+
+  /** The encounter being fought, or the next one ahead. */
+  get encounter() {
+    return this.level.encounters[this.cleared] ?? null;
+  }
+
+  emit(type, data = {}) {
+    this.events.push({ type, ...data });
+  }
+
+  drainEvents() {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  placePlayer({ x, z }) {
+    this.player = {
+      x, z, y: surfaceAt(this.level, x, z).height, vx: 0, vy: 0, vz: 0, yaw: Math.PI,
+      radius: PLAYER.radius, hp: PLAYER.hp, heat: 0, overheated: false, firing: false, beamEnd: null,
+      blastCd: 0, clawCd: 0, clawT: 0, roarCd: 0, dashCd: 0, dashT: 0, dashX: 0, dashZ: 0, invuln: 1,
+      grounded: true, swimming: false,
+    };
+  }
+
+  spawn(spec) {
+    const e = createEnemy(this, spec);
+    this.enemies.push(e);
+    this.emit('spawn', { id: e.id, kind: e.type });
+    return e;
+  }
+
+  /** Return to the last checkpoint with the current encounter reset. */
+  respawn() {
+    if (this.phase !== 'dead') return;
+    this.enemies = [];
+    this.fish = [];
+    this.bolts = [];
+    this.active = false;
+    this.wave = 0;
+    this.phase = 'playing';
+    this.level = buildWorld(this.source);
+    this.placePlayer(this.encounter?.checkpoint ?? this.level.encounters.at(-1).checkpoint);
+    this.emit('respawn');
+  }
+
+  update(dt, input = NO_INPUT) {
+    if (this.phase !== 'playing') return;
+    this.time += dt;
+    this.stats.time += dt;
+    this.updatePlayer(dt, input);
+    this.updateWeapons(dt, input);
+    for (const e of [...this.enemies]) {
+      if (this.phase !== 'playing') return;
+      if (e.hp <= 0) continue;
+      e.kx *= Math.exp(-6 * dt);
+      e.kz *= Math.exp(-6 * dt);
+      updateEnemy(this, e, dt);
+    }
+    this.enemies = this.enemies.filter((e) => e.hp > 0);
+    this.updateBolts(dt);
+    this.updateIce(dt);
+    this.updateFish(dt);
+    this.updateEncounter(dt);
+  }
+
+  // ── Player ──────────────────────────────────────────────────────────────
+  updatePlayer(dt, input) {
+    const p = this.player;
+    for (const k of ['blastCd', 'clawCd', 'roarCd', 'dashCd', 'invuln']) p[k] = Math.max(0, p[k] - dt);
+
+    let mx = input.moveX;
+    let mz = input.moveZ;
+    const len = Math.hypot(mx, mz);
+    if (len > 1) {
+      mx /= len;
+      mz /= len;
+    }
+    const ax = input.aimX - p.x;
+    const az = input.aimZ - p.z;
+    if (Math.hypot(ax, az) > 0.3) p.yaw = Math.atan2(ax, az);
+
+    if (input.dash && p.dashCd <= 0) {
+      const moving = len > 0.1;
+      p.dashX = moving ? mx / Math.hypot(mx, mz) : Math.sin(p.yaw);
+      p.dashZ = moving ? mz / Math.hypot(mx, mz) : Math.cos(p.yaw);
+      p.dashT = PLAYER.dashTime;
+      p.dashCd = PLAYER.dashCooldown;
+      p.invuln = Math.max(p.invuln, PLAYER.dashTime + 0.08);
+      this.emit('dash');
+    }
+    if (p.dashT > 0) {
+      p.dashT -= dt;
+      const s = p.swimming ? PLAYER.dashSpeed * 0.6 : PLAYER.dashSpeed;
+      p.vx = p.dashX * s;
+      p.vz = p.dashZ * s;
+    } else {
+      const speed = p.swimming ? PLAYER.swimSpeed : PLAYER.speed;
+      const accel = PLAYER.accel * (p.grounded || p.swimming ? 1 : 0.5);
+      p.vx = approach(p.vx, mx * speed, accel * dt);
+      p.vz = approach(p.vz, mz * speed, accel * dt);
+    }
+
+    if (input.jump && (p.grounded || p.swimming)) {
+      p.vy = PLAYER.jump;
+      p.grounded = false;
+      p.swimming = false;
+      this.emit('jump');
+    }
+
+    p.x += p.vx * dt;
+    p.z += p.vz * dt;
+    if (CLAW.cooldown - p.clawCd < CLAW.lungeTime) this.lunge(dt);
+    pushOut(this.level, p, p.radius);
+    p.x = clamp(p.x, -this.level.halfWidth, this.level.halfWidth);
+    const enc = this.encounter;
+    p.z = clamp(p.z, enc ? enc.gateZ + 1.6 : this.level.home.z - 3, this.active ? enc.backZ : this.level.maxZ);
+
+    const surface = surfaceAt(this.level, p.x, p.z);
+    const wasAir = !p.grounded && !p.swimming;
+    if (p.vy > 0 || p.y > surface.height + 0.05) {
+      // Stick to gentle downhill slopes instead of hopping along them.
+      if (p.grounded && surface.kind !== 'water' && p.y - surface.height < 0.35) {
+        p.y = surface.height;
+        p.vy = 0;
+      } else {
+        p.grounded = false;
+        p.swimming = false;
+        p.vy -= PLAYER.gravity * dt;
+        p.y += p.vy * dt;
+      }
+    }
+    if (p.vy <= 0 && p.y <= surface.height + 0.05) {
+      const wet = surface.kind === 'water';
+      if (wet && !p.swimming) this.emit('splash', { x: p.x, z: p.z, size: 0.8 });
+      const landed = !wet && wasAir && p.vy < -5;
+      if (landed) this.emit('land');
+      p.vy = 0;
+      p.y = Math.min(surface.height, p.y + 8 * dt); // haul out smoothly
+      if (p.y > surface.height - 0.06) p.y = surface.height;
+      p.swimming = wet;
+      p.grounded = !wet;
+      if (landed) this.crackAt(p.x, p.z);
+    }
+    if (p.y < SWIM_Y) p.y = SWIM_Y;
+  }
+
+  hurtPlayer(damage, from) {
+    const p = this.player;
+    if (p.invuln > 0 || this.phase !== 'playing') return false;
+    p.hp = Math.max(0, p.hp - damage);
+    p.invuln = PLAYER.hurtInvuln;
+    const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
+    p.vx += ((p.x - from.x) / d) * 8;
+    p.vz += ((p.z - from.z) / d) * 8;
+    this.emit('hurt', { damage, x: from.x, z: from.z });
+    if (p.hp <= 0) {
+      this.phase = 'dead';
+      p.firing = false;
+      this.stats.deaths++;
+      this.emit('dead');
+    }
+    return true;
+  }
+
+  // ── Ice ─────────────────────────────────────────────────────────────────
+  damageBlock(block, amount) {
+    if (block.hp <= 0) return;
+    block.hp -= amount;
+    if (block.hp > 0) return;
+    block.hp = 0;
+    this.level.obstacles = this.level.obstacles.filter((o) => o !== block);
+    this.emit('iceBreak', { id: block.id, x: block.x, z: block.z, size: block.w, h: block.h });
+    // Something was frozen inside the cover blocks.
+    if (block.kind === 'cover') this.fish.push({ id: this.nextId++, x: block.x, y: 1.5, z: block.z, t: 0 });
+  }
+
+  /** A hard landing: cracks spread, then the ice gives way. */
+  crackAt(x, z, force = 1) {
+    const L = this.level;
+    if (surfaceAt(L, x, z).kind === 'water') return;
+    let c = L.cracks.find((o) => Math.hypot(o.x - x, o.z - z) < ICE.spotRadius);
+    if (!c) L.cracks.push((c = { id: this.nextId++, x, z, n: 0, t: 0 }));
+    c.n += force;
+    c.t = 0;
+    const floe = floeAt(L, x, z);
+    const small = floe && floe.r < ICE.smallFloe;
+    if (floe) floe.strain += force;
+    c.level = Math.min(1, Math.max(c.n / ICE.spotLandings, small ? floe.strain / ICE.floeLandings : 0));
+    this.emit('crack', { x: c.x, z: c.z, level: c.level });
+    if (small) {
+      // Strain heals slowly between jumps, hence the half-landing of slack.
+      if (floe.strain >= ICE.floeLandings - 0.5) this.breakFloe(floe);
+    } else if (force === 1 && c.n >= ICE.spotLandings) this.openHole(c.x, c.z, ICE.holeRadius);
+  }
+
+  breakFloe(floe) {
+    const L = this.level;
+    const on = (o) => floeAt(L, o.x, o.z) === floe;
+    L.cracks = L.cracks.filter((c) => !on(c));
+    const sunk = this.enemies.filter((e) => !e.aquatic && on(e));
+    floe.gone = ICE.refreeze;
+    floe.strain = 0;
+    this.emit('floeBreak', { id: floe.id, x: floe.x, z: floe.z, r: floe.r });
+    for (const e of sunk) this.damage(e, 1e4);
+    this.player.grounded = this.player.grounded && surfaceAt(L, this.player.x, this.player.z).kind !== 'water';
+  }
+
+  openHole(x, z, r) {
+    const L = this.level;
+    L.cracks = L.cracks.filter((c) => Math.hypot(c.x - x, c.z - z) > r);
+    L.holes.push({ id: this.nextId++, x, z, r, t: 0 });
+    this.emit('hole', { x, z, r });
+    const p = this.player;
+    if (p.grounded && Math.hypot(p.x - x, p.z - z) < r) p.grounded = false;
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - x, e.z - z);
+      if (e.aquatic || d > r) continue;
+      if (e.type === 'wolf') this.damage(e, 1e4);
+      else {
+        // The alpha scrambles out, hurt.
+        this.damage(e, 60);
+        const a = d > 0.1 ? Math.atan2(e.x - x, e.z - z) : 0;
+        e.x = x + Math.sin(a) * (r + 0.5);
+        e.z = z + Math.cos(a) * (r + 0.5);
+      }
+    }
+  }
+
+  updateIce(dt) {
+    const L = this.level;
+    for (const c of L.cracks) c.t += dt;
+    for (const h of L.holes) h.t += dt;
+    L.cracks = L.cracks.filter((c) => c.t < ICE.crackLife);
+    L.holes = L.holes.filter((h) => h.t < ICE.refreeze);
+    for (const f of L.floes) {
+      if (f.gone) f.gone = Math.max(0, f.gone - dt);
+      else f.strain = Math.max(0, f.strain - dt / ICE.crackLife);
+    }
+  }
+
+  // ── Weapons ─────────────────────────────────────────────────────────────
+  updateWeapons(dt, input) {
+    const p = this.player;
+    const dx = Math.sin(p.yaw);
+    const dz = Math.cos(p.yaw);
+
+    p.firing = input.fire && !p.overheated;
+    if (p.firing) {
+      p.heat += BEAM.heat * dt;
+      if (p.heat >= 1) {
+        p.heat = 1;
+        p.overheated = true;
+        this.emit('overheat');
+      }
+      const ice = rayHit(this.level, p.x, p.z, dx, dz, BEAM.range);
+      const range = ice.dist;
+      const hit = this.alongRay(dx, dz, range, BEAM.width)[0];
+      if (hit) {
+        const e = hit.e;
+        p.beamEnd = { x: e.x, y: e.y + e.def.center, z: e.z, id: e.id };
+        this.damage(e, BEAM.dps * dt, { beam: true });
+      } else {
+        p.beamEnd = { x: p.x + dx * range, y: p.y + 0.9, z: p.z + dz * range, id: 0, block: ice.block?.id ?? 0 };
+        if (ice.block) this.damageBlock(ice.block, BEAM.dps * dt);
+      }
+    } else {
+      p.beamEnd = null;
+      p.heat = Math.max(0, p.heat - BEAM.cool * dt);
+      if (p.overheated && p.heat <= BEAM.resumeAt) p.overheated = false;
+    }
+
+    if (input.blast && p.blastCd <= 0) {
+      p.blastCd = BLAST.cooldown;
+      const ice = rayHit(this.level, p.x, p.z, dx, dz, BLAST.range);
+      const range = ice.dist;
+      const hits = this.alongRay(dx, dz, range, BLAST.width);
+      const y = hits[0] ? hits[0].e.y + hits[0].e.def.center : p.y + 1.2;
+      const reach = hits[0]?.along ?? range;
+      this.emit('blast', { x: p.x + dx * range, z: p.z + dz * range, y: p.y + 1.6 + ((y - p.y - 1.6) * range) / Math.max(reach, 1) });
+      if (ice.block) this.damageBlock(ice.block, BLAST.damage);
+      for (const { e } of hits) this.damage(e, BLAST.damage, { kx: dx * BLAST.knock, kz: dz * BLAST.knock });
+    }
+
+    // The paws take a moment to come down: damage lands with them, where he faces by then.
+    if (p.clawT > 0 && (p.clawT -= dt) < 1e-6) this.clawStrike(dx, dz);
+    if (input.claw && p.clawCd <= 0) {
+      p.clawCd = CLAW.cooldown;
+      p.clawT = CLAW.windup;
+      this.emit('claw');
+    }
+
+    if (input.roar && p.roarCd <= 0) {
+      p.roarCd = ROAR.cooldown;
+      this.emit('roar', { r: ROAR.radius });
+      for (const e of this.enemies) {
+        if (Math.hypot(e.x - p.x, e.z - p.z) > ROAR.radius + e.r || !targetable(e)) continue;
+        if (e.type !== 'orca') e.stun = ROAR.stun;
+        this.damage(e, ROAR.damage);
+      }
+    }
+  }
+
+  /** Both paws land: everything in a wide arc in front is raked. */
+  clawStrike(dx, dz) {
+    const p = this.player;
+    p.clawT = 0;
+    const blocks = new Set();
+    for (const a of [0, -0.45, 0.45]) {
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const { block } = rayHit(this.level, p.x, p.z, dx * c + dz * s, dz * c - dx * s, CLAW.reach);
+      if (block) blocks.add(block);
+    }
+    let hits = 0;
+    for (const e of this.enemies) {
+      const ex = e.x - p.x;
+      const ez = e.z - p.z;
+      const d = Math.hypot(ex, ez);
+      const off = Math.abs(wrapAngle(Math.atan2(ex, ez) - p.yaw));
+      if (!targetable(e) || d > CLAW.reach + e.r || (off > CLAW.arc && d > e.r + 0.5)) continue;
+      this.damage(e, CLAW.damage, { kx: (ex / (d || 1)) * CLAW.knock, kz: (ez / (d || 1)) * CLAW.knock });
+      hits++;
+    }
+    for (const b of blocks) this.damageBlock(b, CLAW.damage);
+    this.emit('clawStrike', { x: p.x + dx * 1.9, y: p.y, z: p.z + dz * 1.9, dx, dz, hits, ice: blocks.size });
+  }
+
+  /** The claw's short lunge. Stops at a ledge or an animal, so it never throws him off the ice. */
+  lunge(dt) {
+    const p = this.player;
+    const dx = Math.sin(p.yaw);
+    const dz = Math.cos(p.yaw);
+    if (p.grounded && surfaceAt(this.level, p.x + dx * 0.7, p.z + dz * 0.7).kind === 'water') return;
+    for (const e of this.enemies) {
+      const ex = e.x - p.x;
+      const ez = e.z - p.z;
+      if (targetable(e) && Math.hypot(ex, ez) < e.r + p.radius + 0.4 && ex * dx + ez * dz > 0) return;
+    }
+    p.x += dx * CLAW.lunge * dt;
+    p.z += dz * CLAW.lunge * dt;
+  }
+
+  /** Targetable enemies near a ray from the bear, nearest first, with slight aim assist. */
+  alongRay(dx, dz, range, width) {
+    const p = this.player;
+    const out = [];
+    for (const e of this.enemies) {
+      if (!targetable(e)) continue;
+      const ex = e.x - p.x;
+      const ez = e.z - p.z;
+      const along = ex * dx + ez * dz;
+      if (along < -e.r || along - e.r > range) continue;
+      const perp = Math.abs(ex * dz - ez * dx);
+      if (perp < e.r + width + Math.max(0, along) * BEAM.assist) out.push({ e, along });
+    }
+    return out.sort((a, b) => a.along - b.along);
+  }
+
+  damage(e, amount, { kx = 0, kz = 0, beam = false } = {}) {
+    if (e.hp <= 0) return;
+    e.hp -= amount * damageScale(e);
+    if (e.type !== 'orca') {
+      e.kx += kx;
+      e.kz += kz;
+    }
+    if (!beam) this.emit('hit', { id: e.id, x: e.x, y: e.y + e.def.center, z: e.z });
+    if (e.hp > 0) return;
+    e.hp = 0;
+    this.stats.kills++;
+    this.emit('death', { id: e.id, kind: e.type, x: e.x, y: e.y, z: e.z });
+    for (let i = 0; i < e.def.fish; i++)
+      this.fish.push({ id: this.nextId++, x: e.x + (this.rng() - 0.5) * 2, y: e.y + 1, z: e.z + (this.rng() - 0.5) * 2, t: 0 });
+    if (e.type === 'orca') for (const o of this.enemies) if (o !== e) this.damage(o, o.hp * 2);
+  }
+
+  /** A turret shot, aimed where the bear is now so that moving dodges it. */
+  shoot(e) {
+    const p = this.player;
+    const a = Math.atan2(p.x - e.x, p.z - e.z) + (this.rng() - 0.5) * 0.1;
+    const y = e.y + 1.5;
+    const dist = Math.hypot(p.x - e.x, p.z - e.z) || 1;
+    const s = e.def.boltSpeed;
+    const b = {
+      id: this.nextId++, x: e.x + Math.sin(a) * 1.2, y, z: e.z + Math.cos(a) * 1.2,
+      vx: Math.sin(a) * s, vy: ((p.y + 1.2 - y) / dist) * s, vz: Math.cos(a) * s, t: 0, damage: e.def.boltDamage,
+    };
+    this.bolts.push(b);
+    this.emit('bolt', { x: b.x, y: b.y, z: b.z });
+  }
+
+  updateBolts(dt) {
+    const p = this.player;
+    for (const b of this.bolts) {
+      b.t += dt;
+      const len = Math.hypot(b.vx, b.vz);
+      const { block: blocked } = rayHit(this.level, b.x, b.z, b.vx / len, b.vz / len, len * dt);
+      if (blocked) this.damageBlock(blocked, ICE.boltDamage);
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.z += b.vz * dt;
+      const near = Math.hypot(b.x - p.x, b.z - p.z) < p.radius + 0.3 && b.y > p.y - 0.1 && b.y < p.y + 2.7;
+      if (near && this.hurtPlayer(b.damage, { x: b.x - b.vx, z: b.z - b.vz })) b.dead = true;
+      if (blocked || b.y < surfaceAt(this.level, b.x, b.z).height) b.dead = true;
+      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z });
+    }
+    this.bolts = this.bolts.filter((b) => !b.dead && b.t < 2.5);
+  }
+
+  updateFish(dt) {
+    const p = this.player;
+    for (const f of this.fish) {
+      f.t += dt;
+      const floor = Math.max(0.2, surfaceAt(this.level, f.x, f.z).height + 0.5);
+      const ex = p.x - f.x;
+      const ez = p.z - f.z;
+      const d = Math.hypot(ex, ez);
+      // Fish flop toward the bear so drops over open water aren't lost.
+      const pull = f.t > 0.7 && p.hp < PLAYER.hp ? clamp((f.t - 0.7) * 5, 0, 13) : 0;
+      if (d > 0.1) {
+        f.x += (ex / d) * Math.min(d, pull * dt);
+        f.z += (ez / d) * Math.min(d, pull * dt);
+      }
+      f.y = approach(f.y, floor, 5 * dt);
+      if (d < 1.7 && p.hp < PLAYER.hp) {
+        p.hp = Math.min(PLAYER.hp, p.hp + FISH.heal);
+        f.eaten = true;
+        this.emit('eat', { x: f.x, y: f.y, z: f.z });
+      }
+    }
+    this.fish = this.fish.filter((f) => !f.eaten && f.t < FISH.life);
+  }
+
+  // ── Encounters ──────────────────────────────────────────────────────────
+  updateEncounter(dt) {
+    const enc = this.encounter;
+    const p = this.player;
+    if (!enc) {
+      const h = this.level.home;
+      if (Math.hypot(p.x - h.x, p.z - h.z) < h.r) {
+        this.phase = 'won';
+        p.firing = false;
+        this.emit('won');
+      }
+      return;
+    }
+    if (!this.active) {
+      if (p.z > enc.triggerZ) return;
+      this.active = true;
+      this.wave = 0;
+      this.waveDelay = 0;
+      this.emit('encounter', { id: enc.id, title: enc.title, objective: enc.objective });
+      enc.waves[0].forEach((s) => this.spawn(s));
+      return;
+    }
+    if (this.enemies.length) return;
+    if (this.wave + 1 < enc.waves.length) {
+      this.waveDelay += dt;
+      if (this.waveDelay < 1.2) return;
+      this.waveDelay = 0;
+      this.wave++;
+      enc.waves[this.wave].forEach((s) => this.spawn(s));
+      return;
+    }
+    this.active = false;
+    this.bolts = [];
+    this.cleared++;
+    this.emit('cleared', { id: enc.id, gateZ: enc.gateZ });
+  }
+}

@@ -1,0 +1,357 @@
+import { approach, clamp, turnToward, wrapAngle } from './math.js';
+import { FLOE_TOP, isWater, pushOut, rayHit, surfaceAt } from './world.js';
+import { ENEMY, ICE, MAX_WOLF_ATTACKERS } from './tuning.js';
+
+const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
+const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
+const enter = (e, state) => {
+  e.state = state;
+  e.t = 0;
+};
+
+export function createEnemy(sim, spec) {
+  const def = ENEMY[spec.type];
+  const aquatic = !['wolf', 'alpha'].includes(spec.type);
+  return {
+    id: sim.nextId++, type: spec.type, def, aquatic,
+    x: spec.x, z: spec.z, y: aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
+    yaw: 0, pitch: 0, hp: def.hp, maxHp: def.hp, r: def.r,
+    state: aquatic ? 'circle' : 'chase', t: 0, kx: 0, kz: 0, stun: 0, hit: false, speed: 0,
+    side: sim.rng() < 0.5 ? -1 : 1, wait: 1.2 + sim.rng() * 1.8, attacks: 0, summoned: false,
+  };
+}
+
+/** Deeply submerged animals can't be hit. */
+export const targetable = (e) => e.hp > 0 && (!e.aquatic || e.y > -1.5);
+export const damageScale = (e) => (e.state === 'beached' || (e.state === 'leap' && e.type !== 'orca') ? 1.5 : 1);
+
+export function updateEnemy(sim, e, dt) {
+  e.t += dt;
+  if (e.type === 'orca') updateOrca(sim, e, dt);
+  else if (e.aquatic) updateShark(sim, e, dt);
+  else updateWolf(sim, e, dt);
+}
+
+// ── Wolves ────────────────────────────────────────────────────────────────
+function walk(sim, e, vx, vz, dt) {
+  const limit = sim.level.halfWidth;
+  const nx = clamp(e.x + vx * dt, -limit, limit);
+  const nz = e.z + vz * dt;
+  if (!isWater(sim.level, nx, e.z)) e.x = nx;
+  if (!isWater(sim.level, e.x, nz)) e.z = nz;
+  pushOut(sim.level, e, e.r);
+  e.speed = Math.hypot(vx, vz);
+}
+
+function updateWolf(sim, e, dt) {
+  const p = sim.player;
+  const d = e.def;
+  const dist = distTo(e, p);
+  const toPlayer = yawTo(e, p);
+
+  if (e.stun > 0) {
+    e.stun -= dt;
+    if (e.state !== 'chase') enter(e, 'chase');
+    walk(sim, e, e.kx, e.kz, dt);
+    e.speed = 0;
+  } else if (e.state === 'chase') {
+    e.yaw = turnToward(e.yaw, toPlayer, 7 * dt);
+    const ring = 6.5;
+    // Close in, then circle at the ring until an attack slot opens.
+    const inward = clamp((dist - ring) / 3, -1, 1);
+    let dx = Math.sin(toPlayer) * inward + Math.cos(toPlayer) * e.side * (1 - Math.abs(inward)) * 0.75;
+    let dz = Math.cos(toPlayer) * inward - Math.sin(toPlayer) * e.side * (1 - Math.abs(inward)) * 0.75;
+    for (const o of sim.enemies) {
+      if (o === e || o.aquatic) continue;
+      const ox = e.x - o.x;
+      const oz = e.z - o.z;
+      const od = Math.hypot(ox, oz);
+      if (od > 0.01 && od < 2.6) {
+        dx += (ox / od) * (2.6 - od) * 0.6;
+        dz += (oz / od) * (2.6 - od) * 0.6;
+      }
+    }
+    walk(sim, e, dx * d.speed + e.kx, dz * d.speed + e.kz, dt);
+    const attackers = sim.enemies.filter((o) => o.state === 'windup' || o.state === 'lunge').length;
+    if (e.t > e.wait && dist < 8.5 && attackers < MAX_WOLF_ATTACKERS) {
+      enter(e, 'windup');
+      sim.emit('windup', { id: e.id, type: e.type });
+    }
+  } else if (e.state === 'windup') {
+    e.yaw = turnToward(e.yaw, toPlayer, 8 * dt);
+    walk(sim, e, -Math.sin(e.yaw) * 1.2 + e.kx, -Math.cos(e.yaw) * 1.2 + e.kz, dt);
+    if (e.t > d.windup) {
+      enter(e, 'lunge');
+      e.hit = false;
+      sim.emit('lunge', { id: e.id, x: e.x, z: e.z });
+    }
+  } else if (e.state === 'lunge') {
+    walk(sim, e, Math.sin(e.yaw) * d.lunge, Math.cos(e.yaw) * d.lunge, dt);
+    if (!e.hit && dist < e.r + p.radius + 0.35 && p.y - e.y < 1.3) {
+      e.hit = true;
+      sim.hurtPlayer(d.damage, e);
+    }
+    if (e.t > d.lungeTime) enter(e, 'recover');
+  } else {
+    e.speed = 0;
+    walk(sim, e, e.kx, e.kz, dt);
+    if (e.t > d.recover) {
+      enter(e, 'chase');
+      e.wait = 0.6 + sim.rng() * 1.6;
+      e.side = sim.rng() < 0.5 ? -1 : 1;
+    }
+  }
+  const ground = surfaceAt(sim.level, e.x, e.z).height;
+  const hop = e.state === 'lunge' ? Math.sin(Math.min(1, e.t / d.lungeTime) * Math.PI) * 0.8 : 0;
+  e.y = ground + hop;
+}
+
+// ── Shared swimming ───────────────────────────────────────────────────────
+function swim(sim, e, tx, tz, speed, turn, dt) {
+  e.yaw = turnToward(e.yaw, Math.atan2(tx - e.x, tz - e.z), turn * dt);
+  const nx = e.x + Math.sin(e.yaw) * speed * dt;
+  const nz = e.z + Math.cos(e.yaw) * speed * dt;
+  // Swimming under floes is fine, swimming under the mainland is not.
+  if (surfaceAt(sim.level, nx, nz).kind !== 'land') {
+    e.x = nx;
+    e.z = nz;
+  } else e.yaw += 3 * dt;
+  e.speed = speed;
+}
+
+/** True when the whole animal has open water above it, not just its centre. */
+function openWater(sim, e, margin) {
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    if (!isWater(sim.level, e.x + Math.cos(a) * margin, e.z + Math.sin(a) * margin)) return false;
+  }
+  return isWater(sim.level, e.x, e.z);
+}
+
+// ── Sharks, and raider orcas (sharks with a turret) ────────────────────────────────────────────────────────────────
+function updateShark(sim, e, dt) {
+  const p = sim.player;
+  const d = e.def;
+  const dist = distTo(e, p);
+
+  if (e.state === 'leap') {
+    const t = Math.min(1, e.t / e.leapT);
+    e.x = e.sx + (e.ex - e.sx) * t;
+    e.z = e.sz + (e.ez - e.sz) * t;
+    e.y = -1 + 4 * d.peak * t * (1 - t);
+    e.pitch = Math.atan2(4 * d.peak * (1 - 2 * t), e.leapLen);
+    if (!e.hit && dist < 1.75 && Math.abs(e.y - (p.y + 1.2)) < 2) {
+      e.hit = true;
+      sim.hurtPlayer(d.damage, e);
+    }
+    if (t >= 1) {
+      sim.emit('splash', { x: e.x, z: e.z, size: 1 });
+      enter(e, 'circle');
+      e.wait = 1.6 + sim.rng() * 2;
+    }
+    return;
+  }
+  e.pitch *= Math.exp(-8 * dt);
+  e.stun = Math.max(0, e.stun - dt);
+  const open = openWater(sim, e, 1.3);
+
+  if (e.state === 'windup') {
+    e.yaw = turnToward(e.yaw, yawTo(e, p), 6 * dt);
+    e.speed = 1;
+    e.y = approach(e.y, -0.5, 4 * dt);
+    if (e.stun > 0) {
+      enter(e, 'circle');
+      e.wait = 1.5;
+    } else if (e.t > d.windup && !startLeap(sim, e)) {
+      enter(e, 'circle');
+      e.wait = 0.8;
+    }
+    return;
+  }
+
+  if (e.state === 'aim') {
+    e.yaw = turnToward(e.yaw, yawTo(e, p), 5 * dt);
+    e.speed = 1;
+    e.y = approach(e.y, 0.1, 3 * dt);
+    if (e.stun > 0 || e.shots >= d.shots) {
+      enter(e, 'circle');
+      e.wait = 1 + sim.rng() * 1.5;
+    } else if (e.t > d.aim + e.shots * d.shotGap) {
+      e.shots++;
+      sim.shoot(e);
+    }
+    return;
+  }
+
+  // Circle, tightening until it is in range.
+  const a = Math.atan2(e.x - p.x, e.z - p.z) + e.side * 0.6;
+  const ring = d.shots ? 12 : 9;
+  swim(sim, e, p.x + Math.sin(a) * ring, p.z + Math.cos(a) * ring, e.stun > 0 ? 2 : d.speed, 2.6, dt);
+  e.y = approach(e.y, open ? -0.55 : -2.3, 3.2 * dt);
+  // No cheap shots from behind the camera.
+  if (e.t <= e.wait || e.stun > 0 || !open || e.z > p.z + 4.5) return;
+  if (d.shots && dist < 24 && e.attacks++ % 3 !== 2) {
+    enter(e, 'aim');
+    e.shots = 0;
+    sim.emit('windup', { id: e.id, type: e.type });
+  } else if (dist > 4.5 && dist < 15) {
+    enter(e, 'windup');
+    sim.emit('windup', { id: e.id, type: e.type });
+  }
+}
+
+function startLeap(sim, e) {
+  const p = sim.player;
+  const tx = p.x + p.vx * 0.22;
+  const tz = p.z + p.vz * 0.22;
+  const dist = Math.max(0.1, Math.hypot(tx - e.x, tz - e.z));
+  const dx = (tx - e.x) / dist;
+  const dz = (tz - e.z) / dist;
+  for (let len = dist + 4; len < 28; len += 1) {
+    const x = e.x + dx * len;
+    const z = e.z + dz * len;
+    if (!isWater(sim.level, x, z) || !isWater(sim.level, x + dx * 1.5, z + dz * 1.5)) continue;
+    Object.assign(e, { sx: e.x, sz: e.z, ex: x, ez: z, leapLen: len, leapT: len / e.def.leapSpeed, hit: false });
+    e.yaw = Math.atan2(dx, dz);
+    enter(e, 'leap');
+    sim.emit('splash', { x: e.x, z: e.z, size: 1 });
+    return true;
+  }
+  return false;
+}
+
+// ── Orca boss ─────────────────────────────────────────────────────────────
+function updateOrca(sim, e, dt) {
+  const p = sim.player;
+  const d = e.def;
+  const arena = sim.encounter.arena;
+  const enraged = e.hp < e.maxHp * 0.5;
+  const pace = enraged ? 0.78 : 1;
+
+  if (enraged && !e.summoned) {
+    e.summoned = true;
+    sim.emit('enrage', { id: e.id });
+    for (const s of [-1, 1]) sim.spawn({ type: 'raider', x: arena.x + s * 20, z: arena.z + 6 });
+  }
+
+  switch (e.state) {
+    case 'circle': {
+      // Patrol the far side of the arena so the fight stays in front of the camera.
+      const behind = e.z > arena.z + 4;
+      if (behind) e.side = e.x > arena.x ? 1 : -1;
+      const a = Math.atan2(e.x - arena.x, e.z - arena.z) + e.side * 0.45;
+      swim(sim, e, arena.x + Math.sin(a) * d.orbit, arena.z + Math.cos(a) * d.orbit, d.speed, 2, dt);
+      const open = openWater(sim, e, 3);
+      e.y = approach(e.y, open ? -0.6 : -3.6, 3.5 * dt);
+      e.pitch *= Math.exp(-5 * dt);
+      if (e.t > 2.3 * pace && open && !behind) {
+        const laser = e.attacks++ % 2 === 0;
+        enter(e, laser ? 'laserCharge' : 'dive');
+        if (laser) sim.emit('charge', { id: e.id, time: d.laserCharge });
+        else sim.emit('splash', { x: e.x, z: e.z, size: 1.5 });
+      }
+      break;
+    }
+    case 'laserCharge':
+      e.yaw = turnToward(e.yaw, yawTo(e, p), 4 * dt);
+      e.y = approach(e.y, 0.2, 2 * dt);
+      e.speed = 0;
+      if (e.t > d.laserCharge) {
+        enter(e, 'laser');
+        e.sweep = e.side;
+        e.side *= -1;
+        e.baseYaw = yawTo(e, p);
+        sim.emit('laser', { id: e.id });
+      }
+      break;
+    case 'laser': {
+      const k = e.t / d.laserTime;
+      e.yaw = e.baseYaw + e.sweep * d.laserSweep * (1 - 2 * k);
+      const dx = Math.sin(e.yaw);
+      const dz = Math.cos(e.yaw);
+      const hit = rayHit(sim.level, e.x, e.z, dx, dz, 46);
+      e.laserLen = hit.dist;
+      if (hit.block) sim.damageBlock(hit.block, ICE.laserDps * dt);
+      const along = (p.x - e.x) * dx + (p.z - e.z) * dz;
+      const perp = Math.abs((p.x - e.x) * dz - (p.z - e.z) * dx);
+      const clearance = p.y - FLOE_TOP; // the beam skims the ice, so a jump clears it
+      if (along > 0 && along < e.laserLen && perp < d.laserWidth && clearance < 0.95) sim.hurtPlayer(d.laserDamage, e);
+      if (e.t > d.laserTime) enter(e, 'circle');
+      break;
+    }
+    case 'dive':
+      e.y = approach(e.y, -5, 6 * dt);
+      e.pitch = approach(e.pitch, -0.5, 1.5 * dt);
+      if (e.t > 0.9) {
+        // Mark the slam where the bear is, but always on the ice.
+        let mx = p.x - arena.x;
+        let mz = p.z - arena.z;
+        const md = Math.hypot(mx, mz);
+        const max = arena.r - 4;
+        if (md > max) {
+          mx *= max / md;
+          mz *= max / md;
+        }
+        e.ex = arena.x + mx;
+        e.ez = arena.z + mz;
+        enter(e, 'mark');
+        sim.emit('mark', { x: e.ex, z: e.ez, r: d.slamRadius, time: d.slamWarn * pace + d.leapTime });
+      }
+      break;
+    case 'mark':
+      if (e.t > d.slamWarn * pace) {
+        const a = Math.atan2(e.x - arena.x, e.z - arena.z);
+        e.x = e.sx = arena.x + Math.sin(a) * 18;
+        e.z = e.sz = arena.z + Math.cos(a) * 18;
+        e.yaw = yawTo(e, { x: e.ex, z: e.ez });
+        enter(e, 'leap');
+        sim.emit('splash', { x: e.x, z: e.z, size: 2.6 });
+      }
+      break;
+    case 'leap': {
+      const t = Math.min(1, e.t / d.leapTime);
+      e.x = e.sx + (e.ex - e.sx) * t;
+      e.z = e.sz + (e.ez - e.sz) * t;
+      e.y = -2 + 3.5 * t + 4 * 6 * t * (1 - t);
+      e.pitch = 0.95 * (1 - 1.8 * t);
+      if (t >= 1) {
+        sim.emit('slam', { x: e.x, z: e.z, r: d.slamRadius });
+        if (distTo(e, p) < d.slamRadius && p.y - FLOE_TOP < 1.4) sim.hurtPlayer(d.slamDamage, e);
+        sim.crackAt(e.x, e.z, 2);
+        for (const o of [...sim.level.obstacles]) if (Math.hypot(o.x - e.x, o.z - e.z) < o.r + 2.4) sim.damageBlock(o, 1e4);
+        enter(e, 'beached');
+      }
+      break;
+    }
+    case 'beached':
+      e.pitch = approach(e.pitch, 0, 4 * dt);
+      e.y = 1.5;
+      e.speed = 0;
+      if (e.t > d.beached) {
+        const a = e.yaw;
+        e.sx = e.x;
+        e.sz = e.z;
+        let len = 6;
+        const wet = (l) => isWater(sim.level, e.x + Math.sin(a) * l, e.z + Math.cos(a) * l);
+        while (len < 40 && !(wet(len) && wet(len + 4))) len++; // past any hole, to open sea
+        sim.openHole(e.x, e.z, ICE.slamHole);
+        e.ex = e.x + Math.sin(a) * (len + 4);
+        e.ez = e.z + Math.cos(a) * (len + 4);
+        enter(e, 'slide');
+      }
+      break;
+    case 'slide': {
+      const t = Math.min(1, e.t / 0.9);
+      e.x = e.sx + (e.ex - e.sx) * t;
+      e.z = e.sz + (e.ez - e.sz) * t;
+      e.y = 1.5 + 4 * 1.2 * t * (1 - t) - 3.2 * t * t;
+      e.pitch = -0.5 * t;
+      if (t >= 1) {
+        sim.emit('splash', { x: e.x, z: e.z, size: 2.6 });
+        enter(e, 'circle');
+      }
+      break;
+    }
+  }
+  e.yaw = wrapAngle(e.yaw);
+}

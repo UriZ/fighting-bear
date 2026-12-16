@@ -1,0 +1,62 @@
+import { BLAST, CLAW, PLAYER, ROAR } from './sim/tuning.js';
+
+const $ = (s) => document.querySelector(s);
+const scaleX = (el, k) => (el.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`);
+
+export class Hud {
+  constructor() {
+    this.hpBar = $('.hp b');
+    this.hpGhost = $('.hp u');
+    this.heat = $('.heat');
+    this.heatBar = $('.heat b');
+    this.boss = $('#boss');
+    this.bossBar = $('#boss b');
+    this.reticle = $('#reticle');
+    this.skills = [...document.querySelectorAll('#skills div')];
+    this.cool = { blast: ['blastCd', BLAST.cooldown], claw: ['clawCd', CLAW.cooldown], roar: ['roarCd', ROAR.cooldown], dash: ['dashCd', PLAYER.dashCooldown] };
+  }
+  show(id) {
+    for (const s of ['title', 'pause', 'dead', 'won']) $(`#${s}`).hidden = s !== id;
+    const playing = !id;
+    $('#hud').hidden = !playing;
+    this.reticle.hidden = !playing;
+    document.body.classList.toggle('playing', playing);
+    if (id) $(`#${id} button`)?.focus({ preventScroll: true });
+  }
+  banner(title, sub = '') {
+    const b = $('#banner');
+    b.querySelector('h2').textContent = title;
+    b.querySelector('p').textContent = sub;
+    b.classList.remove('show');
+    void b.offsetWidth;
+    b.classList.add('show');
+  }
+  hideBanner() {
+    $('#banner').classList.remove('show');
+  }
+  update(sim, mark, locked) {
+    const p = sim.player;
+    scaleX(this.hpBar, p.hp / PLAYER.hp);
+    scaleX(this.hpGhost, p.hp / PLAYER.hp);
+    scaleX(this.heatBar, p.heat);
+    this.heat.classList.toggle('over', p.overheated);
+    for (const el of this.skills) {
+      const [key, max] = this.cool[el.dataset.k];
+      el.style.setProperty('--k', 1 - p[key] / max);
+      el.classList.toggle('ready', p[key] <= 0);
+    }
+    const { start, home } = sim.level;
+    const k = Math.max(0, Math.min(1, (start.z - p.z) / (start.z - home.z)));
+    scaleX($('#journey .track b'), k);
+    $('#journey .track em').style.left = `${k * 100}%`;
+    $('#place').textContent = sim.level.name;
+    $('#dist').textContent = `${Math.max(0, Math.round(Math.hypot(p.x - home.x, p.z - home.z)))} m to home`;
+    const boss = sim.enemies.find((e) => e.type === 'orca');
+    this.boss.hidden = !boss;
+    if (boss) scaleX(this.bossBar, boss.hp / boss.maxHp);
+    $('#objective').textContent = !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
+    this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;
+    this.reticle.classList.toggle('hot', p.overheated);
+    this.reticle.classList.toggle('lock', locked);
+  }
+}

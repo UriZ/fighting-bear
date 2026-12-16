@@ -1,0 +1,107 @@
+import { createRng, smoothstep } from './math.js';
+import { ICE } from './tuning.js';
+
+export const FLOE_TOP = 0.55;
+export const SWIM_Y = -1.05;
+
+// The view meshes are built from these same functions, so what you see is what you stand on.
+export function floeRadius(floe, angle) {
+  const s = floe.x * 1.7 + floe.z * 0.9;
+  return (
+    floe.r *
+    (1 + 0.07 * Math.sin(angle * 3 + s) + 0.05 * Math.sin(angle * 5 + s * 2.3) + 0.025 * Math.sin(angle * 9 + s))
+  );
+}
+
+export function landHeight(level, x, z) {
+  let best = -3;
+  for (const land of level.land) {
+    const wobble = Math.sin(x * 0.35 + land.zMin) * 1.3 + Math.sin(x * 0.9) * 0.5;
+    const edge = Math.min(land.zMax - z, z - land.zMin) + wobble;
+    if (edge <= 0) continue;
+    const inland = smoothstep(0, 8, edge);
+    const bumps = 0.25 * Math.sin(x * 0.21) * Math.cos(z * 0.17) + 0.12 * Math.sin(z * 0.43 + x * 0.3);
+    const side = Math.max(0, Math.abs(x) - level.halfWidth - 1);
+    const h = -3 + smoothstep(0, 1.4, edge) * 3.6 + bumps * inland + Math.min(Math.pow(side, 1.25) * 0.3, 5 + side * 0.06) * smoothstep(0, 34, edge);
+    if (h > best) best = h;
+  }
+  return best;
+}
+
+/**
+ * A fresh, breakable copy of a level: cover and canyon bergs get health, floes
+ * get strain, and cracks and holes start empty. Deterministic, so the view can
+ * build matching meshes from its own copy.
+ */
+export function buildWorld(level) {
+  const rng = createRng(21);
+  const blocks = level.obstacles.map((o) => ({ ...o, kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.7 + rng() * 1.2, hp: ICE.coverHp }));
+  const arenas = level.encounters.filter((e) => e.arena).map((e) => e.arena);
+  for (let z = 34; z > -250; z -= 10 + rng() * 5)
+    for (const s of [-1, 1]) {
+      const wide = arenas.some((a) => Math.abs(z - a.z) < 28);
+      const w = 9 + rng() * 9;
+      const r = w * 0.42;
+      blocks.push({ kind: 'berg', x: s * ((wide ? 37 : 27) + rng() * 10), z, r, w, d: w * (0.7 + rng() * 0.5), h: 5 + rng() * 10, hp: Math.round(r * ICE.bergHpPerMetre) });
+    }
+  blocks.forEach((b, i) => Object.assign(b, { id: i + 1, maxHp: b.hp }));
+  return {
+    ...level, obstacles: blocks, cracks: [], holes: [],
+    floes: level.floes.map((f, i) => ({ ...f, id: i, strain: 0, gone: 0 })),
+  };
+}
+
+export const inHole = (level, x, z) => !!level.holes && level.holes.some((h) => Math.hypot(x - h.x, z - h.z) < h.r);
+export const floeAt = (level, x, z) =>
+  level.floes.find((f) => !f.gone && Math.hypot(x - f.x, z - f.z) < floeRadius(f, Math.atan2(z - f.z, x - f.x)));
+
+export function surfaceAt(level, x, z) {
+  if (inHole(level, x, z)) return { kind: 'water', height: SWIM_Y };
+  for (const f of level.floes) {
+    if (f.gone) continue;
+    const dx = x - f.x;
+    const dz = z - f.z;
+    const d = Math.hypot(dx, dz);
+    if (d < f.r * 1.15 && d < floeRadius(f, Math.atan2(dz, dx))) return { kind: 'floe', height: FLOE_TOP };
+  }
+  const h = landHeight(level, x, z);
+  return h > 0.05 ? { kind: 'land', height: h } : { kind: 'water', height: SWIM_Y };
+}
+
+export const isWater = (level, x, z) => surfaceAt(level, x, z).kind === 'water';
+
+/** Pushes a circle out of solid ice. Mutates and returns `body`. */
+export function pushOut(level, body, radius) {
+  for (const o of level.obstacles) {
+    const dx = body.x - o.x;
+    const dz = body.z - o.z;
+    const min = o.r + radius;
+    const d = Math.hypot(dx, dz);
+    if (d >= min) continue;
+    const k = d > 1e-5 ? min / d : 0;
+    body.x = k ? o.x + dx * k : o.x + min;
+    body.z = k ? o.z + dz * k : o.z;
+  }
+  return body;
+}
+
+/** First solid ice along a unit ray: `{ dist, block }`, with `dist` capped at `max`. */
+export function rayHit(level, x, z, dx, dz, max) {
+  let best = max;
+  let block = null;
+  for (const o of level.obstacles) {
+    const ox = o.x - x;
+    const oz = o.z - z;
+    const along = ox * dx + oz * dz;
+    if (along <= 0) continue;
+    const perp2 = ox * ox + oz * oz - along * along;
+    if (perp2 >= o.r * o.r) continue;
+    const hit = along - Math.sqrt(o.r * o.r - perp2);
+    if (hit > 0 && hit < best) {
+      best = hit;
+      block = o;
+    }
+  }
+  return { dist: best, block };
+}
+export const rayBlock = (...args) => rayHit(...args).dist;

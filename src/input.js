@@ -1,0 +1,63 @@
+const MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+
+export class Input {
+  constructor(el) {
+    this.keys = new Set();
+    this.pointer = { x: 0, y: 0.1 };
+    this.fire = false;
+    this.travel = 0;
+    this.clicked = false;
+    this.pressed = new Set();
+    addEventListener('keydown', (e) => {
+      if (e.metaKey || e.ctrlKey) return;
+      if (e.code in MOVE || e.code === 'Space') e.preventDefault();
+      if (!e.repeat) this.pressed.add(e.code);
+      this.keys.add(e.code);
+    });
+    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    // Losing focus mid-press would otherwise leave the bear running forever.
+    addEventListener('blur', () => this.release());
+    addEventListener('pointermove', (e) => {
+      if (this.px !== undefined) this.travel += Math.hypot(e.clientX - this.px, e.clientY - this.py);
+      this.pointer.x = (e.clientX / innerWidth) * 2 - 1;
+      this.pointer.y = 1 - (e.clientY / innerHeight) * 2;
+      this.px = e.clientX;
+      this.py = e.clientY;
+    });
+    el.addEventListener('pointerdown', (e) => {
+      this.clicked = true;
+      if (e.button === 0) this.fire = true;
+      if (e.button === 2) this.pressed.add('Blast');
+    });
+    addEventListener('pointerup', (e) => e.button === 0 && (this.fire = false));
+    addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  release() {
+    this.keys.clear();
+    this.fire = false;
+  }
+  /** Mouse use since the last call. */
+  takeMouse() {
+    const m = { travel: this.travel, clicked: this.clicked, down: this.fire };
+    this.travel = 0;
+    this.clicked = false;
+    return m;
+  }
+  /** Direction of the held movement keys, each axis -1, 0 or 1. */
+  walk() {
+    let x = 0, z = 0;
+    for (const k of this.keys) if (MOVE[k]) { x += MOVE[k][0]; z += MOVE[k][1]; }
+    return { x: Math.sign(x), z: Math.sign(z) };
+  }
+  /** Presses are held until a sim step consumes them, so none are dropped at high frame rates. */
+  read(aim) {
+    const { x, z } = this.walk();
+    const hit = (...c) => c.some((k) => this.pressed.has(k));
+    const out = {
+      moveX: x, moveZ: z, aimX: aim.x, aimZ: aim.z, fire: this.fire || this.keys.has('KeyJ'),
+      blast: hit('Blast', 'KeyF', 'KeyK'), claw: hit('KeyE'), roar: hit('KeyQ'), jump: hit('Space'), dash: hit('ShiftLeft', 'ShiftRight'),
+    };
+    this.pressed.clear();
+    return out;
+  }
+}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fighting Bear</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐻‍❄️</text></svg>" />
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="reticle" hidden><i></i></div>
+
+<div id="hud" hidden>
+  <div id="journey"><span id="place"></span><div class="track"><b></b><em></em></div><span id="dist"></span></div>
+  <div id="boss" hidden><span>The Black Orca</span><div class="bar"><b></b></div></div>
+  <div id="vitals">
+    <div class="row"><span>Bear</span><div class="bar hp"><u></u><b></b></div></div>
+    <div class="row"><span>Beam heat</span><div class="bar heat"><b></b></div></div>
+    <div id="skills">
+      <div data-k="blast"><kbd>Right click</kbd>Blast</div>
+      <div data-k="claw"><kbd>E</kbd>Claw</div>
+      <div data-k="roar"><kbd>Q</kbd>Roar</div>
+      <div data-k="dash"><kbd>Shift</kbd>Dash</div>
+    </div>
+  </div>
+  <div id="objective"></div>
+</div>
+<div id="banner"><h2></h2><p></p></div>
+
+<section id="title" class="screen">
+  <h1>Fighting<br />Bear</h1>
+  <p class="lead">Wolves, sharks and armed orcas stand between you and your cubs. Follow the orange light home.</p>
+  <button id="play" disabled>Waking the bear…</button>
+  <dl>
+    <div><dt>Move</dt><dd>W A S D</dd></div>
+    <div><dt>Aim and fire</dt><dd>Mouse, left click</dd></div>
+    <div><dt>Plasma blast</dt><dd>Right click or F</dd></div>
+    <div><dt>Claw</dt><dd>E</dd></div>
+    <div><dt>Roar</dt><dd>Q</dd></div>
+    <div><dt>Jump</dt><dd>Space</dd></div>
+    <div><dt>Dash</dt><dd>Shift</dd></div>
+    <div><dt>Pause, sound</dt><dd>P, M</dd></div>
+  </dl>
+</section>
+<section id="pause" class="screen center" hidden><h2>Paused</h2><button id="resume">Keep fighting</button></section>
+<section id="dead" class="screen center" hidden><h2>The ice took you</h2><p>The cubs are still waiting.</p><button id="retry">Get back up</button></section>
+<section id="won" class="screen" hidden><h2>Home</h2><p id="result"></p><button id="again">Play again</button></section>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

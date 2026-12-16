@@ -1,0 +1,514 @@
+import * as THREE from 'three';
+import { ball, both, limb, sculpt } from './sculpt.js';
+import { Rig, bezier } from './rig.js';
+import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './materials.js';
+
+const BONES = [
+  { name: 'hips', pos: [0, 1.0, 0] },
+  { name: 'spine', parent: 'hips', pos: [0, 1.25, 0] },
+  { name: 'chest', parent: 'spine', pos: [0, 1.6, 0.04] },
+  { name: 'neck', parent: 'chest', pos: [0, 2.0, 0.14] },
+  { name: 'head', parent: 'neck', pos: [0, 2.26, 0.32] },
+  { name: 'jaw', parent: 'head', pos: [0, 2.2, 0.46] },
+  ...['L', 'R'].flatMap((s) => {
+    const x = s === 'L' ? 1 : -1;
+    return [
+      { name: `arm${s}`, parent: 'chest', pos: [0.5 * x, 1.86, 0.08] },
+      { name: `fore${s}`, parent: `arm${s}`, pos: [0.88 * x, 1.5, 0.16] },
+      { name: `hand${s}`, parent: `fore${s}`, pos: [1.2 * x, 1.18, 0.42] },
+      { name: `thigh${s}`, parent: 'hips', pos: [0.32 * x, 0.95, 0] },
+      { name: `shin${s}`, parent: `thigh${s}`, pos: [0.37 * x, 0.52, 0.1] },
+      { name: `foot${s}`, parent: `shin${s}`, pos: [0.38 * x, 0.14, 0.0] },
+    ];
+  }),
+];
+
+const WHITE = '#ece8df';
+const CREAM = '#e4dccb';
+const GUM = '#7a1c28';
+
+const torso = [
+  ball('hips', [0, 1.0, -0.06], [0.54, 0.46, 0.5], { color: CREAM }),
+  ball('spine', [0, 1.28, 0.03], [0.57, 0.48, 0.54], { color: CREAM }),
+  ball('chest', [0, 1.7, 0.05], [0.58, 0.46, 0.47], { color: WHITE }),
+  ...both(ball('chest', [0.4, 1.88, 0.04], [0.27, 0.27, 0.28], { color: WHITE })),
+  ball('chest', [0, 2.0, -0.12], [0.36, 0.26, 0.3], { color: WHITE }),
+];
+const body = [
+  ...torso,
+  limb('neck', [0, 1.96, 0.1], [0, 2.3, 0.3], 0.39, 0.3, { color: WHITE, k: 0.16 }),
+  // Head: broad skull, long muzzle, heavy brow.
+  ball('head', [0, 2.45, 0.36], [0.32, 0.285, 0.34], { color: WHITE, fur: 0.75 }),
+  ...both(ball('head', [0.18, 2.34, 0.4], [0.17, 0.2, 0.2], { color: WHITE, fur: 0.9 })),
+  limb('head', [0, 2.42, 0.6], [0, 2.375, 0.92], 0.175, 0.12, { color: WHITE, fur: 0.22, k: 0.1 }),
+  ...both(limb('head', [0.085, 2.34, 0.66], [0.06, 2.325, 0.92], 0.085, 0.07, { color: '#e6dfd4', fur: 0.12, k: 0.05 })),
+  ...both(limb('head', [0.05, 2.555, 0.7], [0.235, 2.665, 0.56], 0.052, 0.07, { color: WHITE, fur: 0.35, k: 0.035 })),
+  ball('head', [0, 2.43, 0.99], [0.1, 0.07, 0.06], { color: '#0b0a0f', fur: 0, k: 0.02, colorSoft: 0.006 }),
+  ...both(ball('head', [0.27, 2.68, 0.27], [0.125, 0.135, 0.06], { color: WHITE, fur: 0.45, k: 0.05, rot: [0, 0.35, -0.5] })),
+  ...both(ball('head', [0.28, 2.685, 0.325], [0.07, 0.08, 0.035], { color: '#8d7f86', fur: 0.15, k: 0.02, rot: [0, 0.35, -0.5] })),
+  // Open mouth.
+  ball('head', [0, 2.21, 0.6], [0.13, 0.09, 0.17], { color: GUM, fur: 0, k: 0.03 }),
+  limb('jaw', [0, 2.12, 0.5], [0, 2.0, 0.8], 0.125, 0.08, { color: WHITE, fur: 0.16, k: 0.05 }),
+  limb('jaw', [0, 2.175, 0.56], [0, 2.065, 0.8], 0.08, 0.062, { color: GUM, fur: 0, k: 0.015 }),
+  // Arms.
+  ...both(limb('armL', [0.5, 1.86, 0.08], [0.88, 1.5, 0.16], 0.26, 0.215, { color: WHITE, k: 0.12 })),
+  ...both(limb('foreL', [0.88, 1.5, 0.16], [1.18, 1.2, 0.4], 0.225, 0.17, { color: WHITE, k: 0.1 })),
+  ...both(ball('handL', [1.25, 1.12, 0.48], [0.175, 0.15, 0.2], { color: WHITE, fur: 0.5, k: 0.08 })),
+  ...[-0.11, -0.04, 0.035, 0.105].flatMap((o) =>
+    both(ball('handL', [1.3 + o * 0.75, 1.07 + Math.abs(o) * 0.1, 0.64 - Math.abs(o) * 0.3 + o * -0.3], [0.056, 0.055, 0.09], { color: WHITE, fur: 0.3, k: 0.03 }))),
+  // Legs.
+  ...both(limb('thighL', [0.3, 0.94, -0.02], [0.37, 0.52, 0.1], 0.35, 0.235, { color: CREAM, k: 0.12 })),
+  ...both(limb('shinL', [0.37, 0.52, 0.1], [0.38, 0.18, 0.0], 0.23, 0.175, { color: CREAM, k: 0.1 })),
+  ...both(ball('footL', [0.39, 0.1, 0.12], [0.185, 0.115, 0.3], { color: CREAM, fur: 0.45, k: 0.08 })),
+  ...[-0.12, -0.042, 0.038, 0.115].flatMap((o) =>
+    both(ball('footL', [0.39 + o, 0.085, 0.38 - Math.abs(o) * 0.35], [0.055, 0.06, 0.085], { color: CREAM, fur: 0.25, k: 0.03 }))),
+  ball('hips', [0, 1.02, -0.55], [0.12, 0.12, 0.12], { color: CREAM, k: 0.1 }),
+];
+
+// Armour regions, shared by the plate sculpt and the fur mask.
+const slab = (x, y, z, c, n, w) => Math.abs((x - c[0]) * n[0] + (y - c[1]) * n[1] + (z - c[2]) * n[2]) - w;
+function armourRegion(x, y, z) {
+  const ax = Math.abs(x);
+  const belt = slab(x, y, z, [0, 1.2, 0], [0, 0.985, 0.17], 0.1);
+  const strap = Math.max(Math.abs(ax - 0.36 + Math.max(0, 1.75 - y) * 0.35) - 0.1, 1.3 - y);
+  const plate = Math.max(ax * 0.8 + Math.abs(y - 1.62) * 0.75 - 0.36, Math.abs(y - 1.62) - 0.3, 0.1 - z);
+  const ribs = Math.max(slab(x, y, z, [0, 1.48, 0], [0, 1, 0], 0.065), ax - 0.6);
+  const back = Math.max(Math.hypot(ax, (y - 1.72) * 0.8) - 0.36, z + 0.1);
+  return Math.max(Math.min(belt, strap, plate, back, ribs), y - 2.3);
+}
+
+const DARK = new THREE.Color('#17131a');
+let cache;
+function geometry() {
+  if (cache) return cache;
+  const mask = new THREE.Vector3();
+  const geo = (armoured) =>
+    sculpt(body, BONES, {
+      cell: 0.032, blend: 0.14, soft: 0.06,
+      paint: (p, out) => {
+        mask.copy(p);
+        if (armoured && Math.abs(p.x) < 0.66 && p.y > 1.0 && p.y < 2.3) {
+          const r = armourRegion(p.x, p.y, p.z);
+          if (r < 0.05) out.fur *= Math.max(0.12, r / 0.05);
+        }
+        // Bare skin around the eyes, dark lips.
+        const eye = Math.hypot(Math.abs(p.x) - 0.135, p.y - 2.545, p.z - 0.66);
+        if (eye < 0.1) {
+          out.fur *= THREE.MathUtils.smoothstep(eye, 0.05, 0.1);
+          out.color.lerp(DARK, 1 - THREE.MathUtils.smoothstep(eye, 0.045, 0.075));
+        }
+        if (p.y < 1.07 && Math.abs(p.x) > 1.1 && p.y > 0.8) out.fur *= 0.2;
+        if (p.y < 0.05) out.fur *= 0.2;
+        // Shaggier ruff, belly and haunches.
+        if (p.y > 1.85 && p.y < 2.3 && p.z < 0.45) out.fur *= 1.35;
+        if (p.y < 1.1 && p.y > 0.5) out.fur *= 1.2;
+        const lip = p.z > 0.55 && p.y > 2.0 && p.y < 2.3 && Math.abs(p.x) < 0.17 && out.fur < 0.14;
+        if (lip) out.color.lerp(DARK, 0.5);
+        // Dirtier, warmer fur low down, as in the key art.
+        if (p.y < 0.5) out.color.multiplyScalar(0.86 + p.y * 0.28);
+      },
+    });
+  const groove = (v, size) => Math.abs(((((v / size) % 1) + 1) % 1) - 0.5) * size;
+  const plates = sculpt(torso, BONES, {
+    cell: 0.026, blend: 0.14, soft: 0.06,
+    post: (d, x, y, z) => {
+      const region = armourRegion(x, y, z);
+      // Panel seams cut into the plates.
+      const seam = Math.min(groove(x + 0.065, 0.26), groove(y + 0.05, 0.3));
+      const thick = 0.095 - Math.max(0, 0.022 - seam) * 1.4 - Math.max(0, 0.03 + region) * 0.5;
+      return Math.max(d - thick, region, -(d - 0.0));
+    },
+  });
+  plates.deleteAttribute('color');
+  cache = { armoured: geo(true), plain: null, plainMake: () => geo(false), plates };
+  return cache;
+}
+
+function cannon(color) {
+  const g = new THREE.Group();
+  const dark = metal('#454c5c', 0.38);
+  const darker = metal('#20242e', 0.5);
+  const light = glow(color, 2.2);
+  const add = (geo, mat, x, y, z, rx = 0, rz = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.rotation.set(rx, 0, rz);
+    m.castShadow = true;
+    g.add(m);
+    return m;
+  };
+  const H = Math.PI / 2;
+  add(new THREE.BoxGeometry(0.22, 0.17, 0.36, 2, 2, 2), dark, 0, 0, 0);
+  add(new THREE.BoxGeometry(0.15, 0.07, 0.3), darker, 0, 0.11, -0.02);
+  add(new THREE.CylinderGeometry(0.095, 0.11, 0.2, 18), darker, 0, 0, 0.25, H);
+  add(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 18), dark, 0, 0, 0.2, H);
+  add(new THREE.CylinderGeometry(0.088, 0.088, 0.14, 18), dark, 0, 0, 0.4, H);
+  add(new THREE.TorusGeometry(0.086, 0.02, 10, 24), light, 0, 0, 0.47);
+  add(new THREE.CylinderGeometry(0.067, 0.067, 0.02, 18), glow(color, 1.4), 0, 0, 0.46, H);
+  for (const x of [-0.113, 0.113]) {
+    add(new THREE.BoxGeometry(0.012, 0.028, 0.2), light, x, 0.03, 0);
+    add(new THREE.BoxGeometry(0.03, 0.12, 0.2), darker, x * 1.1, -0.05, -0.04);
+  }
+  add(new THREE.BoxGeometry(0.06, 0.012, 0.16), light, 0, 0.148, -0.02);
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0, 0.5);
+  g.add(muzzle);
+  g.muzzle = muzzle;
+  muzzle.userData.keep = true;
+  compact(g);
+  g.userData.keep = true;
+  return g;
+}
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const { damp, lerp, smoothstep: step, clamp } = THREE.MathUtils;
+
+/** Seconds for the whole claw attack. The paws meet their target at CLAW.windup (0.13). */
+const CLAW_TIME = 0.56;
+// Left paw's path: up and wide, over the top, then down and across. Mirrored for the right.
+const RAKE = [V(1.25, 2.95, 0.05), V(1.25, 2.7, 1.5), V(0.25, 1.35, 2.0), V(-0.42, 0.62, 1.0)];
+
+export class BearView {
+  constructor({ armour = true, shells = 18, length = 0.15 } = {}) {
+    const geo = geometry();
+    const rig = (this.rig = new Rig(BONES));
+    this.group = rig.group;
+    const fur = furMaterials({ shells, length, density: 1.3, rim: '#a8dcff', rimPower: 0.42, root: 0.5, droop: 0.6 });
+    this.uniforms = fur.uniforms;
+    const g = armour ? geo.armoured : (geo.plain ??= geo.plainMake());
+    this.shells = fur.layers.map((m, i) => rig.skin(g, m, { cast: i === 0, order: i }));
+    for (const s of ['L', 'R']) {
+      rig.defineLimb(`arm${s}`, `arm${s}`, `fore${s}`, `hand${s}`);
+      rig.defineLimb(`leg${s}`, `thigh${s}`, `shin${s}`, `foot${s}`);
+    }
+    this.addDetails();
+    if (armour) this.addArmour(geo.plates);
+    rig.compact();
+    this.phase = 0;
+    this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0 };
+    this.stroke = 0;
+    /** Height to add to the group so that the waterline crosses him in the right place. */
+    this.sink = 0;
+    /** 'L' or 'R' on the frame that paw enters the water. */
+    this.paddle = null;
+    this.lead = 1;
+  }
+
+  /** Close-ups get every fur layer; the gameplay camera can't tell half of them apart. */
+  setCloseUp(on) {
+    this.shells.forEach((m, i) => (m.visible = on || i % 2 === 0));
+  }
+
+  addDetails() {
+    const { rig } = this;
+    const ivo = ivory();
+    const eyeM = new THREE.MeshPhysicalMaterial({ color: '#2a1208', roughness: 0.1, clearcoat: 1 });
+    const lid = new THREE.MeshStandardMaterial({ color: '#1b1518', roughness: 0.8 });
+    for (const x of [-1, 1]) {
+      const rim = new THREE.Mesh(new THREE.SphereGeometry(0.046, 16, 12), lid);
+      rim.scale.set(1.15, 0.8, 0.7);
+      rim.rotation.z = x * 0.25;
+      rig.attach('head', rim, [0.128 * x, 2.517, 0.672]);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 12), eyeM);
+      rig.attach('head', eye, [0.13 * x, 2.517, 0.7]);
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 6), glow('#e8f6ff', 1.6));
+      rig.attach('head', glint, [0.13 * x + 0.01, 2.526, 0.735]);
+    }
+    const noseM = new THREE.MeshPhysicalMaterial({ color: '#08070a', roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.3, envMapIntensity: 0.6 });
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), noseM);
+    nose.scale.set(0.108, 0.078, 0.07);
+    nose.rotation.x = -0.25;
+    rig.attach('head', nose, [0, 2.435, 1.01]);
+    const hole = new THREE.MeshBasicMaterial({ color: '#000' });
+    for (const x of [-1, 1]) {
+      const n = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), hole);
+      n.scale.set(0.028, 0.02, 0.02);
+      n.rotation.z = 0.5 * x;
+      rig.attach('head', n, [0.05 * x, 2.418, 1.067]);
+    }
+    const padM = new THREE.MeshStandardMaterial({ color: '#2b262d', roughness: 0.7 });
+    const pad = (bone, p, s) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), padM);
+      m.scale.set(...s);
+      rig.attach(bone, m, p);
+    };
+    const upper = [], lower = [];
+    for (const x of [-1, 1]) {
+      upper.push({ p: [0.078 * x, 2.275, 0.9], dir: [0.05 * x, -1, 0.1], len: 0.15, r: 0.026, curve: 0.02 });
+      for (let i = 0; i < 4; i++) upper.push({ p: [(0.095 + i * 0.008) * x, 2.275, 0.84 - i * 0.055], dir: [0, -1, 0], len: 0.05, r: 0.018 });
+      lower.push({ p: [0.06 * x, 2.1, 0.84], dir: [0.1 * x, 1, 0.2], len: 0.12, r: 0.022, curve: 0.015 });
+      for (let i = 0; i < 4; i++) lower.push({ p: [(0.072 + i * 0.008) * x, 2.125 + i * 0.02, 0.78 - i * 0.055], dir: [0, 1, 0.2], len: 0.045, r: 0.016 });
+    }
+    for (let i = -1.5; i <= 1.5; i++) {
+      upper.push({ p: [i * 0.03, 2.27, 0.955], dir: [0, -1, 0], len: 0.042, r: 0.013 });
+      lower.push({ p: [i * 0.026, 2.095, 0.865], dir: [0, 1, 0.1], len: 0.036, r: 0.012 });
+    }
+    rig.attach('head', spikes(upper, ivo), [0, 0, 0]);
+    rig.attach('jaw', spikes(lower, ivo), [0, 0, 0]);
+    const tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), new THREE.MeshStandardMaterial({ color: '#b04a5c', roughness: 0.35 }));
+    tongue.scale.set(0.05, 0.02, 0.15);
+    tongue.rotation.x = 0.35;
+    rig.attach('jaw', tongue, [0, 2.15, 0.7]);
+
+    const clawM = new THREE.MeshStandardMaterial({ color: '#191820', roughness: 0.3 });
+    const toes = [-0.11, -0.04, 0.035, 0.105];
+    const feet = [-0.12, -0.042, 0.038, 0.115];
+    for (const x of [-1, 1]) {
+      const s = x > 0 ? 'L' : 'R';
+      pad(`hand${s}`, [1.265 * x, 0.965, 0.46], [0.125, 0.035, 0.085]);
+      for (const o of toes) pad(`hand${s}`, [(1.3 + o * 0.85) * x, 1.0 + Math.abs(o) * 0.1, 0.64 - Math.abs(o) * 0.3 - o * 0.3], [0.04, 0.035, 0.05]);
+      pad(`foot${s}`, [0.39 * x, -0.005, 0.14], [0.135, 0.035, 0.14]);
+      for (const o of feet) pad(`foot${s}`, [(0.39 + o) * x, 0.022, 0.39 - Math.abs(o) * 0.35], [0.042, 0.032, 0.05]);
+      rig.attach(`hand${s}`, spikes(toes.map((o) => ({
+        p: [(1.3 + o * 0.8) * x, 1.08, 0.7 - Math.abs(o) * 0.35 - o * 0.3], dir: [o * 1.2 * x, -0.15, 1], len: 0.15, r: 0.026, curve: 0.05,
+      })), clawM), [0, 0, 0]);
+      rig.attach(`foot${s}`, spikes(feet.map((o) => ({
+        p: [(0.39 + o) * x, 0.085, 0.43 - Math.abs(o) * 0.35], dir: [o * x, -0.2, 1], len: 0.12, r: 0.024, curve: 0.03,
+      })), clawM), [0, 0, 0]);
+    }
+  }
+
+  addArmour(plates) {
+    const { rig } = this;
+    rig.skin(plates, wornMetal());
+    const cyan = glow('#4fdcff', 2.2);
+    const strip = (bone, w, h, pos, rot) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.02), cyan);
+      mesh.rotation.set(...rot);
+      rig.attach(bone, mesh, pos);
+    };
+    strip('chest', 0.16, 0.03, [0, 1.6, 0.615], [0, 0, 0]);
+    strip('chest', 0.1, 0.025, [0.2, 1.75, 0.565], [-0.2, 0.35, 0.9]);
+    strip('chest', 0.1, 0.025, [-0.2, 1.75, 0.565], [-0.2, -0.35, -0.9]);
+    // Power pack: what you look at for the whole game, so it earns some detail.
+    const pack = new THREE.Group();
+    const dark = metal('#343b49', 0.42);
+    const deep = metal('#1b1f29', 0.5);
+    const box = (w, h, d, mat, x, y, z) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      b.position.set(x, y, z);
+      b.castShadow = true;
+      pack.add(b);
+      return b;
+    };
+    box(0.46, 0.42, 0.14, dark, 0, 0, 0);
+    box(0.3, 0.3, 0.06, deep, 0, 0, -0.09);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 24), glow('#4fdcff', 2.4));
+    core.rotation.x = Math.PI / 2;
+    core.position.z = -0.115;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.026, 10, 28), dark);
+    ring.position.z = -0.12;
+    core.userData.keep = true;
+    pack.add(core, ring);
+    for (const x of [-1, 1]) {
+      box(0.1, 0.5, 0.17, deep, 0.28 * x, 0.02, 0);
+      box(0.03, 0.3, 0.02, x > 0 ? glow('#ff5fe0', 2) : cyan, 0.28 * x, 0.04, -0.092);
+    }
+    pack.rotation.x = 0.12;
+    rig.attach('chest', pack, [0, 1.74, -0.53]);
+    compact(pack);
+    pack.userData.keep = true;
+    this.core = core;
+
+    this.cannonR = cannon('#4fdcff');
+    this.cannonL = cannon('#ff5fe0');
+    // Mounts sit on the outside-top of each forearm.
+    for (const [s, x, c] of [['R', -1, this.cannonR], ['L', 1, this.cannonL]]) {
+      rig.attach(`fore${s}`, c, [1.1 * x, 1.52, 0.36]);
+      // Orientation for when the arm is busy: barrel along the forearm, base towards it.
+      const along = rig.rest[`hand${s}`].clone().sub(rig.rest[`fore${s}`]).normalize();
+      const out = c.position.clone().addScaledVector(along, -c.position.dot(along)).normalize();
+      c.userData.along = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(out.clone().cross(along), out, along));
+      const cuff = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.232, 0.232, 0.13, 28, 1, true).rotateX(Math.PI / 2), deep);
+      base.material.side = THREE.DoubleSide;
+      cuff.add(base);
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.104, 0.17), dark);
+        seg.position.set(Math.cos(a) * 0.245, Math.sin(a) * 0.245, 0);
+        seg.rotation.z = a;
+        seg.castShadow = true;
+        cuff.add(seg);
+      }
+      cuff.quaternion.setFromUnitVectors(V(0, 0, 1), rig.rest[`hand${s}`].clone().sub(rig.rest[`fore${s}`]).normalize());
+      rig.attach(`fore${s}`, cuff, [1.04 * x, 1.34, 0.29]);
+    }
+    this.muzzleLight = { R: 0, L: 0 };
+  }
+
+  muzzle(side, out) {
+    return this[`cannon${side}`].muzzle.getWorldPosition(out);
+  }
+
+  trigger(name) {
+    this.s[name] = 1;
+    if (name === 'claw') this.lead *= -1;
+  }
+
+  /** Seconds into the claw attack, or -1. */
+  get clawTime() {
+    return this.s.claw > 0 ? (1 - this.s.claw) * CLAW_TIME : -1;
+  }
+
+  /**
+   * @param o.vx,o.vz velocity in bear space, o.fire beam on, o.air, o.swim, o.dash
+   * @param o.aimPitch up/down aim, o.pose 'hero' for the title shot
+   */
+  update(dt, o) {
+    const { bones: b, rest } = this.rig;
+    const s = this.s;
+    for (const k of ['claw', 'roar', 'hurt', 'fireL']) s[k] = Math.max(0, s[k] - dt / { claw: CLAW_TIME, roar: 1.1, hurt: 0.35, fireL: 0.5 }[k]);
+    s.fireR = damp(s.fireR, o.fire ? 1 : 0, 18, dt);
+    s.vx = damp(s.vx, o.vx, 12, dt);
+    s.vz = damp(s.vz, o.vz, 12, dt);
+    const speed = Math.hypot(s.vx, s.vz);
+    s.speed = speed;
+    s.air = damp(s.air, o.air ? 1 : 0, 14, dt);
+    s.swim = damp(s.swim, o.swim ? 1 : 0, 8, dt);
+    s.gallop = damp(s.gallop, o.dash && !o.swim ? 1 : 0, 16, dt);
+    this.phase += dt * (2.2 + speed * 1.15);
+    const run = Math.min(1, speed / 6);
+    const ph = this.phase;
+    const t = o.time;
+    const hero = o.pose === 'hero';
+    const breathe = Math.sin(t * 2.1);
+
+    // Claw attack: rear up, slam, recover.
+    const ct = s.claw > 0 ? this.clawTime : 9;
+    const rear = step(ct, 0, 0.07) * (1 - step(ct, 0.085, 0.14));
+    const slam = step(ct, 0.085, 0.15) * (1 - step(ct, 0.3, CLAW_TIME));
+    const rake = step(ct, 0, 0.06) * (1 - step(ct, 0.32, CLAW_TIME));
+
+    // Swimming: `cruise` goes from treading water to a full stroke, `turn` points the body along the travel.
+    const back = s.vz < -0.4 * speed ? -1 : 1;
+    s.cruise = damp(s.cruise, o.swim ? Math.min(1, speed / 4) * (back < 0 ? 0.35 : 1) : 0, 5, dt);
+    s.turn = damp(s.turn, clamp(s.vx / 4.8, -1, 1) * 0.6 * back, 6, dt);
+    const was = this.stroke;
+    this.stroke += dt * back * (2.4 + Math.min(speed, 9) * 1.05);
+    const st = this.stroke;
+    this.paddle = null;
+    // A paw goes in as its circle passes the front: every whole turn for the left, half turns for the right.
+    if (o.swim && Math.floor(st / Math.PI) !== Math.floor(was / Math.PI)) this.paddle = Math.floor(Math.max(st, was) / Math.PI) % 2 ? 'R' : 'L';
+    const sw = s.swim * (1 - rear * 0.75 - slam * 0.3);
+    const cr = s.cruise;
+    this.sink = s.swim * (lerp(-0.42, -0.12, cr) + Math.sin(st * 2) * lerp(0.035, 0.06, cr) + rear * 0.45 + slam * 0.12);
+
+    // Torso.
+    const bob = Math.abs(Math.sin(ph)) * 0.09 * run;
+    b.hips.position.y = rest.hips.y - 0.07 + bob * (1 - sw) - s.gallop * 0.22 - s.hurt * 0.08 + s.air * 0.05 + breathe * 0.008 + rear * 0.12 - slam * 0.14;
+    b.hips.position.z = slam * 0.3 - rear * 0.14;
+    b.hips.rotation.set(0.1 + run * 0.16 * Math.sign(s.vz || 1) + s.gallop * 0.75 - s.roar * 0.18, Math.sin(ph) * 0.14 * run, Math.cos(ph) * 0.07 * run - s.vx * 0.012);
+    b.spine.rotation.set(0.05 + s.gallop * 0.2 + breathe * 0.012, -Math.sin(ph) * 0.1 * run, 0);
+    b.chest.rotation.set(0.02 - s.fireR * 0.02 + s.fireL * -0.1, -Math.sin(ph) * 0.08 * run + s.fireL * 0.12, 0);
+    b.neck.rotation.set(-0.12 - s.gallop * 0.5 - s.roar * 0.2, 0, 0);
+    const shake = s.roar > 0 ? Math.sin(t * 46) * 0.05 * s.roar : 0;
+    b.head.rotation.set(-0.02 - s.gallop * 0.45 - s.roar * 0.12 - run * 0.12, shake, Math.sin(t * 0.9) * 0.03);
+    const mouth = Math.max(s.roar, s.hurt, hero ? 1 : 0, (o.fire ? 0.75 : 0) + Math.sin(t * 23) * 0.04 * s.fireR, 0.3 + breathe * 0.06);
+    s.mouth = damp(s.mouth, mouth, 14, dt);
+    b.jaw.rotation.x = (1 - Math.max(s.mouth, rake)) * -0.36 + s.roar * 0.15 + rake * 0.22;
+    if (sw > 0.001) {
+      // Lying on the water, rolling towards the pulling paw; the neck holds the head up and level.
+      const lie = lerp(0.5, 1.2, cr);
+      const roll = Math.sin(st) * lerp(0.05, 0.24, cr);
+      const mix = (r, x, y, z) => r.set(lerp(r.x, x, sw), lerp(r.y, y, sw), lerp(r.z, z, sw));
+      mix(b.hips.rotation, lie * 0.8, roll * 0.6, 0);
+      mix(b.spine.rotation, lie * 0.12, roll * 0.4, 0);
+      mix(b.chest.rotation, lie * 0.08, roll * 0.3, 0);
+      mix(b.neck.rotation, lie * -0.5, roll * -0.6, 0);
+      mix(b.head.rotation, lie * -0.48, shake - s.turn * 0.8, roll * 0.5);
+      b.hips.quaternion.premultiply(_q.setFromAxisAngle(UP, s.turn * sw));
+    }
+    if (rake) {
+      const twist = this.lead * (rear * 0.16 - slam * 0.3);
+      const drive = slam * (1 - s.swim * 0.85); // already lying down when swimming
+      b.hips.rotation.x += drive * 0.34 - rear * 0.3;
+      b.spine.rotation.x += drive * 0.26 - rear * 0.16;
+      b.chest.rotation.x += drive * 0.26 - rear * 0.28;
+      b.chest.rotation.y += twist;
+      b.neck.rotation.x -= drive * 0.36 - rear * 0.12;
+      b.head.rotation.x -= drive * 0.3 - rear * 0.16;
+      b.head.rotation.y -= twist * 0.7;
+    }
+    if (hero) {
+      b.hips.rotation.set(0.16, -0.06, -0.03);
+      b.spine.rotation.set(0.08, 0.05, 0.02);
+      b.neck.rotation.set(-0.08, 0.1, 0);
+      b.head.rotation.set(0.0 + breathe * 0.02, -0.12, -0.07 + shake);
+      b.jaw.rotation.x = 0.16 + Math.sin(t * 3.1) * 0.03;
+    }
+    this.group.updateWorldMatrix(true, false);
+    b.hips.updateWorldMatrix(false, true);
+
+    // Legs: the stride follows the direction of travel, even when strafing.
+    const ux = speed > 0.1 ? s.vx / speed : 0;
+    const uz = speed > 0.1 ? s.vz / speed : 0;
+    for (const [side, x, off] of [['L', 1, 0], ['R', -1, Math.PI]]) {
+      const c = ph + off;
+      const stride = Math.sin(c) * 0.46 * run;
+      const lift = Math.max(0, Math.cos(c)) * 0.34 * run;
+      const foot = V(0.39 * x + ux * stride, 0.14 + lift, uz * stride - 0.02);
+      if (!run) foot.z += x * 0.08;
+      foot.lerp(V(0.36 * x, 0.42 + x * 0.1, -0.25 * x + 0.05), s.air);
+      // Braced for the slam: lead foot forward, the other dug in behind.
+      foot.z += slam * (x === this.lead ? 0.42 : -0.3) * (1 - s.swim);
+      const kick = Math.sin(st * 2 + off);
+      _a.set(0.33 * x, 0.32 + kick * 0.12, -0.3 + Math.cos(st * 2 + off) * 0.2).lerp(_b.set(0.28 * x, 0.96 + kick * 0.3, -0.8), cr);
+      foot.lerp(_a.applyAxisAngle(UP, s.turn), sw);
+      if (hero) foot.set(x > 0 ? 0.55 : -0.42, x > 0 ? 0.42 + breathe * 0.015 : 0.14, x > 0 ? 0.62 : -0.45);
+      this.rig.reach(`leg${side}`, foot, _a.set(x * 0.25, 0.1, 1).lerp(_b.set(x * 0.3, -1, 0.1), sw * cr));
+      b[`foot${side}`].rotateX(hero && x > 0 ? -0.55 : lift * 1.3 + s.air * 0.5 * (1 - sw) + sw * lerp(1, 2.1, cr));
+    }
+
+    // Arms: cannons forward, with recoil, claw swipe and gallop overrides.
+    const aimY = Math.sin(o.aimPitch ?? 0);
+    for (const [side, x] of [['R', -1], ['L', 1]]) {
+      const recoil = side === 'R' ? s.fireR * (0.05 + Math.sin(t * 60) * 0.012) : s.fireL ** 2 * 0.34;
+      const up = side === 'R' ? s.fireR : Math.min(1, s.fireL * 2);
+      const hand = V(
+        (0.8 + up * 0.14) * x,
+        1.36 + up * 0.24 + aimY * 0.75 + Math.sin(ph + (x > 0 ? Math.PI : 0)) * 0.1 * run * (1 - up) + breathe * 0.012,
+        0.66 + up * 0.24 - recoil + Math.sin(ph + (x > 0 ? Math.PI : 0)) * 0.16 * run * (1 - up),
+      );
+      hand.lerp(V(0.42 * x, 0.25 + Math.abs(Math.sin(ph)) * 0.2, 1.0 + Math.sin(ph * 1.2 + x) * 0.35), s.gallop);
+      if (sw > 0.001) {
+        // Reach, pull down and under, then recover wide over the water.
+        const a = st + (x > 0 ? 0 : Math.PI);
+        const pull = Math.sin(a), reach = Math.cos(a);
+        _a.set((0.5 - pull * 0.1) * x, 1.05 - pull * 0.2, 1.05 + reach * 0.28);
+        _b.set((0.52 - pull * (pull < 0 ? 0.5 : 0.2)) * x, 1.12 - pull * (pull < 0 ? 0.78 : 0.75), 1.12 + reach * 0.75);
+        hand.lerp(_a.lerp(_b, cr).applyAxisAngle(UP, s.turn), sw * (1 - up));
+        hand.lerp(_b.set(0.62 * x, 1.62 + aimY * 0.75, 1.6 - recoil), sw * up);
+      }
+      hand.lerp(V(0.98 * x, 2.0, 0.35), s.roar * 0.8);
+      const k = step(ct, 0.075, 0.185);
+      if (rake) {
+        bezier(RAKE, k, _a);
+        // The lead paw crosses above and ahead of the other.
+        const over = x === this.lead ? k : -k;
+        hand.lerp(_a.set(_a.x * x, _a.y + over * 0.14, _a.z + over * 0.14), rake);
+      }
+      if (hero) hand.copy(side === 'R' ? V(-0.86, 1.22, 0.78) : V(0.98, 1.78, 0.78));
+      this.rig.reach(`arm${side}`, hand, _a.set(x, -0.55 + sw * (1 - up) * 0.75, -0.35));
+      b[`hand${side}`].rotateX(-0.25 - up * 0.2 + rake * (k * 1.7 - 0.9) + sw * (1 - up) * cr * 0.6);
+      if (hero && side === 'L') b.handL.rotation.set(-1.5, -0.75, 0.1, 'YXZ');
+      const c = this[`cannon${side}`];
+      if (c) {
+        // Cannons stay level with the aim regardless of the arm, unless it is swinging.
+        c.parent.updateWorldMatrix(true, false);
+        _q.setFromRotationMatrix(_m.extractRotation(c.parent.matrixWorld)).invert();
+        _g.setFromRotationMatrix(_m.extractRotation(this.group.matrixWorld));
+        _e.set(-(o.aimPitch ?? 0), 0, 0);
+        if (hero) _e.set(side === 'R' ? 0.24 : -0.2, side === 'R' ? 0.62 : 0.72, 0, 'YXZ');
+        c.quaternion.copy(_q.multiply(_g).multiply(_h.setFromEuler(_e)));
+        c.quaternion.slerp(c.userData.along, Math.max(rake, sw) * (1 - up));
+        c.position.copy(c.userData.home ??= c.position.clone());
+        c.translateZ(-recoil);
+      }
+    }
+    this.uniforms.uFlash.value = s.hurt * 0.5;
+    if (this.core) this.core.material.color.set('#4fdcff').multiplyScalar(1.8 + Math.sin(t * 5) * 0.4 + s.fireR * 1.5);
+  }
+}
+const _q = new THREE.Quaternion(), _g = new THREE.Quaternion(), _h = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const _a = V(0, 0, 0), _b = V(0, 0, 0), UP = V(0, 1, 0);
