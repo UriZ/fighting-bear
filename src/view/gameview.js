@@ -863,7 +863,7 @@ export class GameView {
     this.shake = Math.max(this.shake, boss ? 1.6 : 0.45);
     this.audio.play(boss ? 'slam' : 'hit');
     if (['orca', 'storm', 'whale'].includes(ev.kind)) this.audio.play('whale');
-    else if (boss) this.audio.play(ev.kind === 'sabre' ? 'bigcat' : 'growl', { gain: 0.3 }); // before a pounce, only a warning
+    else if (boss) this.audio.play(ev.kind === 'sabre' ? 'bigcat' : 'growl');
   }
   /** A flash of light that fades at once. */
   boom(at, power, color) {
