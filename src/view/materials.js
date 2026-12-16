@@ -150,7 +150,7 @@ export function furMaterials({ shells = 14, length = 0.1, density = 1.6, rim = '
         .replace('#include <opaque_fragment>', `
           float fres = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 2.6);
           outgoingLight += uRim * fres * (0.35 + 0.65 * depth) * smoothstep(-0.5, 0.8, normal.y + 0.4);
-          outgoingLight += vec3(1.0, 0.7, 0.55) * uFlash;
+          outgoingLight += (uFlash < 0.0 ? vec3(0.3, 0.75, 1.0) * -uFlash : vec3(1.0, 0.7, 0.55) * uFlash);
           #include <opaque_fragment>`);
     };
     m.customProgramCacheKey = () => 'fur';
@@ -182,7 +182,7 @@ export function wetMaterial({ rim = '#7fd6ff', rimPower = 0.5, roughness = 0.28 
         diffuseColor.rgb = diffuseColor.rgb * (0.8 + 0.4 * mott) + scar * 0.09;`)
       .replace('#include <opaque_fragment>', `
         float fres = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 3.0);
-        outgoingLight += uRim * fres * smoothstep(-0.6, 0.6, normal.y + 0.2) + vec3(1.0, 0.5, 0.35) * uFlash;
+        outgoingLight += uRim * fres * smoothstep(-0.6, 0.6, normal.y + 0.2) + (uFlash < 0.0 ? vec3(0.3, 0.75, 1.0) * -uFlash : vec3(1.0, 0.5, 0.35) * uFlash);
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'wet';

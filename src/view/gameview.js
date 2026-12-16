@@ -362,7 +362,7 @@ export class GameView {
         this.sparks.burst(r.a, 3, { color: ORANGE, power: 5, speed: 5, size: 0.09, life: 0.16 });
         if (ev.id || ev.block) this.sparks.burst(r.b, 6, { color: ev.id ? '#ffc27a' : '#a8ecff', power: 4, speed: 7, up: 3, size: 0.08, life: 0.35 });
         const hit = this.beasts.get(ev.id);
-        if (hit) hit.flash = Math.max(hit.flash ?? 0, 0.5);
+        if (hit) hit.flash = Math.max(hit.flash ?? 0, 0.3);
         a.play('shot');
         break;
       }
@@ -680,7 +680,9 @@ export class GameView {
       v.update(e, v.still ? 0 : dt, v.still ?? t);
       this.encase(e, v);
       v.flash = Math.max(0, (v.flash ?? 0) - rawDt * 6);
-      v.uniforms.uFlash.value = Math.max(v.flash * 0.45, e.frozen > 0 ? 0.28 : e.frost * 0.25);
+      // Above zero glows hot from a hit; below zero turns icy blue.
+      const hot = v.flash * 0.45, cold = e.frozen > 0 ? 0.3 : e.frost * 0.25;
+      v.uniforms.uFlash.value = hot > cold ? hot : -cold;
       if (e.aquatic && e.y > -1.2 && e.y < 0.4 && e.speed > 2 && Math.random() < 0.5)
         this.puffs.burst(V(e.x + Math.sin(e.yaw) * e.r, 0.02, e.z + Math.cos(e.yaw) * e.r), e.type === 'orca' ? 4 : 2, { color: '#d8ecf6', speed: 1.6, up: 2.2, size: e.type === 'orca' ? 0.26 : 0.13, life: 0.6, spread: e.r * 0.6 });
       if (e.state === 'windup' && e.type === 'shark' && Math.random() < 0.6) this.sparks.burst(V(e.x, 0.3, e.z), 1, { color: RED, power: 4, speed: 2, up: 3, size: 0.14, life: 0.4, spread: 1 });
@@ -727,6 +729,12 @@ export class GameView {
       return false;
     });
 
+    // The ice goes with whoever was inside it.
+    for (const [id, m] of this.shells)
+      if (!sim.enemies.some((e) => e.id === id)) {
+        this.scene.remove(m);
+        this.shells.delete(id);
+      }
     this.env.syncIce(sim.level, dt);
     this.showPickups(sim, t);
 

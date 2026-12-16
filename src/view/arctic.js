@@ -49,7 +49,7 @@ function hardMaterial({ hot = 3, core = 3, frost = 0.22 } = {}, flash = { value:
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.y + (grime - 0.5) * 0.3 * vMat.x + rime * 0.5, 0.06, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.x * (1.0 - rime);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * (vMat.z > 0.0 ? vMat.z * uHot : -vMat.z * uCore);')
-      .replace('#include <opaque_fragment>', 'outgoingLight += vec3(1.0, 0.5, 0.35) * uFlash;\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'outgoingLight += (uFlash < 0.0 ? vec3(0.3, 0.75, 1.0) * -uFlash : vec3(1.0, 0.5, 0.35) * uFlash);\n#include <opaque_fragment>');
   };
   m.customProgramCacheKey = () => 'hard';
   return { material: m, uniforms };
