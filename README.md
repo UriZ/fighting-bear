@@ -26,3 +26,7 @@ npm run build
 ```
 
 `src/sim` holds the game rules and runs without graphics, so tests can play whole levels. `src/view` draws it. Every push to `main` runs the tests and publishes the game to GitHub Pages.
+
+## License
+
+[MIT](LICENSE)
