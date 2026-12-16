@@ -19,6 +19,7 @@ const still = (s, type = 'wolf', z = -9) => Object.assign(s.spawn({ type, x: 0, 
 describe('weapons', () => {
   it('walking over the mega blaster picks it up and equips it', () => {
     const s = new Sim(level1);
+    s.pickups.push({ weapon: 'mega', x: 0, z: -4 });
     expect(s.weapons).toEqual(['laser']);
     run(s, 2.2, { moveZ: -1 });
     expect(s.weapons).toEqual(['laser', 'mega']);

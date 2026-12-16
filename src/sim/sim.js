@@ -7,6 +7,7 @@ import { bodyDist } from './seabeasts.js';
 import { seaHeight } from './sea.js';
 import { updateMissiles } from './missiles.js';
 import { updateBelt } from './belt.js';
+import { addCases, dropFind, giveFind, placeFinds, reaches, shakeFinds, updateFinds } from './finds.js';
 import { fireIcicle, updateSpikes } from './icicles.js';
 import { shakeIcicles, updateIcicles } from './cavebeasts.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
@@ -47,7 +48,6 @@ export class Sim {
     this.score = 0;
     this.weapons = [...weapons];
     this.weapon = this.weapons.at(-1);
-    this.pickups = (this.level.pickups ?? []).map((o, i) => ({ ...o, id: `w${i}` })).filter((o) => !(shades && o.gear === 'shades') && !(belt && o.gear === 'belt'));
     /** Infrared shades: whether he has found them, and whether they're over his eyes. */
     this.shades = shades;
     this.infrared = false;
@@ -58,6 +58,8 @@ export class Sim {
     this.sub = false;
     /** Ice falling out of the sky: `{ id, x, z, t }`. */
     this.falling = [];
+    /** What there is to find: `pickups` are out in the level, `finds` are still being carried by enemies. */
+    placeFinds(this);
     if (this.level.board) this.pickups.push({ ...this.level.board, id: 'board', board: true });
     /** Spikes in the air from the icicle gun. */
     this.spikes = [];
@@ -97,6 +99,7 @@ export class Sim {
 
   spawn(spec) {
     const e = createEnemy(this, spec);
+    giveFind(this, e);
     this.enemies.push(e);
     this.emit('spawn', { id: e.id, kind: e.type });
     return e;
@@ -120,6 +123,7 @@ export class Sim {
     this.level = buildWorld(this.source);
     const L = this.level;
     L.clock = this.time;
+    addCases(this);
     if (L.spawns && !wasActive) {
       const c = this.check;
       this.placePlayer(c ?? L.start);
@@ -402,6 +406,7 @@ export class Sim {
       p.roarCd = ROAR.cooldown;
       this.emit('roar', { r: ROAR.radius });
       if (this.level.icicles) shakeIcicles(this, p.x, p.z);
+      shakeFinds(this, p.x, p.z);
       for (const e of this.enemies) {
         if (Math.hypot(e.x - p.x, e.z - p.z) > ROAR.radius + e.r || !targetable(e)) continue;
         if (!e.def.boss) e.stun = ROAR.stun;
@@ -451,7 +456,9 @@ export class Sim {
   /** The ice ray goes through several enemies, chilling them all. */
   fireFreeze(dt, dx, dz) {
     const w = WEAPONS.freeze;
-    for (const { e } of this.trace(dx, dz, w.range, w.width).hits.slice(0, w.pierce)) {
+    const { hits, ice } = this.trace(dx, dz, w.range, w.width);
+    if (ice.block?.kind === 'case') this.damageBlock(ice.block, w.dps * 2 * dt);
+    for (const { e } of hits.slice(0, w.pierce)) {
       chill(this, e, dt);
       this.damage(e, w.dps * dt, { beam: true });
     }
@@ -466,8 +473,9 @@ export class Sim {
     const p = this.player;
     // The jet ski drifts over to meet him, so it can't be missed.
     for (const o of this.pickups) if (o.ride && Math.abs(o.z - p.z) < 14) o.x = approach(o.x, p.x, 5 * dt);
+    updateFinds(this, dt);
     this.pickups = this.pickups.filter((o) => {
-      if (Math.hypot(o.x - p.x, o.z - p.z) > (o.ride ? 3 : 1.9)) return true;
+      if (!reaches(p, o)) return true;
       if (o.board) mount(this);
       else if (o.gear === 'shades') {
         this.shades = this.infrared = true;
@@ -575,6 +583,7 @@ export class Sim {
     if (e.hp > 0) return;
     e.hp = 0;
     this.stats.kills++;
+    dropFind(this, e);
     this.emit('death', { id: e.id, kind: e.type, x: e.x, y: e.y, z: e.z, r: e.r, frozen: e.frozen > 0 });
     for (let i = 0; i < e.def.fish; i++)
       this.fish.push({ id: this.nextId++, x: e.x + (this.rng() - 0.5) * 2, y: e.y + 1, z: e.z + (this.rng() - 0.5) * 2, t: 0 });

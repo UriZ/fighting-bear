@@ -54,7 +54,7 @@ describe('the course', () => {
   });
   it('no iceberg wall stands in the lane, and the lane opens out for the whale', () => {
     const s = new Sim(level4);
-    for (const b of s.level.obstacles.slice(level4.obstacles.length + level4.bergs.length)) expect(Math.abs(b.x - courseX(s.level, b.z)) - b.r).toBeGreaterThan(laneHalf(s.level, b.z));
+    for (const b of s.level.obstacles.filter((o) => o.kind === 'berg').slice(level4.bergs.length)) expect(Math.abs(b.x - courseX(s.level, b.z)) - b.r).toBeGreaterThan(laneHalf(s.level, b.z));
     const a = level4.encounters.at(-1).arena;
     expect(laneHalf(s.level, a.z)).toBe(a.r);
     expect(laneHalf(s.level, -500)).toBe(level4.halfWidth);

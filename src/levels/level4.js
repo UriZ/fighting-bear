@@ -44,7 +44,13 @@ export const level4 = {
   ],
   /** Natural arches of ice across the lane, high overhead. */
   arches: [{ z: -108 }, { z: -318 }, { z: -548 }, { z: -748 }],
-  pickups: [{ weapon: 'mega', x: 0, z: 1 }, { weapon: 'freeze', x: -4.5, z: -1 }, { weapon: 'missile', x: 4.5, z: -1 }, { gear: 'belt', x: -7.5, z: 4 }, { gear: 'shades', x: 7.5, z: 4 }],
+  pickups: [
+    { weapon: 'freeze', ice: true, x: -6, z: -22 },
+    { weapon: 'mega', carrier: 'raider', wave: 1 },
+    { weapon: 'missile', air: [-142, -236, -300, -560], last: { x: -3, z: -858 } },
+    { gear: 'belt', carrier: 'raider', after: -240, last: { x: 3, z: -862 } },
+    { gear: 'shades', air: [-392, -478, -646, -728], last: { x: 0, z: -866 } },
+  ],
   checkpoints: [{ x: 0, z: -155 }, { x: 0, z: -290 }, { x: 0, z: -408 }, { x: 0, z: -546 }, { x: 0, z: -660 }, { x: 0, z: -780 }],
   spawns: [
     { at: -150, type: 'shark', x: -8, z: -166 }, { at: -156, type: 'shark', x: 9, z: -170 },

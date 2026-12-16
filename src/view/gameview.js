@@ -15,7 +15,7 @@ import { DiverView, EelView, createDiveGear, createSub } from './deep.js';
 import { glow, shared } from './materials.js';
 import { HEAT, createShades } from './shades.js';
 import { FLOE_TOP, SWIM_Y, surfaceAt } from '../sim/world.js';
-import { DIVE, ENEMY, STORM } from '../sim/tuning.js';
+import { DIVE, ENEMY, FIND, STORM } from '../sim/tuning.js';
 import { PenguinView, WalrusView, createGun, createSnowboard } from './arctic.js';
 import { createRng } from '../sim/math.js';
 import { courseX, rideHeight, seaHeight } from '../sim/sea.js';
@@ -37,6 +37,37 @@ const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
 const CAST = { slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 const ORANGE = '#ff8a3c', FROSTY = '#8fe9ff';
+
+/** Ice with something in it: clear in the middle, bright at the edges, and cracked through. `haloMaterial` is the warm glow inside it, the one warm thing in all that blue. */
+function caseMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: '#c9f3ff', roughness: 0.06, metalness: 0, flatShading: true, transparent: true, depthWrite: false });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHere;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHere = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHere;').replace('#include <opaque_fragment>', `
+      float edge = pow(max(0.0, 1.0 - abs(dot(normal, normalize(vViewPosition)))), 1.4);
+      // Frosted towards the ends, with pale cracks running through it.
+      float frost = smoothstep(0.75, 1.5, abs(vHere.y - 1.25)) * 0.4;
+      float n = sin(vHere.x * 3.1 + vHere.y * 2.3) + sin(vHere.y * 4.1 - vHere.z * 3.7) + sin(vHere.z * 2.9 + vHere.x * 4.3);
+      float crack = smoothstep(0.12, 0.0, abs(n)) * 0.55;
+      outgoingLight = outgoingLight * 0.25 + vec3(0.12, 0.42, 0.55) + vec3(0.5, 0.95, 1.1) * (edge * 0.9 + crack * 0.6 + frost * 0.4);
+      diffuseColor.a = clamp(0.26 + edge * 0.7 + frost + crack, 0.0, 0.95);
+      #include <opaque_fragment>`);
+  };
+  return m;
+}
+
+function haloMaterial() {
+  const n = 64, d = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      const k = Math.max(0, 1 - Math.hypot(x - n / 2 + 0.5, y - n / 2 + 0.5) / (n / 2));
+      d.set([255, 255, 255, 255 * k * k * (3 - 2 * k)], (y * n + x) * 4);
+    }
+  const map = new THREE.DataTexture(d, n, n);
+  map.magFilter = map.minFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return new THREE.SpriteMaterial({ map, color: new THREE.Color('#ff9a2e').multiplyScalar(1.6), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
+}
 
 /** Turns sim state and events into pictures and sound. */
 export class GameView {
@@ -80,6 +111,9 @@ export class GameView {
       return m;
     });
     this.iceMat = new THREE.MeshStandardMaterial({ color: '#bdf0ff', emissive: '#2a9cc4', emissiveIntensity: 0.4, roughness: 0.08, metalness: 0.1, flatShading: true, transparent: true, opacity: 0.5, depthWrite: false });
+    this.caseMat = caseMaterial();
+    this.haloMat = haloMaterial();
+    this.caseGeo = bergGeometry(createRng(11), 2.5, 2.5, 2.6, 0.72);
     this.iceGeo = bergGeometry(createRng(4), 2.5, 2.5, 2.7, 0.62);
     this.shells = new Map();
     this.pickupViews = new Map();
@@ -168,7 +202,7 @@ export class GameView {
   /** Sculpt every animal and compile every shader now, not in the middle of a fight. */
   warmUp(types = ['wolf', 'alpha', 'shark', 'orca']) {
     const extras = types.map((type) => makeBeast({ type, def: ENEMY[type] }).group);
-    extras.push(new THREE.Mesh(this.iceGeo, this.iceMat));
+    extras.push(new THREE.Mesh(this.iceGeo, this.iceMat), new THREE.Mesh(this.caseGeo, this.caseMat), new THREE.Sprite(this.haloMat));
     const ring = ['wave', 'mark'];
     ring.forEach((k) => this.rings.add(0, 0, 0, 1, 0.01, '#fff', k));
     const spare = this.env.warmIce();
@@ -500,6 +534,11 @@ export class GameView {
         a.play('pickup');
         break;
       case 'equip': a.play('equip'); break;
+      case 'hint':
+        if (ev.how === 'ice') hud.banner('Frozen solid', 'Shoot or claw the ice to get it out');
+        else hud.banner('Look up!', 'Roar to shake it loose');
+        break;
+      case 'drop': this.sparks.burst(V(ev.x, ev.y + 1.2, ev.z), 40, { color: ORANGE, power: 4, speed: 5, up: 5, size: 0.1, life: 0.8 }); a.play('equip'); break;
       case 'beltPress': this.bear.trigger('press'); a.play('press'); break;
       case 'pulse':
         this.boom(at.clone().setY(p.y + 1.4), 26, '#ffe9a0');
@@ -1197,11 +1236,101 @@ export class GameView {
     const shiver = e.frozen < 0.8 ? Math.sin(shared.uTime.value * 70) * 0.04 : 0;
     m.position.set(e.x + shiver, e.y - (e.aquatic ? 0.9 * e.r : 0.15), e.z);
   }
+  /** The model for something to find, made the first time it's seen. */
+  pickupView(o) {
+    let v = this.pickupViews.get(o.id);
+    if (!v) {
+      v = o.gear === 'sub' ? createSub() : o.gear === 'belt' ? createBelt() : o.gear ? createShades() : o.weapon === 'missile' ? createPod() : createGun(o.weapon);
+      v.userData.size = o.gear === 'sub' ? 1.45 : o.gear === 'belt' ? 1.1 : o.gear ? 2.1 : 1.25;
+      this.pickupViews.set(o.id, v);
+      this.scene.add(v);
+    }
+    v.visible = true;
+    v.scale.setScalar(v.userData.size);
+    return v;
+  }
+  twinkle(o, x, y, z, n = 0.3) {
+    if (Math.random() < n) this.sparks.burst(V(x, y, z), 1, { color: o.gear === 'belt' ? SHOCK : o.gear ? RED : ['freeze', 'icicle'].includes(o.weapon) ? FROSTY : ORANGE, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
+  }
+  /** Things he has to work for: frozen in ice, up in the roof, out past a jump, or carried by an enemy. */
+  showHidden(sim, t, live) {
+    const block = (o, x, y, z, sx, sy, sz) => {
+      const id = `ice-${o.id}`;
+      live.add(id);
+      let m = this.pickupViews.get(id);
+      if (!m) {
+        this.pickupViews.set(id, (m = new THREE.Mesh(this.caseGeo, this.caseMat)));
+        m.renderOrder = 30;
+        this.scene.add(m);
+      }
+      m.scale.set(sx, sy, sz);
+      m.position.set(x, y, z);
+      live.add(`halo-${o.id}`);
+      let h = this.pickupViews.get(`halo-${o.id}`);
+      if (!h) {
+        this.pickupViews.set(`halo-${o.id}`, (h = new THREE.Sprite(this.haloMat)));
+        h.renderOrder = 29;
+        this.scene.add(h);
+      }
+      const at = this.pickupViews.get(o.id).position;
+      h.position.copy(at);
+      h.scale.setScalar(3.4 + Math.sin(t * 2.6) * 0.35);
+      return m;
+    };
+    for (const o of sim.pickups) {
+      if (!o.air && !o.fly && !o.roof && !o.ice) continue;
+      live.add(o.id);
+      const v = this.pickupView(o);
+      if (o.ice) {
+        const c = sim.level.obstacles.find((q) => q.find === o);
+        if (!c) continue;
+        // Each hit rattles it, and the more it has taken the more it shakes.
+        v.userData.hit = c.hp < (v.userData.hp ?? c.hp) ? 1 : Math.max(0, (v.userData.hit ?? 0) - 0.12);
+        v.userData.hp = c.hp;
+        const k = v.userData.hit * (0.04 + 0.1 * (1 - c.hp / c.maxHp)), x = o.x + (Math.random() - 0.5) * k, z = o.z + (Math.random() - 0.5) * k;
+        v.position.set(x, c.y + 1.4, z);
+        v.rotation.set(-0.3, 0.7 + Math.sin(t * 0.7) * 0.5, 0.15, 'YXZ');
+        v.scale.setScalar(v.userData.size * 1.25);
+        block(o, x, c.y - 0.15, z, 1.12, 1.2, 1.05).rotation.y = o.x;
+        this.twinkle(o, o.x + Math.sin(t * 2) * 1.3, c.y + 1.2, o.z + Math.cos(t * 2) * 1.3, 0.4);
+        continue;
+      }
+      if (o.roof) {
+        const top = roofAt(this.level, o.x, o.z) - 2.6, down = surfaceAt(this.world, o.x, o.z).height + 1.4, f = Math.min(1, (o.fall || 0) / FIND.fall);
+        const y = top + (down - top) * f * f;
+        v.position.set(o.x, y, o.z);
+        v.rotation.set(-0.3, t * 0.6, 0, 'YXZ');
+        v.scale.setScalar(v.userData.size * 1.3);
+        block(o, o.x, y + 2.4, o.z, 0.95, 1.65, 0.95).rotation.set(Math.PI, 0.5, 0);
+        this.twinkle(o, o.x, y - 1.6, o.z, 0.5);
+        continue;
+      }
+      v.scale.setScalar(v.userData.size * (o.air ? 1.5 : 1));
+      v.position.set(o.x, o.y + (o.air ? Math.sin(t * 2.4) * 0.2 : 0), o.z);
+      v.rotation.set(-0.25, t * (o.fly ? 6 : 1.8), 0, 'YXZ');
+      this.twinkle(o, o.x, v.position.y, o.z, 0.8);
+    }
+    // Built at the start of the level, not in the middle of a fight, and kept out of sight until someone turns up with it.
+    for (const o of sim.finds) {
+      live.add(o.id);
+      this.pickupView(o).visible = false;
+    }
+    for (const e of sim.enemies) {
+      const o = e.carries;
+      if (!o || e.hp <= 0) continue;
+      live.add(o.id);
+      const v = this.pickupView(o), y = Math.max(e.y, e.aquatic && !this.env.deep ? -0.4 : -99) + e.def.center + e.r + 1.1;
+      v.position.set(e.x, y + Math.sin(t * 3) * 0.1, e.z);
+      v.rotation.set(-0.25, t * 2.2, 0, 'YXZ');
+      this.twinkle(o, e.x, y, e.z, 0.5);
+    }
+  }
   /** Weapons and the snowboard wait in a pool of light, turning slowly. */
   showPickups(sim, t) {
     const live = new Set();
     this.board.userData.waiting = false;
     for (const o of sim.pickups) {
+      if (o.air || o.fly || o.roof || o.ice) continue;
       const y = this.env.deep ? DIVE.cruise - 0.3 : surfaceAt(this.world, o.x, o.z).height;
       if (o.board) {
         this.board.visible = this.board.userData.waiting = true;
@@ -1212,17 +1341,12 @@ export class GameView {
         continue;
       }
       live.add(o.id);
-      let v = this.pickupViews.get(o.id);
-      if (!v) {
-        v = o.gear === 'sub' ? createSub() : o.gear === 'belt' ? createBelt() : o.gear ? createShades() : o.weapon === 'missile' ? createPod() : createGun(o.weapon);
-        v.scale.setScalar(o.gear === 'sub' ? 1.45 : o.gear === 'belt' ? 1.1 : o.gear ? 2.1 : 1.25);
-        this.pickupViews.set(o.id, v);
-        this.scene.add(v);
-      }
+      const v = this.pickupView(o);
       v.position.set(o.x, y + 1.35 + Math.sin(t * 2.2 + o.x) * 0.14, o.z);
       v.rotation.set(-0.25, t * 1.3, 0, 'YXZ');
-      if (Math.random() < 0.3) this.sparks.burst(V(o.x, y + 0.3, o.z), 1, { color: o.gear === 'belt' ? SHOCK : o.gear ? RED : ['freeze', 'icicle'].includes(o.weapon) ? FROSTY : ORANGE, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
+      this.twinkle(o, o.x, y + 0.3, o.z);
     }
+    this.showHidden(sim, t, live);
     for (const [id, v] of this.pickupViews)
       if (!live.has(id)) {
         this.scene.remove(v);

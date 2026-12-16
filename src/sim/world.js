@@ -76,7 +76,7 @@ function buildSlope(level) {
   blocks.forEach((b, i) => Object.assign(b, { id: i + 1, maxHp: b.hp, y: snowHeight(level, b.x, b.z) }));
   return {
     ...level, obstacles: blocks, cracks: [], holes: [], floes: [],
-    pickups: level.pickups.map(place), spawns: level.spawns.map(place), checkpoints: level.checkpoints.map(place), board: place(level.board),
+    spawns: level.spawns.map(place), checkpoints: level.checkpoints.map(place), board: place(level.board),
   };
 }
 

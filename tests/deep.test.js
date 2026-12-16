@@ -36,7 +36,7 @@ describe('Under the Ice', () => {
         expect(hi - lo, `${x},${z}`).toBeGreaterThan(7);
         expect(DIVE.cruise).toBeGreaterThan(lo);
       }
-    const spots = [level3.start, level3.home, ...level3.pickups, ...level3.encounters.flatMap((e) => [e.checkpoint, ...e.waves.flat()])];
+    const spots = [level3.start, level3.home, ...level3.pickups.filter((o) => !o.carrier), ...level3.encounters.flatMap((e) => [e.checkpoint, ...e.waves.flat()])];
     for (const q of spots) for (const o of level3.obstacles) expect(Math.hypot(q.x - o.x, q.z - o.z), `${q.x},${q.z}`).toBeGreaterThan(o.r + 2);
     expect(seabedHeight(level3, 40, -50)).toBeGreaterThan(8); // valley walls
   });

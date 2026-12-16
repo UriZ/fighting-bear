@@ -166,14 +166,6 @@ describe('heat-seeking missiles', () => {
     for (const b of birds) expect(hit).toContain(b.id);
     expect(top).toBeLessThan(7);
   });
-  it('wait on solid ground in every level', () => {
-    for (const level of LEVELS) {
-      const s = new Sim(level);
-      const o = s.pickups.find((q) => q.weapon === 'missile');
-      expect(surfaceAt(s.level, o.x, o.z).kind, level.id).toBe('land');
-      for (const q of s.pickups) if (q !== o) expect(Math.hypot(q.x - o.x, q.z - o.z)).toBeGreaterThan(3.8);
-    }
-  });
 });
 
 describe('missile models', () => {

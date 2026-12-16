@@ -20,9 +20,12 @@ export const level3 = {
     { x: -9, z: -228, r: 1.7 }, { x: 9, z: -244, r: 1.7 },
   ],
   pickups: [
-    { weapon: 'mega', x: 0, z: -5 }, { gear: 'shades', x: -5, z: -4 }, { weapon: 'freeze', x: 5, z: -4 },
-    { weapon: 'missile', x: -4.5, z: -76 }, { gear: 'belt', x: 4.5, z: -76 },
+    { weapon: 'mega', ice: true, x: 7, z: -12 },
+    { weapon: 'freeze', carrier: 'diver', wave: 1 },
     { gear: 'sub', x: 0, z: -80 },
+    { gear: 'belt', carrier: 'eel', wave: 1 },
+    { gear: 'shades', ice: true, x: 10, z: -148 },
+    { weapon: 'missile', carrier: 'hunter', wave: 1 },
   ],
   encounters: [
     {

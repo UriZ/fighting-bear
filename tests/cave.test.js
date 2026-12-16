@@ -87,8 +87,8 @@ describe('the icicle gun', () => {
   it('is found after the first hall', () => {
     const s = new Sim(level5);
     s.cleared = 1;
-    s.placePlayer({ x: 0, z: -66 });
-    run(s, 0.5, { moveZ: -1 });
+    s.placePlayer({ x: 0, z: -68 });
+    run(s, 1, { moveZ: -1, roar: true });
     expect(s.weapons).toContain('icicle');
     expect(s.weapon).toBe('icicle');
   });

@@ -12,8 +12,10 @@ export function fireIcicle(sim, dt, p) {
   p.shotT = w.gap;
   const e = hits[0]?.e, y = p.y + 1.5, d = Math.max(3, hits[0]?.along ?? 20);
   const side = (sim.nextId % 2 ? 1 : -1) * 0.12;
+  // Nose against the ice, the barrel is already inside it: start further back so the spike still hits.
+  const out = Math.min(1.6, Math.max(0, rayHit(sim.level, p.x, p.z, dx, dz, 1.6).dist - 0.05));
   sim.spikes.push({
-    id: sim.nextId++, target: e?.id ?? 0, x: p.x + dx * 1.6 + dz * side, y, z: p.z + dz * 1.6 - dx * side,
+    id: sim.nextId++, target: e?.id ?? 0, x: p.x + dx * out + dz * side, y, z: p.z + dz * out - dx * side,
     vx: dx * w.speed + (p.riding ? p.vx : 0), vy: e ? ((e.y + e.def.center - y) / d) * w.speed : 0, vz: dz * w.speed + (p.riding ? p.vz : 0), t: 0,
   });
   sim.emit('spike', { x: p.x + dx * 1.6, y, z: p.z + dz * 1.6 });

@@ -14,13 +14,15 @@ export function stickVector(dx, dy, radius = RADIUS) {
 }
 
 /** The enemy a thumb most likely means: the nearest, but loyal to `current` so the beam doesn't flicker. */
-export function pickTarget(enemies, p, current) {
+export function pickTarget(enemies, p, current, cases = []) {
   let best = null, score = LOCK_RANGE;
   for (const e of enemies) {
     if (!targetable(e)) continue;
     const d = Math.hypot(e.x - p.x, e.z - p.z) * (e.id === current ? 0.7 : 1);
     if (d < score) [best, score] = [e, d];
   }
+  // With nobody to fight, he means the ice that something is frozen in.
+  if (!best) for (const o of cases) if (Math.hypot(o.x - p.x, o.z - p.z) < 16) return o;
   return best;
 }
 
@@ -113,7 +115,7 @@ export class Touch {
     const p = sim.player;
     if (this.dir) return { x: p.x + this.dir.x * 14, z: p.z + this.dir.z * 14 };
     this.attack = this.firing ? LINGER : Math.max(0, this.attack - dt);
-    const e = this.attack > 0 ? pickTarget(sim.enemies, p, this.lock) : null;
+    const e = this.attack > 0 ? pickTarget(sim.enemies, p, this.lock, sim.level.obstacles.filter((o) => o.kind === 'case')) : null;
     this.lock = e?.id ?? 0;
     return e && { x: e.x, z: e.z };
   }

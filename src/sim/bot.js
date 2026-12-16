@@ -21,6 +21,9 @@ export function botInput(sim) {
     gx = c.x + Math.sin(a) * 5;
     gz = c.z + Math.cos(a) * 5;
   } else if (enc) gz = enc.triggerZ - 3;
+  // Between fights, go and get whatever is in reach.
+  const prize = sim.active || p.riding ? null : sim.pickups.filter((o) => !o.air && (!enc || o.z > enc.gateZ + 1.7) && Math.abs(o.z - p.z) < 60).sort((a, b) => b.z - a.z)[0];
+  if (prize) [gx, gz] = [prize.x, prize.z];
   const gd = Math.hypot(gx - p.x, gz - p.z);
   if (gd > 0.5) {
     input.moveX = (gx - p.x) / gd;
@@ -33,6 +36,12 @@ export function botInput(sim) {
   }
   input.aimX = gx;
   input.aimZ = gz;
+  if (prize?.ice && gd < 13) {
+    input.fire = p.heat < 0.93;
+    input.weapon = 'laser';
+    if (gd < 3) input.claw = true;
+    if (gd < 6) input.moveX = input.moveZ = 0;
+  } else if (prize?.roof && gd < 4) input.roar = true;
 
   if (p.riding && sim.active) {
     // Round the whale, off the marks, and over his wave.

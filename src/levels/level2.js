@@ -39,7 +39,13 @@ export const level2 = {
     { x: -5, z: -1004, r: 1.6 }, { x: 6, z: -1012, r: 1.6 },
     { x: -8, z: -1150, r: 1.6 }, { x: 8, z: -1172, r: 1.6 },
   ],
-  pickups: [{ weapon: 'freeze', x: 0, z: 1 }, { weapon: 'mega', x: 0, z: -6 }, { gear: 'shades', x: 4.5, z: -3 }, { weapon: 'missile', x: -4.5, z: -3 }, { gear: 'belt', x: 4.5, z: -10 }],
+  pickups: [
+    { weapon: 'mega', ice: true, x: -5, z: -4 },
+    { weapon: 'freeze', air: [-128, -162, -436, -488], last: { x: -3, z: -1124 } },
+    { gear: 'belt', carrier: 'penguin', after: -215, last: { x: 3, z: -1120 } },
+    { gear: 'shades', air: [-378, -534, -728, -826], last: { x: 0, z: -1122 } },
+    { weapon: 'missile', carrier: 'walrus', after: -700, last: { x: 0, z: -1118 } },
+  ],
   checkpoints: [{ x: 0, z: -200 }, { x: 0, z: -350 }, { x: 0, z: -550 }, { x: 0, z: -700 }, { x: 0, z: -880 }, { x: 0, z: -1000 }],
   // Riders and roadblocks: they appear once the bear passes `at`.
   spawns: [

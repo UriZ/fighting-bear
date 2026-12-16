@@ -19,6 +19,8 @@ An armoured polar bear fights wolves, sharks and an armed orca to get home to hi
 | Swim up, swim down | Space, C |
 | Pause, sound | P, M |
 
+Weapons have to be earned: some are frozen in ice, some are carried by enemies, some float beyond a jump, and one is stuck in a cave roof.
+
 On the snowboard and the jet ski: left and right steer, down brakes, Space jumps. In the air, hold left or right to spin, up or down to flip, and press E to grab the board.
 
 On phones and tablets: the left thumb moves, the right thumb fights. Hold Fire to shoot the nearest enemy, or drag it to aim.

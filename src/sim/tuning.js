@@ -61,6 +61,9 @@ export const ROAR = { radius: 10, stun: 2.2, cooldown: 10, damage: 8 };
 export const BELT = { windup: 0.2, cooldown: 11, radius: 21, speed: 36, stun: 4.5, bossStun: 2.4, damage: 12 };
 export const FISH = { heal: 9, life: 14 };
 
+/** Things to find. A case is the block of ice round one; `airOut` and `airUp` place one past the lip of a ramp. */
+export const FIND = { caseR: 1.25, caseHp: 110, airOut: 6, airUp: 3.6, shake: 11, fall: 0.6, hint: 13 };
+
 export const ICE = {
   coverHp: 130, pillarHp: 260, bergHpPerMetre: 30, boltDamage: 14, laserDps: 55,
   /** Landings on one spot before it gives way, and how close counts as "one spot". */

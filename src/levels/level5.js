@@ -20,7 +20,13 @@ export const level5 = {
     { x: 9.5, z: -84, r: 1.7 }, { x: -9, z: -90, r: 1.8 }, { x: 4, z: -100, r: 1.5 }, { x: -6, z: -110, r: 1.6 },
     { x: -13, z: -155, r: 1.9 }, { x: 13, z: -157, r: 1.9 }, { x: -11, z: -180, r: 1.8 }, { x: 12, z: -178, r: 1.8 },
   ],
-  pickups: [{ weapon: 'mega', x: -3.5, z: 3 }, { gear: 'shades', x: 3.5, z: 3 }, { gear: 'belt', x: 0, z: -1 }, { weapon: 'missile', x: -5.5, z: -2 }, { weapon: 'icicle', x: 0, z: -68 }],
+  pickups: [
+    { weapon: 'mega', ice: true, x: -5, z: -8 },
+    { gear: 'shades', carrier: 'hooded', wave: 1 },
+    { weapon: 'icicle', roof: true, x: 0, z: -71 },
+    { gear: 'belt', carrier: 'bull' },
+    { weapon: 'missile', ice: true, x: 4.5, z: -136 },
+  ],
   encounters: [
     {
       id: 'throat',
