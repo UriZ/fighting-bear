@@ -189,9 +189,9 @@ export function updateSabre(sim, e, dt) {
         e.turned = -1;
         enter(e, next);
         if (next === 'climb') {
-          // The nearest wall, level with where he stands.
+          // The nearest wall, ahead of the bear while there is room: a leap nobody could see coming is not fair.
           const s = Math.sign(e.x) || 1;
-          jumpTo(e, s * (caveHalf(sim.level, e.z) + 0.6), clamp(e.z, a.z - 12, a.z + 12));
+          jumpTo(e, s * (caveHalf(sim.level, e.z) + 0.6), clamp(Math.min(e.z, p.z - 5), a.z - 14, a.z + 12));
           sim.emit('lunge', { id: e.id, x: e.x, z: e.z });
         } else if (next === 'roar') sim.emit('sabreRoar', { id: e.id, x: e.x, y: e.y, z: e.z });
         else if (next === 'ghost') sim.emit('vanish', { id: e.id, x: e.x, y: e.y, z: e.z });

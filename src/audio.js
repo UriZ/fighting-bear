@@ -364,6 +364,15 @@ export class Audio {
       case 'charge': t({ f: 130, f2: 1150, t: 1.1, g: 0.2, attack: 0.5 }); break;
       case 'laser': t({ f: 155, f2: 118, t: 1.9, g: 0.34, cut: 2300 }); t({ f: 311, f2: 233, t: 1.9, g: 0.18, type: 'square', cut: 1800 }); break;
       case 'whale': t({ f: 330, f2: 720, t: 0.7, g: 0.22, type: 'sine', attack: 0.15 }); t({ f: 720, f2: 190, t: 1.1, g: 0.22, type: 'sine', at: 0.65, attack: 0.1 }); break;
+      case 'bigcat':
+        // Deeper and rougher than the wolves, with a rasp that opens up and falls away.
+        for (const [f, g] of [[62, 0.5], [93, 0.34], [124.6, 0.2]]) t({ f, f2: f * 0.62, t: 1.5, g, cut: 900, attack: 0.14 });
+        n({ f: 260, f2: 900, t: 0.5, g: 0.7, q: 1.6, attack: 0.12 });
+        n({ f: 900, f2: 180, t: 1.1, g: 0.6, q: 1.4, at: 0.35, attack: 0.08 });
+        for (let i = 0; i < 16; i++) n({ f: 420 - i * 12, t: 0.05, g: 0.4 - i * 0.018, q: 2, at: 0.16 + i * 0.066 });
+        break;
+      case 'spike': n({ f: 5200, f2: 1900, t: 0.07, g: 0.2, q: 1.5 }); t({ f: 2300, f2: 620, t: 0.08, g: 0.1, type: 'triangle' }); t({ f: 170, f2: 70, t: 0.06, g: 0.22, type: 'sine' }); break;
+      case 'spikeHit': t({ f: 2900 + Math.random() * 900, f2: 1700, t: 0.12, g: 0.09, type: 'triangle' }); n({ f: 3200, f2: 900, t: 0.06, g: 0.2, q: 1.5 }); break;
       case 'eat': t({ f: 520, f2: 790, t: 0.1, g: 0.14, type: 'triangle' }); t({ f: 790, f2: 1050, t: 0.13, g: 0.14, type: 'triangle', at: 0.09 }); break;
       case 'shot': t({ f: 1500, f2: 190, t: 0.09, g: 0.2, type: 'square', cut: 4200 }); n({ f: 3400, f2: 700, t: 0.07, g: 0.22 }); t({ f: 150, f2: 60, t: 0.07, g: 0.3, type: 'sine' }); break;
       case 'press': n({ f: 2200, t: 0.04, g: 0.4, q: 3, at: 0.17 }); t({ f: 180, f2: 900, t: 0.2, g: 0.14, type: 'square', cut: 2500, attack: 0.08 }); break;

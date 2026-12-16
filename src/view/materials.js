@@ -119,14 +119,49 @@ function strandTexture() {
 let strands;
 
 /**
+ * A snow leopard's markings, worked out in 3D so they wrap round him without seams. `aCoat.x` is how strong they are,
+ * `aCoat.y` goes from solid spots (0) to open rosettes (1). Also frost along his back, and melting into the snow (`uGhost`).
+ */
+const COAT = /* glsl */ `
+  varying vec2 vCoat; uniform float uGhost;
+  vec3 h33(vec3 p) { return fract(sin(vec3(dot(p, vec3(127.1, 311.7, 74.7)), dot(p, vec3(269.5, 183.3, 246.1)), dot(p, vec3(113.5, 271.9, 124.6)))) * 43758.5453); }
+  vec2 cell3(vec3 p) {
+    vec3 i = floor(p - 0.5); float best = 9.0, id = 0.0;
+    for (int k = 0; k < 8; k++) {
+      vec3 c = i + vec3(float(k & 1), float((k >> 1) & 1), float((k >> 2) & 1)), h = h33(c), o = c + 0.5 + (h - 0.5) * 0.62 - p;
+      float d = dot(o, o);
+      if (d < best) { best = d; id = h.x; }
+    }
+    return vec2(sqrt(best), id);
+  }
+  vec3 markings(vec3 base, float clump) {
+    vec3 c = base;
+    if (vCoat.x > 0.02) {
+      float ink = 0.0, open = smoothstep(0.5, 0.75, vCoat.y + (clump - 0.5) * 0.15);
+      if (open > 0.0) {
+        vec2 r = cell3(vRest * vec3(8.2, 9.0, 7.4) + clump * 0.35);
+        ink = smoothstep(0.17, 0.25, r.x) * (1.0 - smoothstep(0.36, 0.45, r.x)) * smoothstep(0.24, 0.42, clump + r.y * 0.35);
+        ink = max(ink, (1.0 - smoothstep(0.1, 0.2, r.x)) * step(0.72, r.y));
+        c = mix(c, c * vec3(0.8, 0.72, 0.62), (1.0 - smoothstep(0.2, 0.32, r.x)) * 0.7 * vCoat.x * open);
+      }
+      if (open < 1.0) {
+        vec2 s = cell3(vRest * (vCoat.y < 0.3 ? 19.0 : 10.5) + clump * 0.4);
+        ink = mix(1.0 - smoothstep(0.27, 0.4, s.x + (clump - 0.5) * 0.1), ink, open);
+      }
+      c = mix(c, vec3(0.012, 0.01, 0.012), ink * vCoat.x);
+    }
+    return mix(c, vec3(0.85, 0.92, 1.0), smoothstep(0.8, 1.0, vRestN.y) * smoothstep(0.55, 0.85, clump) * 0.35);
+  }`;
+
+/**
  * Skin plus `shells` layers of fur. Returns the materials and a per-character
  * uniform set (flash for hits, rim colour).
  */
-export function furMaterials({ shells = 14, length = 0.1, density = 1.6, rim = '#8fd8ff', rimPower = 0.55, root = 0.42, droop = 0.35 }) {
+export function furMaterials({ shells = 14, length = 0.1, density = 1.6, rim = '#8fd8ff', rimPower = 0.55, root = 0.42, droop = 0.35, coat = false }) {
   strands ??= strandTexture();
   const uniforms = {
     uFlash: { value: 0 }, uRim: { value: new THREE.Color(rim).multiplyScalar(rimPower) }, uLen: { value: length },
-    uDensity: { value: density }, uStrands: { value: strands }, uRoot: { value: root }, uDroop: { value: droop },
+    uDensity: { value: density }, uStrands: { value: strands }, uRoot: { value: root }, uDroop: { value: droop }, uGhost: { value: 0 },
   };
   const make = (shell) => {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
@@ -135,9 +170,9 @@ export function furMaterials({ shells = 14, length = 0.1, density = 1.6, rim = '
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
           attribute float aFur; uniform float uShell, uLen, uDroop, uTime;
-          varying vec3 vRest, vRestN; varying float vFur;`)
+          varying vec3 vRest, vRestN; varying float vFur; ${coat ? 'attribute vec2 aCoat; varying vec2 vCoat;' : ''}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vRest = position; vRestN = normal; vFur = aFur;
+          vRest = position; vRestN = normal; vFur = aFur; ${coat ? 'vCoat = aCoat;' : ''}
           float lift = uShell * uLen * aFur;
           transformed += normal * lift;
           float sway = sin(uTime * 2.6 + position.x * 5.0 + position.y * 4.0);
@@ -149,20 +184,22 @@ export function furMaterials({ shells = 14, length = 0.1, density = 1.6, rim = '
           vec2 triplanar(float k) {
             vec3 w = pow(abs(normalize(vRestN)), vec3(6.0)); w /= w.x + w.y + w.z;
             return texture2D(uStrands, vRest.zy * k).rg * w.x + texture2D(uStrands, vRest.xz * k).rg * w.y + texture2D(uStrands, vRest.xy * k).rg * w.z;
-          }`)
+          } ${coat ? COAT : ''}`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec2 strand = triplanar(uDensity);
           float clump = triplanar(uDensity * 0.17).g;
           if (uShell > 0.0 && (vFur < 0.03 || strand.r * (0.72 + 0.56 * clump) < uShell * 0.92 + 0.02)) discard;
+          ${coat ? `if (uGhost > 0.0 && fract(52.98 * fract(dot(floor(gl_FragCoord.xy), vec2(0.0671, 0.00584)))) < uGhost) discard;
+          diffuseColor.rgb = markings(diffuseColor.rgb, clump);` : ''}
           float depth = mix(uShell, 1.0, 1.0 - smoothstep(0.0, 0.3, vFur));
           diffuseColor.rgb *= mix(uRoot, 1.0, pow(max(depth, 0.0), 0.8)) * (0.88 + 0.24 * clump);`)
         .replace('#include <opaque_fragment>', `
           float fres = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 2.6);
-          outgoingLight += uRim * fres * (0.35 + 0.65 * depth) * smoothstep(-0.5, 0.8, normal.y + 0.4);
+          outgoingLight += uRim * fres * (0.35 + 0.65 * depth) * smoothstep(-0.5, 0.8, normal.y + 0.4)${coat ? ' * (0.12 + 0.88 * smoothstep(0.0, 0.3, diffuseColor.g))' : ''};
           outgoingLight += (uFlash < 0.0 ? vec3(0.3, 0.75, 1.0) * -uFlash : vec3(1.0, 0.7, 0.55) * uFlash);
           #include <opaque_fragment>`);
     };
-    m.customProgramCacheKey = () => 'fur';
+    m.customProgramCacheKey = () => `fur${coat}`;
     return m;
   };
   const layers = [];

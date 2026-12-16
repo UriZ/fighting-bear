@@ -5,6 +5,11 @@ import { bergGeometry, createEnvironment, createReflections } from './environmen
 import { Beam, Lightning, Particles, Rings, Slash } from './effects.js';
 import { createDeep } from './deepworld.js';
 import { createSea } from './seaworld.js';
+import { createCave, roofAt } from './caveworld.js';
+import { caveHalf } from '../sim/cave.js';
+import { SabreView } from './sabre.js';
+import { SealView } from './seals.js';
+import { Spikes } from './spikes.js';
 import { Wake, WhaleView, createJetski } from './leviathan.js';
 import { DiverView, EelView, createDiveGear, createSub } from './deep.js';
 import { glow, shared } from './materials.js';
@@ -25,11 +30,11 @@ const HERO = { x: 1.35, z: -117.2 };
 const damp = THREE.MathUtils.damp;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-const BEASTS = { penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView };
+const BEASTS = { penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView };
 const makeBeast = (e) => (BEASTS[e.type] ? new BEASTS[e.type](e) : createBeast(e));
 /** Scenery for each kind of level, and the animals to sculpt before its first fight. */
-const BUILD = { deep: createDeep, ocean: createSea };
-const CAST = { slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'] };
+const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
+const CAST = { slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 const ORANGE = '#ff8a3c', FROSTY = '#8fe9ff';
 
@@ -95,8 +100,9 @@ export class GameView {
     this.rings = new Rings(scene);
     this.slash = new Slash(MAGENTA, '#0a7dff');
     this.bear.group.add(this.slash.mesh);
-    for (const k of ['mega', 'freeze']) this.bear.addGun(k, createGun(k));
+    for (const k of ['mega', 'freeze', 'icicle']) this.bear.addGun(k, createGun(k));
     this.flight = new MissileFlight(scene);
+    this.spikes = new Spikes(scene);
     this.wave = new ShockWave(scene);
     this.storm = new ShockWave(scene, 'ring');
     this.stars = new Stars(scene);
@@ -317,6 +323,7 @@ export class GameView {
     this.carved = 0;
     this.rings.clear();
     this.flight.clear();
+    this.spikes.clear();
     this.stars.clear();
     this.wave.mesh.visible = this.storm.mesh.visible = false;
     this.zaps = [];
@@ -348,6 +355,12 @@ export class GameView {
     const back = this.frameShot(sim);
     if (back > 1) goal.pos.sub(goal.look).multiplyScalar(back).add(goal.look);
     if (this.env.deep) goal.pos.y = Math.min(goal.pos.y, this.level.ceiling - 2.8);
+    if (this.env.cave && goal.pos.z > this.level.exit) {
+      // Inside the walls and under the roof, however far back the shot wants to be.
+      const half = caveHalf(this.level, goal.pos.z) * 0.8;
+      goal.pos.x = THREE.MathUtils.clamp(goal.pos.x, -half, half);
+      goal.pos.y = Math.min(goal.pos.y, roofAt(this.level, goal.pos.x, goal.pos.z) - 2.6);
+    }
     return goal;
   }
   composeShot(sim, aim) {
@@ -413,12 +426,14 @@ export class GameView {
       // Frame the pair: aim between them and back off until both fit.
       const landing = orca.state === 'mark' || orca.state === 'leap';
       const ox = landing ? orca.ex : orca.x, oz = landing ? orca.ez : orca.z;
-      const dx = THREE.MathUtils.clamp(ox - p.x, -24, 24);
+      const high = (this.perched = damp(this.perched ?? 0, ['climb', 'perch', 'drop'].includes(orca.state) ? 1 : 0, 5, 1 / 60));
+      const dx = THREE.MathUtils.clamp(ox - p.x, -24 - high * 12, 24 + high * 12);
       const behind = Math.max(0, oz - p.z);
-      const back = 11.5 + Math.abs(dx) * 0.3 + behind * 0.95;
+      const close = this.env.cave ? 2 : 0; // the sabre-tooth is worth a closer look
+      const back = 11.5 - close + Math.abs(dx) * (0.3 + high * 0.12) + behind * 0.95;
       return {
-        pos: V(p.x + dx * 0.42, lift * 0.6 + 6.6 + Math.abs(dx) * 0.1 + behind * 0.28, p.z + back),
-        look: V(p.x + dx * 0.46 + ax * 0.4, 1.4 + lift * 0.4, p.z - 5 + behind * 0.6),
+        pos: V(p.x + dx * (0.42 + high * 0.06), lift * 0.6 + 6.6 - close * 0.7 + Math.abs(dx) * 0.1 + behind * 0.28, p.z + back),
+        look: V(p.x + dx * (0.46 + high * 0.1) + ax * 0.4, 1.4 + lift * 0.4 + high * 1.2, p.z - 5 + behind * 0.6),
       };
     }
     return {
@@ -481,7 +496,7 @@ export class GameView {
           break;
         }
         hud.banner(WEAPONS[ev.weapon].name, ev.weapon === 'missile' ? 'Wait for the red lock, then fire' : 'Yours to keep');
-        this.sparks.burst(at.setY(p.y + 1.4), 40, { color: ev.weapon === 'freeze' ? FROSTY : ORANGE, power: 4, speed: 6, up: 4, size: 0.1, life: 0.8 });
+        this.sparks.burst(at.setY(p.y + 1.4), 40, { color: ['freeze', 'icicle'].includes(ev.weapon) ? FROSTY : ORANGE, power: 4, speed: 6, up: 4, size: 0.1, life: 0.8 });
         a.play('pickup');
         break;
       case 'equip': a.play('equip'); break;
@@ -594,7 +609,8 @@ export class GameView {
       }
       case 'iceFall':
         this.env.shards.burst(ev.x, ev.y + 0.6, ev.z, 22, { spread: 0.8, height: 1.5, size: 0.6, speed: 6, up: 8 });
-        this.splash(ev, 1.5, 44);
+        if (this.env.cave) this.puffs.burst(V(ev.x, ev.y + 0.2, ev.z), 26, { color: '#eaf6fc', speed: 5, up: 5, size: 0.28, life: 0.8, gravity: 10, spread: 0.6 });
+        else this.splash(ev, 1.5, 44);
         this.shake = Math.max(this.shake, 0.45);
         a.play('shatter');
         break;
@@ -645,7 +661,7 @@ export class GameView {
         this.sparks.burst(ev, 16, { color: '#ff7a3a', power: 4, speed: 6, size: 0.08, life: 0.4 }); break;
       case 'charge': a.play('charge'); break;
       case 'laser': a.play('laser'); break;
-      case 'mark': if (this.env.sea) { a.play('whale'); this.shake = Math.max(this.shake, 0.7); break; } this.rings.add(ev.x, FLOE_TOP + 0.1, ev.z, ev.r, ev.time, '#ff3a20', 'mark'); a.play('whale'); break;
+      case 'mark': if (this.env.sea) { a.play('whale'); this.shake = Math.max(this.shake, 0.7); break; } this.rings.add(ev.x, (ev.y ?? FLOE_TOP) + 0.1, ev.z, ev.r, ev.time, '#ff3a20', 'mark'); a.play(this.env.cave ? 'crack' : 'whale'); break;
       case 'slam':
         if (ev.sea) this.splash(ev, 4.2, 200);
         this.rings.add(ev.x, (ev.y ?? FLOE_TOP) + 0.12, ev.z, ev.r * 1.7, 0.6, '#bfeaff');
@@ -654,11 +670,53 @@ export class GameView {
         this.shake = 1.5;
         a.play('slam');
         break;
-      case 'enrage': hud.banner(ev.title ?? 'Raiders!', ev.text ?? 'The orca calls its pack'); a.play('whale'); break;
+      case 'enrage': hud.banner(ev.title ?? 'Raiders!', ev.text ?? 'The orca calls its pack'); a.play(this.env.cave ? 'bigcat' : 'whale'); break;
+      case 'sabreRoar': {
+        a.play('bigcat');
+        if (ev.soft) break;
+        this.shake = Math.max(this.shake, 1);
+        this.rings.add(ev.x, ev.y + 0.15, ev.z, 13, 0.8, '#bff2ff');
+        const m = this.beasts.get(ev.id)?.mouth(V());
+        if (m) this.puffs.burst(m, 40, { color: '#e6f6fc', speed: 5, up: 1, size: 0.4, life: 0.9, gravity: -0.5, drag: 2.5, alpha: 0.4, grow: 1.6, dir: V(p.x - m.x, 0, p.z - m.z).normalize() });
+        break;
+      }
+      case 'vanish':
+        this.puffs.burst(V(ev.x, ev.y + 1.4, ev.z), 90, { color: '#f2f9fd', speed: 5, up: 3, size: 0.6, life: 1.3, gravity: 1.5, drag: 2, alpha: 0.6, grow: 1.5, spread: 1.8 });
+        a.play('air');
+        break;
+      case 'swipe':
+        this.puffs.burst(V(ev.x + Math.sin(ev.yaw) * 3, ev.y + 0.6, ev.z + Math.cos(ev.yaw) * 3), 20, { color: '#f1f7fb', speed: 5, up: 3, size: 0.22, life: 0.5, gravity: 9, spread: 0.8 });
+        a.play('claw');
+        break;
+      case 'stuck': a.play('crack'); a.play('growl'); break;
+      case 'spike':
+        this.bear.s.kick = 1;
+        this.shake = Math.max(this.shake, 0.16);
+        this.sparks.burst(this.bear.muzzle('R', V()), 4, { color: FROSTY, power: 4, speed: 4, size: 0.09, life: 0.2 });
+        this.puffs.burst(this.bear.muzzle('R', V()), 1, { color: '#dff8ff', speed: 1, up: 0.5, size: 0.3, life: 0.4, alpha: 0.4, grow: 1 });
+        a.play('spike');
+        break;
+      case 'spikeHit': {
+        const v = this.beasts.get(ev.id);
+        if (v) v.flash = Math.max(v.flash ?? 0, 0.35);
+        if (v || !ev.id) this.spikes.stick(ev, v);
+        this.sparks.burst(ev, 6, { color: '#c4f6ff', power: 4, speed: 6, up: 3, size: 0.08, life: 0.35 });
+        a.play('spikeHit');
+        break;
+      }
+      case 'spikeBurst':
+        this.spikes.drop(ev.id);
+        this.env.shards.burst(ev.x, ev.y, ev.z, 20, { spread: 0.7, height: 0.8, size: 0.4, speed: 10, up: 7 });
+        this.sparks.burst(ev, 60, { color: FROSTY, power: 5, speed: 13, up: 4, size: 0.11, life: 0.5, drag: 2 });
+        this.boom(V(ev.x, ev.y, ev.z), 34, FROSTY);
+        this.shake = Math.max(this.shake, 0.6);
+        this.freeze = 0.05;
+        a.play('shatter');
+        break;
       case 'death': this.kill(ev); break;
       case 'eat': this.sparks.burst(ev, 14, { color: '#7dffc8', power: 2.5, speed: 3, up: 3, size: 0.08, life: 0.6, gravity: 2 }); a.play('eat'); break;
       case 'overheat': a.play('overheat'); this.puffs.burst(this.bear.muzzle('R', V()), 14, { color: '#c8d4dd', speed: 1, up: 3, size: 0.3, life: 0.9, gravity: -2, alpha: 0.4, grow: 2 }); break;
-      case 'encounter': hud.banner(ev.title, ev.objective); if (['orca', 'pack', 'storm', 'whale'].includes(ev.id)) a.play('whale'); else a.play('growl'); break;
+      case 'encounter': hud.banner(ev.title, ev.objective); if (['orca', 'pack', 'storm', 'whale'].includes(ev.id)) a.play('whale'); else if (ev.id === 'sabre') a.play('bigcat'); else a.play('growl'); break;
       case 'cleared':
         hud.banner('The way is open');
         this.env.gates.find((g) => g.z === ev.gateZ)?.shatter();
@@ -766,7 +824,7 @@ export class GameView {
     this.shake = Math.max(this.shake, boss ? 1.6 : 0.45);
     this.audio.play(boss ? 'slam' : 'hit');
     if (['orca', 'storm', 'whale'].includes(ev.kind)) this.audio.play('whale');
-    else if (boss) this.audio.play('growl');
+    else if (boss) this.audio.play(ev.kind === 'sabre' ? 'bigcat' : 'growl');
   }
   /** A flash of light that fades at once. */
   boom(at, power, color) {
@@ -909,7 +967,7 @@ export class GameView {
     this.lightning(sim, dt, t, cam);
     this.flight.update(sim.missiles, dt, t, cam, this.sparks, this.puffs);
     this.lightR.position.copy(from);
-    this.lightR.color.set(sim.weapon === 'mega' ? ORANGE : CYAN);
+    this.lightR.color.set(sim.weapon === 'mega' ? ORANGE : sim.weapon === 'icicle' ? FROSTY : CYAN);
     this.lightR.intensity = damp(this.lightR.intensity, p.firing ? (sim.weapon === 'mega' ? 4 + Math.random() * 8 : 6) : 0, 25, rawDt);
 
     // Magenta blast.
@@ -937,6 +995,7 @@ export class GameView {
       v.group.rotation.x -= v.swayX ?? 0;
       v.group.rotation.z -= v.swayZ ?? 0;
       v.swayX = v.swayZ = 0;
+      v.aim = Math.atan2(p.x - e.x, p.z - e.z);
       v.update(e, v.still ? 0 : dt, v.still ?? t);
       this.encase(e, v);
       if (e.shock > 0 && !e.speed) {
@@ -1013,7 +1072,8 @@ export class GameView {
       }
     this.env.shards.eye = cam.position;
     this.env.syncIce(sim.level, dt);
-    this.env.syncSea?.(sim, dt);
+    this.env.syncSim?.(sim, dt);
+    this.spikes.update(sim, dt);
     this.wake.update(sim.level, this.jet && p.riding ? p : null, dt);
     this.showPickups(sim, t);
 
@@ -1161,7 +1221,7 @@ export class GameView {
       }
       v.position.set(o.x, y + 1.35 + Math.sin(t * 2.2 + o.x) * 0.14, o.z);
       v.rotation.set(-0.25, t * 1.3, 0, 'YXZ');
-      if (Math.random() < 0.3) this.sparks.burst(V(o.x, y + 0.3, o.z), 1, { color: o.gear === 'belt' ? SHOCK : o.gear ? RED : o.weapon === 'freeze' ? FROSTY : ORANGE, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
+      if (Math.random() < 0.3) this.sparks.burst(V(o.x, y + 0.3, o.z), 1, { color: o.gear === 'belt' ? SHOCK : o.gear ? RED : ['freeze', 'icicle'].includes(o.weapon) ? FROSTY : ORANGE, power: 3, speed: 0.6, up: 3, size: 0.08, life: 0.9, spread: 0.7, gravity: 0 });
     }
     for (const [id, v] of this.pickupViews)
       if (!live.has(id)) {

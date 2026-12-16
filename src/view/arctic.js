@@ -26,7 +26,7 @@ const CORE = { c: ORANGE, e: -1 };
 
 /** One material for metal, ivory, rubber and lamps, so each prop is one draw call. */
 export function hardMaterial({ hot = 3, core = 3, frost = 0.22 } = {}, flash = { value: 0 }) {
-  const uniforms = { uFlash: flash, uHot: { value: hot }, uCore: { value: core }, uFrost: { value: frost }, uNoise: shared.uNoise };
+  const uniforms = { uFlash: flash, uHot: { value: hot }, uCore: { value: core }, uFrost: { value: frost }, uGhost: { value: 0 }, uNoise: shared.uNoise };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
@@ -35,13 +35,14 @@ export function hardMaterial({ hot = 3, core = 3, frost = 0.22 } = {}, flash = {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; vRest = position; vRestN = normal;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uFlash, uHot, uCore, uFrost; uniform sampler2D uNoise; varying vec3 vMat, vRest, vRestN;`)
+        uniform float uFlash, uHot, uCore, uFrost, uGhost; uniform sampler2D uNoise; varying vec3 vMat, vRest, vRestN;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 an = abs(vRestN);
         vec2 q = an.y > max(an.x, an.z) ? vRest.xz : an.x > an.z ? vRest.zy : vRest.xy;
         float grime = texture2D(uNoise, q * 0.06).r * 0.6 + texture2D(uNoise, q * 0.21 + 0.3).r * 0.4;
         float scratch = smoothstep(0.82, 0.92, texture2D(uNoise, vec2(q.x * 0.35 + q.y * 0.22, q.y * 0.03)).r);
         float lamp = min(1.0, abs(vMat.z));
+        if (uGhost > 0.5 && lamp < 0.01) discard; // only what glows is left to see
         float rime = smoothstep(0.45, 0.95, vRestN.y * 0.6 + grime * 0.7) * uFrost * vMat.x * (1.0 - lamp);
         diffuseColor.rgb *= mix(1.0, 0.5 + 0.95 * grime, vMat.x) * (1.0 - lamp);
         diffuseColor.rgb += scratch * 0.2 * vMat.x;
@@ -902,13 +903,52 @@ function freezeGeometry() {
   return { body: k.build(), spin: d.build(), at: [0, B, 0.72], muzzle: [0, B, 0.92], fore: FORE };
 }
 
+/** The icicle gun: a frozen gatling. Six spikes in a turning crown, fed from a block of old glacier ice on top. */
+function icicleGeometry() {
+  const k = new Kit(), ICE = { c: '#2fd8ff', e: 1 }, GEM = { c: '#9cecff', m: 0, r: 0.06, e: 0.2 }, TEAL = { c: '#8fd3e2', m: 0.45, r: 0.3 };
+  const FORE = [0, -0.07, 0.5], B = 0.1;
+  handles(k, FORE);
+  k.add(0, box(0.18, 0.18, 0.5), TEAL, [0, B, 0.12]);
+  k.add(0, box(0.12, 0.05, 0.54), DARK, [0, 0.2, 0.12]);
+  k.add(0, box(0.12, 0.12, 0.2), DARK, [0, 0.085, -0.22], [-0.12, 0, 0]);
+  k.add(0, box(0.13, 0.22, 0.12), TEAL, [0, 0.05, -0.36], [-0.12, 0, 0]);
+  k.pair('', box(0.012, 0.035, 0.32), ICE, [0.093, 0.13, 0.12]);
+  for (const z of [-0.02, 0.1, 0.22]) k.pair('', cyl(0.018, 0.018, 0.02, 6), STEEL, [0.094, 0.05, z], [0, 0, H]);
+  // The magazine: a block of ice in a steel claw, with the next few spikes showing through.
+  k.add(0, new THREE.IcosahedronGeometry(0.19, 0), GEM, [0, 0.37, 0.06], [0.4, 0.3, 0.2], [1.05, 1, 1.45]);
+  k.add(0, orb(0.085, 10), ICE, [0, 0.35, 0.06], [0, 0, 0], [1, 0.8, 1.6]);
+  for (const [a, L] of [[-0.75, 0.2], [0.75, 0.2], [0, 0.26]]) for (const z of [-0.16, 0.28]) k.add(0, thorn(0.028, L, [Math.sin(a) * 0.9, 1, z > 0 ? -0.35 : 0.35], 4), STEEL, [Math.sin(a) * 0.14, 0.2, z]);
+  for (const [x, z, L, d] of [[0.06, 0.02, 0.16, 0.5], [-0.07, 0.1, 0.2, -0.4], [0, -0.06, 0.13, 0.1]]) k.add(0, crystal(0.032, L, [d, 1, -0.3]), GEM, [x, 0.47, z]);
+  // Barrel shroud and foregrip.
+  k.add(0, cyl(0.115, 0.13, 0.1, 10), STEEL, [0, B, 0.42], [H, 0, 0]);
+  k.add(0, box(0.1, 0.05, 0.36), DARK, [0, 0.0, 0.5]);
+  for (const x of [-1, 1]) k.add(0, tube([[0.07 * x, 0.3, 0.2], [0.15 * x, 0.28, 0.32], [0.13 * x, 0.16, 0.4], [0.09 * x, B, 0.44]], [0.02, 0.02], { n: 6, seg: 8 }), DARK);
+  // Icicles hanging off it.
+  for (const [x, z, L] of [[0.05, 0.36, 0.1], [-0.04, 0.46, 0.14], [0.02, 0.56, 0.09], [0.07, 0.2, 0.08], [-0.07, 0.1, 0.11]]) k.add(0, crystal(0.016, L, [0, -1, 0]), GEM, [x, -0.02, z]);
+  const d = new Kit();
+  d.add(0, cyl(0.03, 0.03, 0.4, 8), ICE, [0, 0, 0.2], [H, 0, 0]);
+  for (const z of [0.04, 0.34]) d.add(0, cyl(0.12, 0.12, 0.035, 12), z > 0.1 ? STEEL : DARK, [0, 0, z], [H, 0, 0]);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2, c = Math.cos(a) * 0.078, s = Math.sin(a) * 0.078;
+    d.add(0, cyl(0.03, 0.03, 0.36, 7), TEAL, [c, s, 0.18], [H, 0, 0]);
+    d.add(0, crystal(0.036, i % 2 ? 0.36 : 0.5, [c * 0.9, s * 0.9, 1]), GEM, [c, s, 0.34]);
+  }
+  return { body: k.build(), spin: d.build(), at: [0, B, 0.44], muzzle: [0, B, 1.25], fore: FORE };
+}
+
 /**
- * 'mega' (laser tommy gun) or 'freeze' (ice ray). Barrel along +Z, origin at the rear grip.
+ * 'mega' (laser tommy gun), 'freeze' (ice ray) or 'icicle' (spikes). Barrel along +Z, origin at the rear grip.
  * userData: grips {R, L}, muzzle, spin (turn it about Z), uniforms {uHot, uCore} for the glow.
  */
+const GUNS = {
+  mega: [megaGeometry, { hot: 2.4, core: 1.9, frost: 0.15 }],
+  freeze: [freezeGeometry, { hot: 1.5, core: 2.4, frost: 0.9 }],
+  icicle: [icicleGeometry, { hot: 1.5, core: 1.5, frost: 1 }],
+};
 export function createGun(kind) {
-  const geo = once(`gun-${kind}`, kind === 'freeze' ? freezeGeometry : megaGeometry);
-  const { g, add } = prop(geo.body, kind === 'freeze' ? { hot: 1.5, core: 2.4, frost: 0.9 } : { hot: 2.4, core: 1.9, frost: 0.15 });
+  const [make, lamps] = GUNS[kind];
+  const geo = once(`gun-${kind}`, make);
+  const { g, add } = prop(geo.body, lamps);
   const spin = new THREE.Object3D();
   spin.position.set(...geo.at);
   spin.userData.keep = true;

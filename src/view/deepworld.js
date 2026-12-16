@@ -107,10 +107,10 @@ function createRoof(level, windows) {
 }
 
 /** A slanting column of light. */
-function shaftMaterial(color, power) {
+export function shaftMaterial(color, power, fog = {}) {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
-    uniforms: { ...shared, ...fogged, uColor: { value: new THREE.Color(color).multiplyScalar(power) } },
+    uniforms: { ...shared, ...fogged, ...fog, uColor: { value: new THREE.Color(color).multiplyScalar(power) } },
     vertexShader: `varying vec2 vU; varying vec3 vN, vV, vW; void main() { vU = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec2 vU; varying vec3 vN, vV, vW; uniform vec3 uColor; uniform float uTime; ${NOISE} ${FOG}
       void main() {
@@ -137,7 +137,7 @@ function createShafts(level, windows) {
 }
 
 /** Scatter `n` things where `where` says, as one draw call. */
-function scatter(geo, mat, n, where, rng) {
+export function scatter(geo, mat, n, where, rng) {
   const m = new THREE.InstancedMesh(geo, mat, n);
   const q = new THREE.Quaternion(), mtx = new THREE.Matrix4();
   for (let i = 0; i < n; i++) {

@@ -513,7 +513,7 @@ function createWater(level) {
 }
 
 /** Wind-blown snow in a box that follows the camera. Near flakes are big and soft. */
-function createSnow() {
+export function createSnow() {
   const n = 2600;
   const p = new Float32Array(n * 3), r = new Float32Array(n);
   const rng = createRng(3);
@@ -549,7 +549,7 @@ function createSnow() {
 /** Ice barrier that shatters when an encounter is cleared. */
 export class Gate {
   /** Under water, `roof` hangs a second row from the ice above. */
-  constructor(z, halfWidth, seed, { roof = 0 } = {}) {
+  constructor(z, halfWidth, seed, { roof = 0, pull = roof ? 7 : 20 } = {}) {
     this.z = z;
     this.group = new THREE.Group();
     this.parts = [];
@@ -566,7 +566,7 @@ export class Gate {
         this.parts.push(m);
       }
     }
-    this.pull = roof ? 7 : 20; // ice sinks slowly
+    this.pull = pull; // ice sinks slowly
     this.t = -1;
   }
   shatter() {

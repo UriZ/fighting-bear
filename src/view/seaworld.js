@@ -327,7 +327,7 @@ export function createSea(scene, source) {
       shards.update(dt, world);
     },
     /** The whale's marks on the water, and the ice he has thrown into the sky. */
-    syncSea(sim, dt) {
+    syncSim(sim, dt) {
       const e = sim.enemies.find((o) => o.type === 'whale');
       const below = e && (e.state === 'mark' || (e.state === 'dive' && e.t > 0.6));
       shade += ((below ? 1 : 0) - shade) * Math.min(1, dt * (below ? 3 : 9));

@@ -190,6 +190,15 @@ describe('the sabre-tooth', () => {
     s.damage(e, 100);
     expect(hp - e.hp).toBeCloseTo(150);
   });
+  it('only ever climbs a wall the bear can see', () => {
+    const { s, e } = boss();
+    s.player.invuln = 1e9;
+    s.player.z = -172;
+    for (let i = 0; i < 60 * 40; i++) {
+      run(s, STEP / 2);
+      if (e.state === 'climb') expect(e.ez).toBeLessThan(s.player.z);
+    }
+  });
   it('swipes at anyone who comes close', () => {
     const { s, e } = boss();
     s.player.invuln = 0;

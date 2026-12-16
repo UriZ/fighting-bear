@@ -1,6 +1,6 @@
 # Fighting Bear
 
-An armoured polar bear fights wolves, sharks and an armed orca to get home to his cubs, then does it again on a snowboard, past penguins and the Walrus King, then under the ice with a mini sub, among electric eels, then across the open sea on a jet ski, with a scarred white whale in the way. Built with three.js; every animal, sound and block of ice is generated in code.
+An armoured polar bear fights wolves, sharks and an armed orca to get home to his cubs, then does it again on a snowboard, past penguins and the Walrus King, then under the ice with a mini sub, among electric eels, then across the open sea on a jet ski, with a scarred white whale in the way, and last through an ice cave, where evil seals and a sabre-toothed snow leopard live. Built with three.js; every animal, sound and block of ice is generated in code.
 
 ## Play
 
@@ -10,7 +10,7 @@ An armoured polar bear fights wolves, sharks and an armed orca to get home to hi
 | Aim and fire | Mouse, left click |
 | Plasma blast | Right click or F |
 | Two-paw slam | E |
-| Switch weapon | 1, 2, 3, 4, R or mouse wheel |
+| Switch weapon | 1 to 5, R or mouse wheel |
 | Heat-seeking missiles, once found | Aim until the red lock, then fire |
 | Infrared shades, once found | V |
 | Shock belt, once found | B |
