@@ -12,6 +12,7 @@ const Grade = {
     void main() {
       vec2 d = vU - 0.5;
       vec3 c = texture2D(tDiffuse, vU).rgb;
+      if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, 1.16);
       c = pow(max(c, 0.0), vec3(1.07));
@@ -22,6 +23,18 @@ const Grade = {
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
+
+/**
+ * One invalid pixel would be blurred over the whole screen as black, which is what
+ * the claw did on phones. Drop any before the blur. The clamp is a second net:
+ * some compilers assume isnan() is never true.
+ */
+export function guardBloom(bloom) {
+  const pick = bloom.materialHighPassFilter;
+  const clean = pick.fragmentShader.replace(/(vec4 texel = texture2D\(\s*tDiffuse,\s*vUv\s*\);)/, '$1\n if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.0);\n texel = clamp(texel, 0.0, 200.0);');
+  if (clean === pick.fragmentShader) console.warn('bloom guard not applied');
+  pick.fragmentShader = clean;
+}
 
 export class Stage {
   constructor(canvas) {
@@ -35,6 +48,7 @@ export class Stage {
     this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 }));
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.22, 0.4, 1.0);
+    guardBloom(this.bloom);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(Grade);

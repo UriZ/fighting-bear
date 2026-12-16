@@ -146,7 +146,7 @@ export function furMaterials({ shells = 14, length = 0.1, density = 1.6, rim = '
           float clump = triplanar(uDensity * 0.17).g;
           if (uShell > 0.0 && (vFur < 0.03 || strand.r * (0.72 + 0.56 * clump) < uShell * 0.92 + 0.02)) discard;
           float depth = mix(uShell, 1.0, 1.0 - smoothstep(0.0, 0.3, vFur));
-          diffuseColor.rgb *= mix(uRoot, 1.0, pow(depth, 0.8)) * (0.88 + 0.24 * clump);`)
+          diffuseColor.rgb *= mix(uRoot, 1.0, pow(max(depth, 0.0), 0.8)) * (0.88 + 0.24 * clump);`)
         .replace('#include <opaque_fragment>', `
           float fres = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 2.6);
           outgoingLight += uRim * fres * (0.35 + 0.65 * depth) * smoothstep(-0.5, 0.8, normal.y + 0.4);

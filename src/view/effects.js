@@ -234,7 +234,7 @@ export class Slash {
           float on = smoothstep(head, head - 0.06, vD.x);
           float tail = smoothstep(uFade - 0.1, uFade + 0.75, vD.x);
           float a = abs(vD.y);
-          float core = smoothstep(0.36, 0.08, a) * tail, halo = pow(1.0 - a, 1.3);
+          float core = smoothstep(0.36, 0.08, a) * tail, halo = pow(max(1.0 - a, 0.0), 1.3); // edges can overshoot 1, and pow of a negative is NaN
           float k = on * min(1.0, tail * 1.6);
           gl_FragColor = vec4((mix(vC, vec3(1.0), 0.7) * core * 1.5 + vC * halo * 1.9) * k, min(1.0, halo * 1.5) * k * 0.9);
         }`,
