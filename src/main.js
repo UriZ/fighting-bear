@@ -17,6 +17,7 @@ import { Audio } from './audio.js';
 import { Hud } from './hud.js';
 import { Input } from './input.js';
 import { Steering } from './steer.js';
+import { REUNION_TIME } from './reunion.js';
 
 const $ = (s) => document.querySelector(s);
 const params = new URLSearchParams(location.search);
@@ -159,7 +160,7 @@ function tick(raw) {
     for (const ev of sim.drainEvents()) {
       view.handle(ev, sim, hud);
       if (ev.type === 'dead') overT = 1.7;
-      if (ev.type === 'won') overT = 2.6;
+      if (ev.type === 'won') overT = REUNION_TIME;
     }
   }
   view.play(sim, dt, raw, aim);
@@ -171,6 +172,7 @@ function tick(raw) {
   });
   hud.update(sim, reticle(), !!sim.player.beamEnd?.id);
   drawLocks();
+  document.body.classList.toggle('reunion', sim.phase === 'won'); // nothing over the hug
   if (sim.phase !== 'playing' && mode === 'playing') {
     overT -= raw;
     if (overT <= 0) {

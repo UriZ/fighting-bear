@@ -31,7 +31,8 @@ body.playing { cursor: none; }
 @keyframes snap { 0% { scale: 1.35; } 60% { scale: .9; } 100% { scale: 1; } }
 @keyframes blink { 50% { opacity: .35; } }
 
-#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 5px #04101fcc; }
+#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 5px #04101fcc; transition: opacity .4s; }
+.reunion #hud, .reunion #reticle { opacity: 0; }
 .bar { position: relative; height: 12px; background: #06142499; transform: skewX(-18deg); overflow: hidden; box-shadow: 0 0 0 1.5px #dff1fb55; }
 .bar b, .bar u { position: absolute; inset: 0; transform-origin: left; }
 .hp { height: 18px; }

@@ -401,6 +401,10 @@ export class Audio {
       case 'dash': n({ f: 500, f2: 1900, t: 0.24, g: 0.26, q: 0.7 }); break;
       case 'overheat': t({ f: 620, f2: 150, t: 0.5, g: 0.2, type: 'square', cut: 1500 }); n({ f: 5000, t: 0.7, g: 0.12, type: 'highpass' }); break;
       case 'win': [261.6, 329.6, 392, 523.3, 659.3, 784].forEach((f, i) => t({ f, t: 1.9, g: 0.13, type: 'triangle', at: i * 0.17, attack: 0.03 })); break;
+      case 'hug': // a deep, contented rumble, and two small squeals
+        for (const [at, f] of [[0, 74], [1.05, 68]]) { t({ f, f2: f * 1.22, t: 0.95, g: 0.26, cut: 420, attack: 0.25, at }); n({ f: 210, f2: 260, t: 0.95, g: 0.16, q: 3, attack: 0.25, at }); }
+        t({ f: 720, f2: 1080, t: 0.16, g: 0.07, type: 'triangle', at: 0.1 }); t({ f: 860, f2: 1240, t: 0.2, g: 0.07, type: 'triangle', at: 0.34 });
+        break;
       case 'dead': this.hush(); t({ f: 190, f2: 42, t: 1.5, g: 0.35, cut: 700 }); break;
     }
   }

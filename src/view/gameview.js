@@ -24,6 +24,7 @@ import { framing } from './framing.js';
 import { MissileFlight, createPod } from './missiles.js';
 import { SHOCK, ShockWave, Stars, createBelt } from './belt.js';
 import { Calls, heard } from '../calls.js';
+import { SPOTS, TURN, facing, reunion } from '../reunion.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a';
 const HERO = { x: 1.35, z: -117.2 };
@@ -87,7 +88,7 @@ export class GameView {
     this.cubs = [-1, 1].map((s) => {
       const c = new BearView({ armour: false, shells: 10, length: 0.14 });
       c.group.scale.setScalar(s < 0 ? 0.42 : 0.36);
-      c.group.userData.spot = [s * 0.95, -2.6 - (s > 0 ? 0.5 : 0)];
+      c.group.userData.spot = SPOTS[s < 0 ? 0 : 1];
       // Cubs have big heads and short limbs.
       c.rig.bones.head.scale.setScalar(1.3);
       c.fitMask((c.mask = createDiveGear().mask));
@@ -336,6 +337,8 @@ export class GameView {
     this.world = sim.level;
     this.hero.visible = false;
     this.bear.setCloseUp(false);
+    this.placeCubs();
+    this.meet = undefined;
     this.env.heroLight = false;
     this.env.beacon.visible = true;
     this.env.gates.forEach((g, i) => (g.group.visible = i >= sim.cleared));
@@ -402,7 +405,7 @@ export class GameView {
     const ax = THREE.MathUtils.clamp((aim.x - p.x) * 0.16, -2.4, 2.4);
     const az = THREE.MathUtils.clamp((aim.z - p.z) * 0.12, -1.5, 2.2);
     if (this.env.deep) return this.composeDive(sim, p, ax, az);
-    if (sim.phase === 'won') return { pos: V(p.x + 5.2, 1.75, p.z + 2.6), look: V(p.x * 0.5, 1.5, (p.z + this.level.home.z - 2.6) / 2) };
+    if (sim.phase === 'won') return this.composeReunion(p);
     const slope = this.world.kind === 'slope';
     const floor = slope || this.env.sea ? rideHeight(this.world, p.x, p.z) : 0;
     const whale = sim.enemies.find((e) => e.type === 'whale');
@@ -434,6 +437,16 @@ export class GameView {
       look: V(p.x + dx * (0.42 + leap * 0.12) + ax * 0.5, p.y * 0.4 + 1.4 + leap * 4.5 + ahead * 0.03, p.z - 7 + behind * 0.7),
     };
   }
+  /** From the side while the cubs run, then close in on the hug. */
+  composeReunion(p) {
+    const y = this.bear.group.position.y, wrap = this.meet?.wrap ?? 0, deep = this.env.deep ? 1 : 0;
+    const yaw = facing(p, this.level.home), s = Math.sin(yaw), c = Math.cos(yaw);
+    const at = (out, side, up) => V(p.x + s * out - c * side, y + up, p.z + c * out + s * side);
+    // Low in front of where he ends up, with the light of the den behind him.
+    const end = yaw + TURN + 0.2, front = V(p.x + Math.sin(end) * 3.7, y + 1.9, p.z + Math.cos(end) * 3.7);
+    const lift = this.meet?.lift ?? 0;
+    return { pos: at(0.6, 6.4, 1.9).lerp(front, wrap * 0.6 + lift * 0.4), look: at(1.9, 0, 1.05).lerp(at(0, 0, 1.1 + Math.max(lift, deep) * 0.55), wrap) };
+  }
   /** Where the water is: flat, except out at sea. */
   seaY(x, z) {
     return this.env.sea ? seaHeight(this.world, x, z) : 0;
@@ -441,7 +454,7 @@ export class GameView {
   /** Behind and a little above him, whatever his depth, but always below the ice. */
   composeDive(sim, p, ax, az) {
     const top = this.level.ceiling - 1.1;
-    if (sim.phase === 'won') return { pos: V(p.x + 5.4, p.y + 1.1, p.z - 1.2), look: V(p.x, p.y + 1.35, p.z - 1.5) };
+    if (sim.phase === 'won') return this.composeReunion(p);
     const boss = sim.enemies.find((e) => e.def.boss);
     if (boss) {
       const dx = THREE.MathUtils.clamp(boss.x - p.x, -20, 20), behind = Math.max(0, boss.z - p.z);
@@ -783,7 +796,7 @@ export class GameView {
         break;
       }
       case 'dead': a.play('dead'); break;
-      case 'won': this.calls.win(); a.play('win'); break;
+      case 'won': this.calls.win(); this.bear.setCloseUp(true); a.play('win'); break;
     }
   }
   /** Both paws land. A miss still throws up snow or water; a hit stops the world for a moment. */
@@ -916,18 +929,23 @@ export class GameView {
     }
     bear.tow(!!sim.sub && sim.level.kind === 'deep');
     bear.wield(sim.weapon);
+    if (sim.phase === 'won') bear.armed = false;
     bear.ammo = p.ammo;
     bear.belt.visible = sim.belt;
     if (sim.belt) bear.belt.userData.show(1 - p.beltCd / BELT.cooldown, bear.pressed);
-    bear.wear(sim.shades, sim.infrared, rawDt);
-    this.look(sim.infrared, rawDt);
+    const heat = sim.infrared && sim.phase !== 'won'; // he wants to see them properly
+    bear.wear(sim.shades, heat, rawDt);
+    this.look(heat, rawDt);
     // Real polar bears hardly show in infrared: their fur keeps the heat in.
     bear.rig.warmth.value = 0.2;
     if (sim.phase === 'won') {
-      const h = this.level.home;
-      this.wonYaw = damp(this.wonYaw ?? p.yaw, Math.atan2(h.x - p.x, h.z - 3 - p.z), 4, dt);
+      this.reunite(sim, dt);
       g.rotation.y = this.wonYaw;
-    } else this.wonYaw = undefined;
+      // He may have got here in mid-jump.
+      const floor = this.env.deep ? DIVE.cruise : surfaceAt(this.world, p.x, p.z).height;
+      this.landY = damp(this.landY ?? p.y, floor, 7, dt);
+      g.position.y = this.landY + (this.env.deep ? Math.sin(t * 0.9) * 0.12 : bear.sink);
+    } else this.wonYaw = this.landY = this.meet = undefined;
     if (down) g.position.y += down * 0.35;
     const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
     let aimPitch = 0;
@@ -942,6 +960,7 @@ export class GameView {
       vx: alive && !ride ? p.vx * c - p.vz * s : 0, vz: alive && !ride ? p.vx * s + p.vz * c : 0,
       time: t, fire: p.firing, air: !p.grounded && !p.swimming, swim: p.swimming, dash: p.dashT > 0, aimPitch: this.pitch,
       free: sim.phase === 'won',
+      hug: this.meet && { open: this.meet.open, wrap: this.meet.wrap, sit: this.env.deep ? 0 : this.meet.sit, lift: this.meet.lift },
     });
     this.slash.update(bear.clawTime);
     g.updateWorldMatrix(true, true);
@@ -1142,23 +1161,27 @@ export class GameView {
       this.cubs.forEach((cub, i) => {
         const q = cub.group.position;
         const deep = this.env.deep;
-        if (deep) {
-          // They swim to meet him.
-          const home = this.level.home, [x, z] = cub.group.userData.spot, near = sim.phase === 'won';
-          const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), far = 2.75 + i * 0.3, side = x * 0.75;
-          q.x = damp(q.x, near ? p.x + fx * far + fz * side : home.x + x * 1.5, 1.6, dt);
-          q.z = damp(q.z, near ? p.z + fz * far - fx * side : home.z + z, 1.6, dt);
-        }
-        q.y = (deep ? DIVE.cruise + 0.6 + Math.sin(t * 0.9 + i * 2) * 0.35 : surfaceAt(this.world, q.x, q.z).height) + (sim.phase === 'won' ? Math.abs(Math.sin(t * 6 + i * 1.3)) * 0.35 : 0);
-        cub.group.rotation.y = Math.atan2(p.x - q.x, p.z - q.z);
-        cub.update(dt, { vx: 0, vz: deep ? 1.5 : 0, time: t + i * 1.7, swim: deep, air: !deep && sim.phase === 'won' && Math.sin(t * 6 + i * 1.3) > 0.2 });
+        const m = this.meet?.cubs[i], far = Math.hypot(p.x - q.x, p.z - q.z);
+        if (m) q.set(m.x, 0, m.z);
+        const hold = m?.hold ?? 0, size = cub.group.scale.x;
+        const eager = m ? (1 - hold) * (m.speed ? 0 : 1) : THREE.MathUtils.smoothstep(22 - far, 0, 10);
+        const hop = Math.max(0, Math.sin(t * 7.5 + i * 1.3)) * 0.22 * eager;
+        const floor = deep ? DIVE.cruise + 0.6 + Math.sin(t * 0.9 + i * 2) * 0.35 * (1 - hold) : surfaceAt(this.world, q.x, q.z).height;
+        q.y = floor + (deep ? 0 : hop + (m?.hop ?? 0));
+        // Once they have hold of him they go where he goes.
+        if (hold) q.y += (bear.group.position.y + (deep ? 0.5 * (1 - this.meet.lift) : 0.02) + m.up - q.y) * hold;
+        cub.group.rotation.y = m?.yaw ?? Math.atan2(p.x - q.x, p.z - q.z);
+        // On all fours, flat out. Speeds are in their own, smaller, strides.
+        const pace = m ? (m.speed / size) * 0.62 : 0;
+        cub.update(dt, { vx: 0, vz: deep ? Math.max(1.5 * (1 - hold), pace) : pace, time: t + i * 1.7, swim: deep, dash: pace > 4 && !m.leaping, air: !deep && (m?.leaping || hop > 0.05 || this.meet?.lift > 0.3), hug: hold ? { hold, turn: i ? 1 : -1 } : null });
+        if (m?.speed && !m.leaping && Math.random() < dt * 14) deep ? this.fizz(q.clone(), 3) : this.snowKick(q.clone(), 3);
       });
 
     for (const call of this.calls.update(rawDt, sim.phase)) this.audio.play('papa', { ...call, ...heard(p, this.level.home, this.level.start) });
 
     // Camera.
     const goal = this.cameraGoal(sim, aim);
-    const follow = sim.phase === 'won' ? 1.4 : sim.enemies.some((e) => e.def.boss) && !p.riding ? 3.2 : p.riding ? 9 : 7;
+    const follow = sim.phase === 'won' ? 2 : sim.enemies.some((e) => e.def.boss) && !p.riding ? 3.2 : p.riding ? 9 : 7;
     this.camPos.x = damp(this.camPos.x, goal.pos.x, follow, rawDt);
     this.camPos.y = damp(this.camPos.y, goal.pos.y, follow * 0.6, rawDt);
     this.camPos.z = damp(this.camPos.z, goal.pos.z, follow, rawDt);
@@ -1170,6 +1193,28 @@ export class GameView {
     cam.position.copy(this.camPos).add(V(Math.sin(t * 61) * k, Math.sin(t * 73 + 1) * k, 0));
     cam.lookAt(this.camLook);
     this.finish(dt, rawDt, V(p.x, Math.max(0, p.y), p.z - 4));
+  }
+
+  /** Work out where everyone is in the reunion, and turn him towards the cubs the short way round. */
+  reunite(sim, dt) {
+    const p = sim.player, to = facing(p, this.level.home);
+    if (!this.meet) {
+      this.meetT = 0;
+      this.meetFrom = this.cubs.map((q) => ({ x: q.group.position.x, z: q.group.position.z }));
+      this.wonYaw = to + Math.atan2(Math.sin(p.yaw - to), Math.cos(p.yaw - to));
+    }
+    const was = this.meet;
+    this.meetT += dt;
+    this.meet = reunion(this.meetT, p, to, this.meetFrom);
+    this.wonYaw = this.meet.lift ? this.meet.yaw : damp(this.wonYaw, to, 6, dt);
+    this.meet.cubs.forEach((q, i) => {
+      if (!was || was.cubs[i].hold > 0 || !q.hold) return;
+      const at = V(q.x, this.cubs[i].group.position.y + 0.3, q.z);
+      if (this.env.deep) this.fizz(at, 18);
+      else this.snowKick(at, 16);
+      this.shake = Math.max(this.shake, 0.25);
+      if (i === 1) this.audio.play('hug');
+    });
   }
 
   /** Stand him on the board: tip with the slope, lean into turns, and spin or flip about his middle. */

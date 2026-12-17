@@ -454,6 +454,7 @@ export class BearView {
 
   /**
    * @param o.vx,o.vz velocity in bear space, o.fire beam on, o.air, o.swim, o.dash
+   * @param o.hug the reunion: `open`, `wrap`, `sit` and `lift` for him, `hold` and `turn` (which cheek) for a cub
    * @param o.aimPitch up/down aim, o.pose 'hero' for the title shot
    */
   update(dt, o) {
@@ -500,7 +501,9 @@ export class BearView {
     this.paddle = null;
     // A paw goes in as its circle passes the front: every whole turn for the left, half turns for the right.
     if (o.swim && Math.floor(st / Math.PI) !== Math.floor(was / Math.PI)) this.paddle = Math.floor(Math.max(st, was) / Math.PI) % 2 ? 'R' : 'L';
-    const sw = s.swim * (1 - rear * 0.75 - slam * 0.3);
+    const { open = 0, wrap = 0, sit = 0, lift = 0, hold = 0, turn = 1 } = o.hug ?? NO_HUG;
+    const calm = Math.min(1, open + wrap); // weapons away, upright even in the water
+    const sw = s.swim * (1 - rear * 0.75 - slam * 0.3) * (1 - calm) * (1 - hold);
     const cr = s.cruise;
     this.sink = s.swim * (lerp(-0.42, -0.12, cr) + Math.sin(st * 2) * lerp(0.035, 0.06, cr) + rear * 0.45 + slam * 0.12);
 
@@ -554,6 +557,20 @@ export class BearView {
       b.head.rotation.set(0.0 + breathe * 0.02, -0.12, -0.07 + shake);
       b.jaw.rotation.x = 0.16 + Math.sin(t * 3.1) * 0.03;
     }
+    if (calm || sit || hold) {
+      // Down on his haunches with his head bent over them, rocking a little. A cub leans in with one cheek against him.
+      const rock = Math.sin(t * 1.9) * wrap;
+      b.hips.position.y -= sit * 0.5;
+      b.hips.rotation.x -= sit * 0.1 * (1 - wrap) - hold * 0.12;
+      b.hips.rotation.z += rock * 0.05;
+      b.chest.rotation.x += wrap * 0.1 - open * 0.12;
+      b.neck.rotation.x += wrap * (0.34 - lift * 0.32);
+      b.neck.rotation.z += rock * 0.08;
+      b.head.rotation.x += wrap * (0.3 - lift * 0.3) + open * 0.12 - hold * 0.2;
+      b.head.rotation.y += hold * turn * 0.95;
+      b.head.rotation.z += lift * 0.14 * Math.sin(t * 0.95);
+      b.jaw.rotation.x = lerp(b.jaw.rotation.x, -0.5, Math.max(wrap, hold)); // no teeth for this
+    }
     // On the board: crouched side-on, shoulders low, leaning into the turn.
     const rd = s.ride;
     const along = o.ride ? o.ride.along : (this.alongWas ?? 0);
@@ -602,13 +619,15 @@ export class BearView {
         const a = clamp(along, -0.8, 0.8);
         foot.lerp(_a.set(0.46 * x * Math.cos(a) - 0.5 * Math.sin(a), 0.24, -0.46 * x * Math.sin(a) - 0.5 * Math.cos(a)), rd);
       } else if (rd > 0.01) foot.lerp(_a.set(Math.sin(along) * 0.62 * x * s.front + Math.cos(along) * 0.04, 0.15, Math.cos(along) * 0.62 * x * s.front), rd);
+      if (sit) foot.lerp(_a.set(0.74 * x, 0.2, 0.62), sit);
       if (hero) foot.set(x > 0 ? 0.55 : -0.42, x > 0 ? 0.42 + breathe * 0.015 : 0.14, x > 0 ? 0.62 : -0.45);
       this.rig.reach(`leg${side}`, foot, _a.set(x * 0.25, 0.1, 1).lerp(_b.set(x * 0.3, -1, 0.1), sw * cr));
-      b[`foot${side}`].rotateX(hero && x > 0 ? -0.55 : lift * 1.3 + s.air * 0.5 * (1 - sw) + sw * lerp(1, 2.1, cr) - (rd > 0.5 ? s.air * 0.5 : 0));
+      b[`foot${side}`].rotateX(hero && x > 0 ? -0.55 : lift * 1.3 + s.air * 0.5 * (1 - sw) + sw * lerp(1, 2.1, cr) - (rd > 0.5 ? s.air * 0.5 : 0) - sit * 0.6);
     }
 
     // A two-handed gun rides at his chest; the paws go to it.
-    s.hold = damp(s.hold, this.gun && !(s.grab > 0.4) ? 1 : 0, 12, dt);
+    s.hold = damp(s.hold, this.gun && !calm && !(s.grab > 0.4) ? 1 : 0, 12, dt);
+    this.holder.scale.setScalar(Math.max(0.001, 1 - calm));
     const held = this.gun ? s.hold * (1 - rake) * (1 - sw * (1 - s.fireR)) * (1 - s.roar * 0.8) : 0;
     if (this.gun) {
       const sway = Math.sin(ph) * 0.05 * run * (1 - rd);
@@ -682,6 +701,12 @@ export class BearView {
         hand.lerp(_a, curl);
         hand.lerp(_b.set(1.25 * x, 2.05, 0.2), burst);
       }
+      if (calm) {
+        // Arms flung wide, then closed round their backs. Measured from his shoulders, which drop as he sits.
+        const top = 1.86 - sit * 0.5;
+        hand.lerp(_a.set(1.08 * x, top + 0.12, 0.72).lerp(_b.set(0.34 * x, top - 0.52 + x * 0.07, 1.2).lerp(_c.set(0.56 * x, 1.2 + x * 0.07, 1.06), lift), wrap / calm), calm);
+      }
+      if (hold) hand.lerp(_a.set(0.74 * x, 1.62, 0.95), hold);
       if (hero) hand.copy(side === 'R' ? V(-0.86, 1.22, 0.78) : V(0.98, 1.78, 0.78));
       this.rig.reach(`arm${side}`, hand, _a.set(x, -0.55 + sw * (1 - up) * 0.75, -0.35));
       b[`hand${side}`].rotateX(-0.25 - up * 0.2 + rake * (k * 1.7 - 0.9) + sw * (1 - up) * cr * 0.6);
@@ -698,6 +723,7 @@ export class BearView {
         c.quaternion.slerp(c.userData.along, Math.max(rake, sw) * (1 - up));
         c.position.copy(c.userData.home ??= c.position.clone());
         c.translateZ(-recoil);
+        c.scale.setScalar(Math.max(0.001, 1 - calm));
       }
     }
     if (this.pods) this.updatePods(dt, o.aimPitch ?? 0);
@@ -706,5 +732,6 @@ export class BearView {
   }
 }
 const _q = new THREE.Quaternion(), _g = new THREE.Quaternion(), _h = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
+const NO_HUG = {};
 const BUTTON = V(-0.06, BELT[1] - 1.0 + 0.04, 0.86);
-const _a = V(0, 0, 0), _b = V(0, 0, 0), UP = V(0, 1, 0);
+const _a = V(0, 0, 0), _b = V(0, 0, 0), _c = V(0, 0, 0), UP = V(0, 1, 0);

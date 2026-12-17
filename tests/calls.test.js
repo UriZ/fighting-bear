@@ -124,7 +124,7 @@ describe('distance', () => {
 describe('audio before start()', () => {
   it('is harmless', () => {
     const a = new Audio();
-    for (const n of ['roar', 'bigcat', 'claw', 'papa', 'dead', 'hit']) expect(() => a.play(n)).not.toThrow();
+    for (const n of ['roar', 'bigcat', 'hug', 'claw', 'papa', 'dead', 'hit']) expect(() => a.play(n)).not.toThrow();
     expect(() => a.update(true, true, true)).not.toThrow();
     expect(a.toggle()).toBe(true);
     expect(a.toggle()).toBe(false);
