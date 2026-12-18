@@ -39,22 +39,6 @@ const CAST = { slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hun
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 const ORANGE = '#ff8a3c', FROSTY = '#8fe9ff';
 
-/** The big sister's bow: two loops and a knot, tipped back over one ear. */
-function createBow() {
-  const g = new THREE.Group(), red = new THREE.MeshStandardMaterial({ color: '#ff3d8b', roughness: 0.45, emissive: '#7a0a34', emissiveIntensity: 0.35 });
-  for (const x of [-1, 1]) {
-    const loop = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 10), red);
-    loop.scale.set(1.25, 0.8, 0.42);
-    loop.position.set(x * 0.105, 0, 0);
-    loop.rotation.z = x * 0.35;
-    g.add(loop);
-  }
-  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), red);
-  knot.scale.set(1, 1, 0.8);
-  g.add(knot);
-  g.rotation.set(-0.5, 0.25, -0.4);
-  return g;
-}
 /** The baby's fluffy tuft. */
 function createTuft() {
   const fur = new THREE.MeshStandardMaterial({ color: '#f2eee6', roughness: 0.9 });
@@ -120,7 +104,6 @@ export class GameView {
       c.group.userData.spot = who.spot;
       // Cubs have big heads and short limbs.
       c.rig.bones.head.scale.setScalar(who.head);
-      if (who.name === 'sister') c.rig.attach('head', createBow(), [0.15, 2.8, 0.3]).scale.setScalar(1.9);
       if (who.name === 'baby') c.rig.attach('head', createTuft(), [0, 2.73, 0.38]).scale.setScalar(1.8);
       c.fitMask((c.mask = createDiveGear().mask));
       scene.add(c.group);
