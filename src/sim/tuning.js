@@ -14,6 +14,8 @@ export const WEAPONS = {
   /** `burst` spikes in one animal shatter together, hurting everyone within `reach`. */
   /** The sea plane's turret machine gun: it swings round to where he aims. */
   guns: { name: 'Machine gun', short: 'Gun', heat: 0.12, damage: 9, gap: 1 / 13, range: 50, width: 1.1, tall: 1.2, up: 0.75, down: 0.4, spread: 0.015, knock: 0.3 },
+  /** A blade of light: no heat, no range, a wide cut in front of him that knocks back bolts. */
+  sword: { name: 'Light sword', short: 'Sword', heat: 0, damage: 64, swing: 0.32, strike: 0.11, reach: 4.2, arc: 2.4, knock: 9, bossDamage: 48 },
   icicle: { name: 'Icicle gun', short: 'Icicles', heat: 0.24, damage: 17, gap: 0.125, speed: 50, range: 44, width: 0.9, burst: 5, burstDamage: 42, reach: 3, turn: 5 },
 };
 /**
@@ -57,6 +59,17 @@ export const WHALE = {
   orbit: 25, rest: 2.6, inhale: 0.9, bombTime: 1.5, bombRadius: 2.7, bombDamage: 11,
   stalk: 1.4, warn: 1.15, burstRadius: 5.5, burstDamage: 24, leapTime: 1.9, tired: 3.4,
   waveSpeed: 14, waveReach: 30, waveDamage: 12,
+};
+/** Lava under the ice. Open pools burn whoever steps in; cracks the mammoth stamps open cool off after `crack`. */
+export const LAVA = { burn: 7, shove: 7, enemyDps: 45, crack: 6, crackR: 1.7 };
+/**
+ * The woolly mammoth. He walks round at `ring`, then charges (`scrape` to get going, `charge` m/s for up to `rush`
+ * seconds), rears and stamps a shock wave across the ice (jump it), or swings his tusks at close quarters.
+ */
+export const MAMMOTH = {
+  ring: 11, rest: 1.7, scrape: 1.15, charge: 15, rush: 5, chargeDamage: 24, stuck: 2.8,
+  rear: 1.15, wave: 10, waveReach: 22, waveDamage: 15, waveHeight: 0.5, cracks: 3, recover: 0.9,
+  tusk: 0.6, tuskReach: 5.6, tuskDamage: 16,
 };
 /** The sabre-tooth. `ring` is how far out he stalks; he jumps to a ledge on the wall, waits for `perch`, then drops on the mark. */
 export const SABRE = {
@@ -109,6 +122,7 @@ export const ENEMY = {
   seal: { hp: 105, r: 0.85, speed: 7, damage: 12, windup: 0.55, slide: 19, slideTime: 1.05, recover: 0.8, center: 0.6, scale: 1, fish: 1 },
   hooded: { hp: 125, r: 0.95, speed: 5, damage: 10, windup: 0.85, shots: 3, shotGap: 0.24, boltDamage: 8, recover: 0.9, center: 0.9, scale: 1, fish: 1 },
   bull: { hp: 620, r: 1.7, speed: 3.6, damage: 18, windup: 0.9, slide: 14, slideTime: 1.1, recover: 1.5, slamRadius: 5, center: 1.2, scale: 1, fish: 3 },
+  mammoth: { boss: true, hp: 4400, r: 2.7, speed: 4.5, damage: 24, windup: 1.15, center: 3.4, scale: 1, fish: 0 },
   sabre: { boss: true, hp: 3600, r: 1.45, speed: 9.5, damage: 20, windup: 0.62, center: 1.2, scale: 1, fish: 0 },
   diver: { hp: 44, r: 0.6, speed: 9, turn: 3.4, damage: 9, windup: 0.5, dart: 19, dartTime: 0.85, center: 0.4, scale: 1, fish: 1 },
   eel: { hp: 120, r: 0.8, speed: 6, turn: 2.6, damage: 13, charge: 1.25, fix: 0.5, zapTime: 0.3, reach: 17, width: 0.75, nose: 1.4, center: 0, scale: 1, fish: 1 },

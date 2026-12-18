@@ -1,4 +1,5 @@
 import { NO_INPUT } from './sim.js';
+import { WEAPONS } from './tuning.js';
 import { courseX, pipeAt } from './slope.js';
 import { targetable } from './enemies.js';
 import { wrapAngle } from './math.js';
@@ -14,6 +15,12 @@ export function botInput(sim) {
     .filter(targetable)
     .map((e) => ({ e, d: Math.hypot(e.x - p.x, e.z - p.z) }))
     .sort((a, b) => a.d - b.d);
+  // The sword when something is in reach; a gun for anything further off.
+  if (sim.weapons.includes('sword')) {
+    const guns = sim.weapons.filter((w) => w !== 'sword');
+    const close = near[0] && near[0].d < WEAPONS.sword.reach + near[0].e.r - 0.3;
+    input.weapon = close ? 'sword' : guns.length ? guns[Math.floor(sim.time / 6) % guns.length] : 'sword';
+  }
 
   let gx = 0;
   let gz = sim.level.home.z;
@@ -100,6 +107,23 @@ export function botInput(sim) {
         input.dash = true;
       }
     }
+  }
+  for (const e of sim.enemies) {
+    if (e.type !== 'mammoth') continue;
+    const d = Math.hypot(e.x - p.x, e.z - p.z);
+    // Off his line when he scrapes or charges; over his shock wave; back from his tusks.
+    if (e.state === 'scrape' || (e.state === 'charge' && d < 9)) {
+      const a = e.yaw + Math.PI / 2 * (((p.x - e.x) * Math.cos(e.yaw) - (p.z - e.z) * Math.sin(e.yaw)) >= 0 ? 1 : -1);
+      [input.moveX, input.moveZ] = [Math.sin(a), Math.cos(a)];
+      if (e.state === 'charge') input.dash = true;
+    }
+    if (e.wave !== undefined && Math.abs(Math.hypot(p.x - e.wx, p.z - e.wz) - e.wave) < 2.2) input.jump = true;
+    if (e.state === 'tusk' && d < 7) [input.moveX, input.moveZ] = [(p.x - e.x) / d, (p.z - e.z) / d];
+  }
+  // Round the lava, never into it.
+  for (const o of sim.level.lava ?? []) {
+    const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz) || 1;
+    if (d < o.r + 2.2) [input.moveX, input.moveZ] = [input.moveX + (dx / d) * 2, input.moveZ + (dz / d) * 2];
   }
   if (p.diving) {
     if (sim.enemies.some((e) => e.state === 'coil' || e.state === 'storm')) input.rise = 1;

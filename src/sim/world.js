@@ -48,7 +48,7 @@ export function buildWorld(level) {
   const rng = createRng(21);
   const blocks = level.obstacles.map((o) => ({ ...o, kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.7 + rng() * 1.2, hp: ICE.coverHp }));
   const arenas = level.encounters.filter((e) => e.arena).map((e) => e.arena);
-  for (let z = 34; z > -250; z -= 10 + rng() * 5)
+  for (let z = 34; z > Math.min(-250, level.home.z - 40); z -= 10 + rng() * 5)
     for (const s of [-1, 1]) {
       const wide = arenas.some((a) => Math.abs(z - a.z) < 28);
       const w = 9 + rng() * 9;
@@ -59,6 +59,7 @@ export function buildWorld(level) {
   return {
     ...level, obstacles: blocks, cracks: [], holes: [],
     floes: level.floes.map((f, i) => ({ ...f, id: i, strain: 0, gone: 0 })),
+    lava: (level.lava ?? []).map((o) => ({ ...o })),
   };
 }
 

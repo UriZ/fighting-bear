@@ -10,6 +10,8 @@ import { updateBelt } from './belt.js';
 import { addCases, dropFind, giveFind, placeFinds, reaches, shakeFinds, updateFinds } from './finds.js';
 import { fireIcicle, updateSpikes } from './icicles.js';
 import { fireGuns } from './guns.js';
+import { updateLava } from './lava.js';
+import { updateSword } from './sword.js';
 import { shakeIcicles, updateIcicles } from './cavebeasts.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
 
@@ -157,6 +159,7 @@ export class Sim {
     this.updateFalling(dt);
     updateSpikes(this, dt);
     if (this.level.icicles) updateIcicles(this, dt);
+    updateLava(this, dt);
     this.updateIce(dt);
     this.updateFish(dt);
     this.updatePickups(dt);
@@ -360,7 +363,8 @@ export class Sim {
     }
     updateMissiles(this, dt, input.fire);
     updateBelt(this, dt, input.belt);
-    p.firing = input.fire && !p.overheated && this.weapon !== 'missile';
+    updateSword(this, dt, input.fire && this.weapon === 'sword');
+    p.firing = input.fire && !p.overheated && this.weapon !== 'missile' && this.weapon !== 'sword';
     if (p.firing) {
       p.heat += WEAPONS[this.weapon].heat * dt;
       if (p.heat >= 1) {

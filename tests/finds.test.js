@@ -61,7 +61,7 @@ describe('finding things', () => {
   });
   it('are not offered again once he has them', () => {
     for (const level of LEVELS) {
-      const s = new Sim(level, { weapons: ['laser', 'mega', 'freeze', 'missile', 'icicle'], shades: true, belt: true });
+      const s = new Sim(level, { weapons: ['laser', 'mega', 'freeze', 'missile', 'icicle', 'sword'], shades: true, belt: true });
       expect([...s.finds, ...s.pickups.filter((o) => !o.board && o.gear !== 'sub')]).toEqual([]);
       expect(s.level.obstacles.some((o) => o.kind === 'case')).toBe(false);
     }

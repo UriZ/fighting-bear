@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest';
+import { LEVELS } from '../src/levels/index.js';
+import { level7 } from '../src/levels/level7.js';
+import { botInput } from '../src/sim/bot.js';
+import { lavaAt, openCrack } from '../src/sim/lava.js';
+import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
+import { LAVA, MAMMOTH, WEAPONS } from '../src/sim/tuning.js';
+
+const run = (s, sec, input = {}) => {
+  const ev = [];
+  for (let t = 0; t < sec; t += STEP) {
+    s.update(STEP, { ...NO_INPUT, aimX: s.player.x, aimZ: s.player.z - 10, ...(typeof input === 'function' ? input(s) : input) });
+    ev.push(...s.drainEvents());
+  }
+  return ev;
+};
+/** Out on the plain with nothing about. */
+const plain = (opts = {}) => {
+  const s = new Sim(level7, opts);
+  s.level.obstacles = [];
+  s.level.lava = [];
+  s.pickups = [];
+  s.placePlayer({ x: 0, z: -40 });
+  s.player.invuln = 0;
+  s.active = true; // no encounters starting up
+  s.drainEvents();
+  return s;
+};
+/** The bear and the mammoth in his arena. */
+const arena = (opts) => {
+  const s = new Sim(level7, opts);
+  const enc = level7.encounters.at(-1);
+  s.level.obstacles = [];
+  s.pickups = [];
+  s.placePlayer({ x: 0, z: enc.arena.z + 8 });
+  s.cleared = level7.encounters.length - 1;
+  s.update(STEP, NO_INPUT);
+  s.player.invuln = 0;
+  s.active = true;
+  s.enemies = [];
+  const e = s.spawn({ type: 'mammoth', x: 0, z: enc.arena.z - 6 });
+  s.drainEvents();
+  return { s, e };
+};
+
+describe('fire and ice', () => {
+  it('is the seventh level, on foot, with lava', () => {
+    expect(LEVELS[6]).toBe(level7);
+    const s = new Sim(level7);
+    expect(s.level.lava.length).toBeGreaterThan(5);
+    expect(s.player.riding).toBeFalsy();
+  });
+  it('keeps every pool clear of the path the gates leave open', () => {
+    for (const enc of level7.encounters) for (const o of level7.lava) expect(Math.abs(o.z - enc.gateZ)).toBeGreaterThan(o.r + 2);
+  });
+  it('burns him and throws him out of an open pool', () => {
+    const s = plain();
+    s.level.lava.push({ x: 0, z: -40, r: 2.5 });
+    const ev = run(s, 1);
+    expect(ev.some((e) => e.type === 'burn')).toBe(true);
+    expect(s.player.hp).toBeLessThanOrEqual(100 - LAVA.burn);
+    run(s, 2);
+    expect(lavaAt(s.level, s.player.x, s.player.z, -0.35)).toBeNull();
+  });
+  it('lets him jump a crack', () => {
+    const s = plain();
+    run(s, 0.3, { jump: true });
+    expect(s.player.grounded).toBe(false);
+    openCrack(s, s.player.x, s.player.z, 1.2);
+    let burnt = false;
+    for (let i = 0; i < 10; i++) burnt ||= run(s, STEP).some((e) => e.type === 'burn');
+    expect(burnt).toBe(false);
+  });
+  it('closes the cracks again', () => {
+    const s = plain();
+    openCrack(s, 5, -60);
+    expect(s.level.lava).toHaveLength(1);
+    run(s, LAVA.crack + 0.1);
+    expect(s.level.lava).toHaveLength(0);
+  });
+  it('burns a wolf that runs through it, but not the mammoth', () => {
+    const s = plain();
+    const w = s.spawn({ type: 'wolf', x: 8, z: -70 });
+    const m = s.spawn({ type: 'mammoth', x: -8, z: -70 });
+    s.level.lava.push({ x: 8, z: -70, r: 3 }, { x: -8, z: -70, r: 3 });
+    const [wh, mh] = [w.hp, m.hp];
+    s.player.invuln = 1e9;
+    run(s, 0.3);
+    expect(w.hp).toBeLessThan(wh);
+    expect(m.hp).toBe(mh);
+  });
+});
+
+describe('the mammoth', () => {
+  it('charges, and runs himself dizzy into the edge of the arena', () => {
+    const { s, e } = arena();
+    s.player.invuln = 1e9;
+    Object.assign(e, { state: 'scrape', t: 0, yaw: Math.PI / 2 });
+    s.player.x = 12; // straight ahead of him, and the wall beyond
+    s.player.z = e.z;
+    const ev = run(s, MAMMOTH.scrape + 3);
+    expect(ev.some((x) => x.type === 'rush')).toBe(true);
+    expect(ev.some((x) => x.type === 'stuck')).toBe(true);
+    expect(['tired', 'circle']).toContain(e.state);
+  });
+  it('hits hard if the charge catches him', () => {
+    const { s, e } = arena();
+    Object.assign(e, { state: 'charge', t: 0.5, yaw: 0 });
+    s.player.x = e.x;
+    s.player.z = e.z + 4;
+    run(s, 0.5);
+    expect(s.player.hp).toBeLessThanOrEqual(100 - MAMMOTH.chargeDamage);
+  });
+  it('takes more damage while he is dazed', () => {
+    const a = arena(), b = arena();
+    Object.assign(b.e, { state: 'tired', t: 0 });
+    a.s.damage(a.e, 100);
+    b.s.damage(b.e, 100);
+    expect(b.e.maxHp - b.e.hp).toBeGreaterThan(a.e.maxHp - a.e.hp);
+  });
+  it('stamps a shock wave that a standing bear takes and a jumping bear clears', () => {
+    const hit = (jump) => {
+      const { s, e } = arena();
+      Object.assign(e, { state: 'rear', t: MAMMOTH.rear - STEP / 2, yaw: 0, attacks: 1 });
+      s.player.x = e.x;
+      s.player.z = e.z + e.r + 9;
+      const ev = run(s, 1.6, (o) => ({ jump: jump && Math.abs(Math.hypot(o.player.x - (e.wx ?? 0), o.player.z - (e.wz ?? 0)) - (e.wave ?? 0)) < 2.2 }));
+      return { s, ev };
+    };
+    const stood = hit(false), jumped = hit(true);
+    expect(stood.ev.some((x) => x.type === 'stomp')).toBe(true);
+    expect(stood.ev.some((x) => x.type === 'fissure')).toBe(true);
+    expect(stood.s.player.hp).toBeLessThanOrEqual(100 - MAMMOTH.waveDamage);
+    expect(jumped.ev.filter((x) => x.type === 'hurt' && x.damage === MAMMOTH.waveDamage)).toHaveLength(0);
+  });
+  it('calls up wolves when he is half beaten', () => {
+    const { s, e } = arena();
+    s.player.invuln = 1e9;
+    e.hp = e.maxHp * 0.45;
+    const ev = run(s, 0.2);
+    expect(ev.some((x) => x.type === 'enrage')).toBe(true);
+    expect(s.enemies.filter((x) => x.type === 'wolf')).toHaveLength(2);
+  });
+});
+
+describe('the light sword', () => {
+  const armed = () => {
+    const s = plain();
+    s.weapons.push('sword');
+    s.equip('sword');
+    return s;
+  };
+  it('cuts what is in front of him and nothing behind', () => {
+    const s = armed();
+    const front = s.spawn({ type: 'wolf', x: 0, z: -43 });
+    const back = s.spawn({ type: 'wolf', x: 0, z: -37 });
+    for (const w of [front, back]) w.frozen = 99;
+    const [fh, bh] = [front.hp, back.hp];
+    const ev = run(s, WEAPONS.sword.swing, { fire: true, aimX: 0, aimZ: -50 });
+    expect(ev.some((e) => e.type === 'swing')).toBe(true);
+    expect(front.hp).toBeLessThan(fh);
+    expect(back.hp).toBe(bh);
+  });
+  it('swings back and forth while fire is held, and never heats up or fires the laser', () => {
+    const s = armed();
+    const ev = run(s, WEAPONS.sword.swing * 3.5, { fire: true, aimX: 0, aimZ: -50 });
+    const dirs = ev.filter((e) => e.type === 'swing').map((e) => e.dir);
+    expect(dirs.length).toBeGreaterThanOrEqual(3);
+    expect(dirs[0]).toBe(-dirs[1]);
+    expect(s.player.heat).toBe(0);
+    expect(s.player.firing).toBe(false);
+  });
+  it('knocks a bolt out of the air', () => {
+    const s = armed();
+    s.bolts.push({ id: 999, x: 0, y: 1.3, z: -42.5, vx: 0, vy: 0, vz: 0.01, t: 0, damage: 10 });
+    const ev = run(s, WEAPONS.sword.swing, { fire: true, aimX: 0, aimZ: -50 });
+    expect(ev.some((e) => e.type === 'deflect')).toBe(true);
+    expect(s.player.hp).toBe(100);
+  });
+  it('can be found in the ice on the way', () => {
+    expect(level7.pickups.some((o) => o.weapon === 'sword' && o.ice)).toBe(true);
+  });
+});
+
+describe('the bot', () => {
+  for (const seed of [1, 2, 3])
+    it(`finishes fire and ice, seed ${seed}`, () => {
+      const s = new Sim(level7, { seed });
+      for (let i = 0; i < 60 * 300 && s.phase !== 'won'; i++) {
+        s.update(STEP, botInput(s));
+        s.drainEvents();
+        expect(Number.isFinite(s.player.x + s.player.y + s.player.z)).toBe(true);
+        if (s.phase === 'dead') s.respawn();
+      }
+      expect(s.phase).toBe('won');
+      expect(s.stats.deaths).toBeLessThan(3);
+    }, 60_000);
+});

@@ -273,9 +273,10 @@ setTimeout(() => {
     window.__game = {
       get sim() { return sim; }, input, audio, get mode() { return mode; }, view, stage, start, tick,
       advance(s) { for (let i = 0; i < s * 60; i++) tick(1 / 60); stage.render(); },
-      bot(s, until = () => false) {
+      /** Let the bot play for `s` seconds, or until `until`. `edit` can change its input each step. */
+      bot(s, until = () => false, edit = (input) => input) {
         for (let i = 0; i < s * 60 && !until(sim); i++) {
-          sim.update(STEP, botInput(sim));
+          sim.update(STEP, edit(botInput(sim), sim));
           for (const ev of sim.drainEvents()) view.handle(ev, sim, hud);
           view.play(sim, STEP, STEP, aim.set(sim.player.x + Math.sin(sim.player.yaw) * 9, 0, sim.player.z + Math.cos(sim.player.yaw) * 9));
           hud.update(sim, reticle(), false);

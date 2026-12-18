@@ -37,7 +37,7 @@ const height = (s) => s.player.y - seaHeight(s.level, s.player.x, s.player.z);
 
 describe('the level', () => {
   it('comes after the sabre-tooth cave', () => {
-    expect(LEVELS.at(-1)).toBe(level6);
+    expect(LEVELS[4].id).toBe('cave');
     expect(LEVELS.indexOf(level6)).toBe(5);
   });
   it('the tall spires always leave a way through, and the short ones can be flown over', () => {
