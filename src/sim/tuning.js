@@ -12,8 +12,8 @@ export const WEAPONS = {
   freeze: { name: 'Freeze blaster', heat: 0.22, dps: 18, range: 26, width: 1.1, pierce: 3 },
   missile: { name: 'Heat seekers', short: 'Missiles', heat: 0 },
   /** `burst` spikes in one animal shatter together, hurting everyone within `reach`. */
-  /** The sea plane's twin machine guns: they fire where the plane points. */
-  guns: { name: 'Machine guns', short: 'Guns', heat: 0.12, damage: 9, gap: 1 / 14, range: 50, width: 1.3, tall: 1.6, cone: 0.09, spread: 0.015, knock: 0.3 },
+  /** The sea plane's turret machine gun: it swings round to where he aims. */
+  guns: { name: 'Machine gun', short: 'Gun', heat: 0.12, damage: 9, gap: 1 / 13, range: 50, width: 1.1, tall: 1.2, up: 0.75, down: 0.4, spread: 0.015, knock: 0.3 },
   icicle: { name: 'Icicle gun', short: 'Icicles', heat: 0.24, damage: 17, gap: 0.125, speed: 50, range: 44, width: 0.9, burst: 5, burstDamage: 42, reach: 3, turn: 5 },
 };
 /**

@@ -172,20 +172,24 @@ describe('the machine guns', () => {
     expect(s.weapons).toEqual(['laser', 'mega']);
     expect(s.weapon).toBe('mega');
   });
-  it('hit what the nose points at, and miss what is well above or to the side', () => {
-    const hits = (dx, dy) => {
+  it('the turret swings round to where he aims, tips up to a bird above, but not straight up or behind', () => {
+    const hits = (dx, dz, dy, aim = [dx, dz]) => {
       const s = flying(-200, 9);
-      const e = s.spawn({ type: 'eagle', x: s.player.x + dx, z: s.player.z - 22 });
+      const p = s.player;
+      const e = s.spawn({ type: 'eagle', x: p.x + dx, z: p.z + dz });
       Object.assign(e, { y: 9 + GUN_Y - e.def.center + dy, state: 'circle', wait: 99 });
       s.enemies = [e];
-      return !!gunTarget(s, s.player);
+      p.yaw = Math.atan2(aim[0], aim[1]);
+      return !!gunTarget(s, p);
     };
-    expect(hits(0, 0)).toBe(true);
-    expect(hits(1.5, 1.5)).toBe(true);
-    expect(hits(0, 9)).toBe(false);
-    expect(hits(8, 0)).toBe(false);
+    expect(hits(0, -22, 0)).toBe(true);
+    expect(hits(18, -6, 0)).toBe(true); // off to the side, with the turret turned
+    expect(hits(18, -6, 0, [0, -1])).toBe(false); // ...but not while it points ahead
+    expect(hits(0, -22, 12)).toBe(true); // well above: the gun tips up
+    expect(hits(0, -10, 30)).toBe(false); // nearly overhead
+    expect(hits(0, 22, 0)).toBe(false); // straight behind, past the tail
   });
-  it('shred a gull in a short burst, rattling out tracers from both wings', () => {
+  it('shred a gull in a short burst', () => {
     const s = flying(-200, 9);
     const g = s.spawn({ type: 'gull', x: s.player.x, z: s.player.z - 20 });
     Object.assign(g, { y: 9 + GUN_Y - g.def.center, wait: 99 });
@@ -194,11 +198,11 @@ describe('the machine guns', () => {
       g.y = s.player.y + GUN_Y - g.def.center;
       g.z = s.player.z - 20;
       g.x = s.player.x;
-      ev.push(...run(s, STEP, { fire: true }));
+      ev.push(...run(s, STEP, { fire: true, aimX: g.x, aimZ: g.z }));
     }
     expect(g.hp).toBeLessThanOrEqual(0);
     const shots = ev.filter((e) => e.type === 'gunfire');
-    expect(new Set(shots.map((e) => e.side)).size).toBe(2);
+    expect(shots.length).toBeGreaterThan(2);
     expect(shots.length).toBeLessThan(10);
   });
 });

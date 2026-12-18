@@ -111,6 +111,5 @@ export class Hud {
     this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;
     this.reticle.classList.toggle('hot', p.overheated);
     this.reticle.classList.toggle('lock', locked);
-    this.reticle.classList.toggle('ring', sim.weapon === 'guns' && !!p.flying);
   }
 }

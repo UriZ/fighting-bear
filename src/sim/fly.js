@@ -140,7 +140,7 @@ export function updateFlight(sim, dt, input) {
   p.pitch = p.loop ? 0 : Math.atan2(p.vy, speedNow);
   const turn = arena ? clamp(wrapAngle(p.heading - was) / dt / -FLY.turn, -1, 1) : clamp((p.vx - ((courseX(L, p.z - 0.5) - courseX(L, p.z)) / 0.5) * -p.vz) / FLY.steer, -1, 1);
   p.lean += (turn - p.lean) * (1 - Math.exp(-6 * dt));
-  if (sim.weapon === 'guns' || (!input.aiming && !input.fire && !input.blast)) p.yaw = p.heading;
+  if (!input.aiming && !input.fire && !input.blast) p.yaw = p.heading;
   if (p.landing && p.grounded && p.z < L.rideEnd) {
     Object.assign(p, { riding: false, flying: false, landing: false, vy: 0 });
     stowGuns(sim);

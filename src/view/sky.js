@@ -18,7 +18,8 @@ export const PLANE_LIFT = 1.05;
 const RED = { c: '#b3141c', m: 0.25, r: 0.3 }, CREAM = { c: '#efe3c4', m: 0.05, r: 0.4 }, CHROME = { c: '#d9dde3', m: 0.95, r: 0.18 };
 const LEATHER = { c: '#5a3218', m: 0, r: 0.6 }, INK = { c: '#1a1414', m: 0.2, r: 0.5 };
 
-const GUN_X = 1.85;
+/** Where the turret's swivel sits on the plane. */
+const TURRET = { y: 1.42, z: 1.2 };
 
 /** Nose at +Z, the cockpit floor at y = 0. `userData.prop` spins; `userData.grips` are where his paws hold on. */
 export function createSeaplane() {
@@ -30,7 +31,6 @@ export function createSeaplane() {
   k.add(0, box(0.06, 0.08, 5.5), CREAM, [0.64, 0.66, -1.2]).add(0, box(0.06, 0.08, 5.5), CREAM, [-0.64, 0.66, -1.2]);
   // Cockpit rim, windscreen and a little dashboard.
   k.add(0, ring(0.62, 0.09, 26, 8), LEATHER, [0, 1.2, 0.05], [H, 0, 0], [1, 1.25, 1]);
-  k.add(0, new THREE.SphereGeometry(0.62, 18, 8, -1.1, 2.2, 0.15, 1.1), { c: '#9fd8ee', m: 0.5, r: 0.05 }, [0, 1.15, 0.75], [0, 0, 0], [0.9, 0.9, 0.5]);
   k.add(0, box(0.8, 0.2, 0.12), INK, [0, 1.12, 0.62], [-0.4, 0, 0]);
   for (const x of [-0.2, 0, 0.2]) k.add(0, cyl(0.06, 0.06, 0.02, 12), { c: '#ffd36a', e: 1 }, [x, 1.17, 0.57], [H - 0.4, 0, 0]);
   // Engine: a round cowl with chrome stacks.
@@ -58,18 +58,10 @@ export function createSeaplane() {
     for (const z of [-0.2, 1.0]) k.add(0, cyl(0.045, 0.045, 1.05, 8), STEEL, [s * 1.55, -0.12, z], [0, 0, 0]);
     // Exhaust flames glow at the stacks.
     k.add(0, orb(0.06, 8), { c: '#ff8a3c', e: 1 }, [s * 0.83, 0.47, 1.78]);
-    // A machine gun in each wing root: a black breech, a slotted cooling jacket and a long barrel.
-    const gx = s * GUN_X;
-    k.add(0, box(0.26, 0.24, 0.7), INK, [gx, 0.5, 1.35]);
-    k.add(0, cyl(0.1, 0.1, 0.75, 12), STEEL, [gx, 0.5, 2.0], [H, 0, 0]);
-    for (let i = 0; i < 5; i++) k.add(0, ring(0.11, 0.02, 12, 4), INK, [gx, 0.5, 1.7 + i * 0.13]);
-    k.add(0, cyl(0.045, 0.045, 0.55, 8), STEEL, [gx, 0.5, 2.6], [H, 0, 0]);
-    k.add(0, cyl(0.07, 0.06, 0.08, 10), INK, [gx, 0.5, 2.88], [H, 0, 0]);
   }
-  // The old ring sight on its post in front of the windscreen.
-  k.add(0, box(0.04, 0.32, 0.04), INK, [0, 1.38, 1.25]);
-  k.add(0, ring(0.17, 0.018, 24, 4), INK, [0, 1.62, 1.25]);
-  k.add(0, box(0.34, 0.012, 0.012), INK, [0, 1.62, 1.25]).add(0, box(0.012, 0.34, 0.012), INK, [0, 1.62, 1.25]);
+  // The turret's ring mount, bolted on top of the nose in front of the cockpit.
+  k.add(0, ring(0.36, 0.06, 28, 8), STEEL, [0, TURRET.y - 0.05, TURRET.z], [H, 0, 0]);
+  k.add(0, cyl(0.38, 0.42, 0.14, 24), INK, [0, TURRET.y - 0.12, TURRET.z]);
   // Tail: a red fin and the tailplane.
   k.add(0, box(3.2, 0.1, 0.95), CREAM, [0, 0.75, -3.75]);
   k.add(0, box(0.8, 0.11, 0.96), RED, [1.2, 0.75, -3.75]).add(0, box(0.8, 0.11, 0.96), RED, [-1.2, 0.75, -3.75]);
@@ -98,27 +90,73 @@ export function createSeaplane() {
   blur.position.z = 0.05;
   prop.add(blur);
   g.add(prop);
-  // A star of flame at each muzzle, shown for a moment as each round goes.
+  const turret = createTurret();
+  turret.position.set(0, TURRET.y, TURRET.z);
+  g.add(turret);
+  g.userData = { keep: true, uniforms: h.uniforms, prop, blur, grips: { L: V(0.42, 1.3, 0.5), R: V(-0.42, 1.3, 0.5) }, spin: 0, turret };
+  return g;
+}
+
+/**
+ * The machine gun turret: a yoke that swings round (`yaw`), the gun that tips in it (`gun`),
+ * spade grips for his paws at the back and an iron ring sight on top. `userData.muzzle` and `grips` are in the gun's space.
+ */
+function createTurret() {
+  const k = new Kit(), y = new Kit();
+  // The yoke: a turntable and two cheeks holding the gun's trunnions.
+  y.add(0, cyl(0.3, 0.3, 0.08, 24), STEEL, [0, 0.02, 0]);
+  for (const s of [-1, 1]) y.add(0, box(0.05, 0.3, 0.22), INK, [s * 0.15, 0.18, 0]);
+  // The gun, pivoting at its middle: breech, slotted cooling jacket, barrel, flash hider.
+  k.add(0, box(0.2, 0.22, 0.62), INK, [0, 0, -0.12]);
+  k.add(0, box(0.22, 0.05, 0.5), STEEL, [0, 0.13, -0.12]);
+  k.add(0, cyl(0.035, 0.035, 0.26, 8), STEEL, [0, 0, 0], [0, 0, H]);
+  k.add(0, cyl(0.1, 0.1, 0.8, 14), STEEL, [0, 0, 0.6], [H, 0, 0]);
+  for (let i = 0; i < 6; i++) k.add(0, ring(0.105, 0.018, 14, 4), INK, [0, 0, 0.27 + i * 0.13]);
+  k.add(0, cyl(0.04, 0.04, 0.55, 8), STEEL, [0, 0, 1.25], [H, 0, 0]);
+  k.add(0, cyl(0.065, 0.05, 0.14, 10), INK, [0, 0, 1.55], [H, 0, 0]);
+  // An ammunition drum on the side.
+  k.add(0, cyl(0.2, 0.2, 0.1, 20), { c: '#3d4a2f', m: 0.4, r: 0.5 }, [0.17, 0.05, -0.05], [0, 0, H]);
+  // Spade grips at the back, one for each paw, with a thumb trigger between.
+  for (const s of [-1, 1]) {
+    k.add(0, box(0.04, 0.05, 0.24), INK, [s * 0.09, 0, -0.52]);
+    k.add(0, cyl(0.035, 0.035, 0.2, 8), LEATHER, [s * 0.13, -0.02, -0.62]);
+  }
+  k.add(0, box(0.22, 0.04, 0.04), INK, [0, 0.02, -0.62]);
+  // The iron ring sight: a big ring with spokes to a little one, on a post above the barrel, and a bead at the muzzle.
+  const SY = 0.36, SZ = 0.72;
+  k.add(0, box(0.03, SY - 0.1, 0.03), INK, [0, (SY + 0.1) / 2, SZ]);
+  k.add(0, ring(0.26, 0.016, 32, 4), INK, [0, SY, SZ]);
+  k.add(0, ring(0.09, 0.012, 20, 4), INK, [0, SY, SZ]);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    k.add(0, box(0.012, 0.17, 0.012), INK, [Math.cos(a) * 0.175, SY + Math.sin(a) * 0.175, SZ], [0, 0, a + H]);
+  }
+  k.add(0, box(0.02, 0.2, 0.02), INK, [0, 0.1, 1.5]);
+  k.add(0, orb(0.025, 8), { c: '#ffd36a', e: 0.6 }, [0, 0.2, 1.5]);
+  const mat = hardMaterial({ hot: 2, core: 2, frost: 0.02 });
+  const yaw = new THREE.Group(), gun = new THREE.Group();
+  yaw.add(new THREE.Mesh(y.build(), mat.material));
+  gun.position.y = 0.26;
+  gun.add(new THREE.Mesh(k.build(), mat.material));
+  yaw.add(gun);
+  // Flame at the muzzle, shown for a moment with each round.
   const flameMat = new THREE.MeshBasicMaterial({ color: '#ffc45a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const star = new THREE.Shape();
   for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2, r = i % 2 ? 0.12 : 0.38;
+    const a = (i / 10) * Math.PI * 2, r = i % 2 ? 0.12 : 0.4;
     star[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r);
   }
-  const starGeo = new THREE.ShapeGeometry(star);
-  const flashes = {};
-  for (const [side, s] of [['L', 1], ['R', -1]]) {
-    const f = new THREE.Group();
-    f.position.set(s * GUN_X, 0.5, 3.0);
-    f.add(new THREE.Mesh(starGeo, flameMat));
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.9, 8, 1, true).rotateX(H).translate(0, 0, 0.4), flameMat);
-    f.add(cone);
-    f.visible = false;
-    g.add(f);
-    flashes[side] = f;
-  }
-  g.userData = { keep: true, uniforms: h.uniforms, prop, blur, grips: { L: V(0.42, 1.3, 0.5), R: V(-0.42, 1.3, 0.5) }, spin: 0, flashes, muzzles: { L: V(GUN_X, 0.5, 3.0), R: V(-GUN_X, 0.5, 3.0) } };
-  return g;
+  const flash = new THREE.Group();
+  flash.position.z = 1.66;
+  flash.add(new THREE.Mesh(new THREE.ShapeGeometry(star), flameMat));
+  flash.add(new THREE.Mesh(new THREE.ConeGeometry(0.17, 1, 8, 1, true).rotateX(H).translate(0, 0, 0.45), flameMat));
+  flash.visible = false;
+  gun.add(flash);
+  const t = new THREE.Group();
+  t.add(yaw);
+  for (const m of [yaw.children[0], gun.children[0]]) m.castShadow = true;
+  t.userData = { yaw, gun, flash, flashT: 0, muzzle: V(0, 0, 1.66), grips: { L: V(0.13, -0.02, -0.62), R: V(-0.13, -0.02, -0.62) } };
+  return t;
 }
 
 /** Turn the propeller: `power` 0 is idling, 1 flat out. */

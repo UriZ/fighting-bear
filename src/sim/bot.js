@@ -135,6 +135,10 @@ function flyBot(sim, input) {
   }
   const floor = seaHeight(L, p.x, p.z);
   input.moveZ = Math.max(-1, Math.min(1, (p.y - floor - alt) / 2.5));
-  input.aimX = p.x + Math.sin(p.heading) * 20;
-  input.aimZ = p.z + Math.cos(p.heading) * 20;
+  // Swing the gun on to whatever is nearest.
+  const t = sim.enemies.filter(targetable).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+  const far = !t || Math.hypot(t.x - p.x, t.z - p.z) > 45;
+  input.aimX = far ? p.x + Math.sin(p.heading) * 20 : t.x;
+  input.aimZ = far ? p.z + Math.cos(p.heading) * 20 : t.z;
+  if (!far) input.aiming = true;
 }

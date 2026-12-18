@@ -25,6 +25,7 @@ import { MissileFlight, createPod } from './missiles.js';
 import { SHOCK, ShockWave, Stars, createBelt } from './belt.js';
 import { Calls, heard } from '../calls.js';
 import { CUBS, TURN, facing, reunion } from '../reunion.js';
+import { TURRET_ARC } from '../sim/guns.js';
 import { BirdView, FlyfishView, PLANE_LIFT, Scarf, createHelmet, createSeaplane, spinProp } from './sky.js';
 import { GUST } from '../sim/tuning.js';
 
@@ -682,12 +683,13 @@ export class GameView {
         break;
       }
       case 'gunfire': {
-        const side = ev.side > 0 ? 'L' : 'R', pl = this.plane, u = pl.userData;
+        const tu = this.plane.userData.turret.userData;
         const tr = this.tracers[(this.nextTracer = ((this.nextTracer ?? 0) + 1) % this.tracers.length)];
-        pl.localToWorld(tr.a.copy(u.muzzles[side]));
+        tu.gun.localToWorld(tr.a.copy(tu.muzzle));
         tr.b.set(ev.x, ev.y, ev.z);
         tr.t = 0;
-        u.flashT = { ...u.flashT, [side]: 0.05 };
+        tu.flashT = 0.05;
+        tu.kick = 1;
         this.shake = Math.max(this.shake, 0.08);
         if (ev.id) {
           this.sparks.burst(tr.b, 5, { color: '#ffd27a', power: 4, speed: 7, up: 3, size: 0.08, life: 0.3 });
@@ -1367,18 +1369,12 @@ export class GameView {
     plane.quaternion.copy(base);
     const power = p.takeoff < FLY.takeoff ? 0.25 + (p.takeoff / FLY.takeoff) * 0.65 : p.landing && p.grounded ? 0.3 : p.boost > 0 ? 1 : 0.85;
     spinProp(plane, power, dt);
-    for (const side of ['L', 'R']) {
-      const f = plane.userData.flashes[side], ft = plane.userData.flashT?.[side] ?? 0;
-      f.visible = ft > 0;
-      if (ft > 0) {
-        plane.userData.flashT[side] = ft - dt;
-        f.rotation.z = Math.random() * 6.3;
-        f.scale.setScalar(0.8 + Math.random() * 0.6);
-      }
-    }
+    this.aimTurret(sim, plane, dt);
     this.flyWater(p, plane);
     const ya = Math.atan2(Math.sin(p.yaw - p.heading), Math.cos(p.yaw - p.heading));
-    this.stance = damp(this.stance ?? 0, (p.firing && sim.weapon !== 'guns') || Math.abs(ya) > 0.05 ? THREE.MathUtils.clamp(ya, -1.3, 1.3) : 0, 12, dt);
+    // On the turret he leans into it a little; it does the turning.
+    const turn = sim.weapon === 'guns' ? THREE.MathUtils.clamp(ya, -TURRET_ARC, TURRET_ARC) * 0.3 : THREE.MathUtils.clamp(ya, -1.3, 1.3);
+    this.stance = damp(this.stance ?? 0, (p.firing && sim.weapon !== 'guns') || Math.abs(ya) > 0.05 ? turn : 0, 12, dt);
     const g = this.bear.group;
     g.position.copy(foot);
     g.quaternion.copy(base).multiply(_qb.setFromAxisAngle(_p.set(0, 1, 0), this.stance));
@@ -1410,6 +1406,29 @@ export class GameView {
     g.quaternion.copy(base).multiply(_qa.setFromAxisAngle(_q.set(0, 1, 0), this.stance));
     if (this.jet) this.board.userData.uniforms.uCore.value = p.boost > 0 ? 9 : 2.4 + 1.2 * Math.random();
     return { jet: this.jet ? this.jetski.userData.grips : null, along: -this.stance, lean: p.lean, grab: p.grab > 0 };
+  }
+  /** Swing the turret round to where he aims, tip the gun on to what it's shooting at, and put his paws on its grips. */
+  aimTurret(sim, plane, dt) {
+    const p = sim.player, u = plane.userData, t = u.turret.userData;
+    const want = sim.weapon === 'guns' ? THREE.MathUtils.clamp(Math.atan2(Math.sin(p.yaw - p.heading), Math.cos(p.yaw - p.heading)), -TURRET_ARC, TURRET_ARC) : 0;
+    t.yaw.rotation.y = damp(t.yaw.rotation.y, want, 10, dt);
+    plane.updateMatrixWorld(true);
+    let tip = 0.05;
+    if (p.firing && p.beamEnd && sim.weapon === 'guns') {
+      const at = t.yaw.worldToLocal(V(p.beamEnd.x, p.beamEnd.y, p.beamEnd.z)).sub(t.gun.position);
+      tip = THREE.MathUtils.clamp(-Math.atan2(at.y, Math.hypot(at.x, at.z)), -0.9, 0.45);
+    }
+    t.kick = Math.max(0, (t.kick ?? 0) - dt * 14);
+    t.gun.rotation.x = damp(t.gun.rotation.x, tip, 10, dt) - t.kick * 0.03;
+    t.gun.position.z = -t.kick * 0.04;
+    t.flash.visible = t.flashT > 0;
+    if (t.flashT > 0) {
+      t.flashT -= dt;
+      t.flash.rotation.z = Math.random() * 6.3;
+      t.flash.scale.setScalar(0.8 + Math.random() * 0.6);
+    }
+    t.gun.updateMatrixWorld(true);
+    for (const side of ['L', 'R']) plane.worldToLocal(t.gun.localToWorld(u.grips[side].copy(t.grips[side])));
   }
   /** On the floats: sheets of water off both of them and a tail behind. Low over the sea: the prop whips up a mist. */
   flyWater(p, plane) {

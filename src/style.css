@@ -14,14 +14,6 @@ body.playing { cursor: none; }
 #reticle.sight { width: 58px; height: 58px; margin: -29px; border-color: var(--ember) transparent; filter: none; }
 #reticle.sight i { inset: 26px; }
 #reticle .pips { display: none; }
-/* The sea plane's old ring sight: a big ring, a small one, and cross hairs with a gap. */
-#reticle.ring { width: 92px; height: 92px; margin: -46px; border: 2px solid #ffe7a8; border-radius: 50%; filter: drop-shadow(0 0 3px #0008); }
-#reticle.ring i { inset: 30px; background: none; border: 2px solid #ffe7a8; }
-#reticle.ring::before, #reticle.ring::after { content: ''; position: absolute; left: 50%; top: 50%; background: linear-gradient(90deg, #ffe7a8 0 38%, transparent 38% 62%, #ffe7a8 62%); }
-#reticle.ring::before { width: 128px; height: 2px; transform: translate(-50%, -50%); }
-#reticle.ring::after { width: 2px; height: 128px; transform: translate(-50%, -50%); background: linear-gradient(180deg, #ffe7a8 0 38%, transparent 38% 62%, #ffe7a8 62%); }
-#reticle.ring.lock, #reticle.ring.lock i { border-color: #ff6a4a; }
-#reticle.ring.hot, #reticle.ring.hot i { border-color: var(--ember); }
 #reticle.sight .pips { position: absolute; left: 50%; top: calc(100% + 8px); display: flex; gap: 4px; transform: translateX(-50%); }
 .pips u { width: 6px; height: 13px; border-radius: 3px 3px 1px 1px; background: #dff1fb33; }
 #reticle[data-ammo='4'] .pips u, #reticle[data-ammo='3'] .pips u:nth-child(n + 2), #reticle[data-ammo='2'] .pips u:nth-child(n + 3), #reticle[data-ammo='1'] .pips u:nth-child(n + 4) { background: var(--ember); }
