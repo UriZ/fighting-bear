@@ -122,6 +122,10 @@ export function createVolcanoes(level) {
   const far = level.home.z;
   const spots = [
     [-150, 20, 1.1], [170, -40, 1.3], [-210, -170, 1.5], [190, -210, 1.0], [-120, far - 180, 1.7], [60, far - 260, 2.1], [240, far - 60, 1.2], [-260, far + 40, 1],
+    // Small cones close by on both sides, so there is always one smoking near him.
+    [100, 40, 0.6], [-75, -60, 0.55], [80, -115, 0.6], [-85, -235, 0.65], [95, -300, 0.7], [-70, far - 90, 0.6],
+    // A far range all round, the biggest of them all behind home.
+    [-300, -60, 1.6], [320, -150, 1.8], [-330, -300, 2], [330, far - 150, 1.9], [-60, far - 430, 2.4], [170, far - 400, 1.8],
   ];
   for (const [x, z, k] of spots) {
     const R = 70 * k, Hh = 95 * k, pts = [];
