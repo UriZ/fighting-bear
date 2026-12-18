@@ -3,9 +3,10 @@ import { courseX, rampLift, slopeHeight } from './slope.js';
 
 /** The swell: `[height, along x, along z, speed, phase]`. The water's shader is built from this same list. */
 export const WAVES = [
-  [0.85, 0.03, 0.11, 0.9, 0],
-  [0.4, -0.08, 0.19, 1.3, 1],
-  [0.22, 0.31, 0.13, 1.7, 2.4],
+  [1.35, 0.025, 0.085, 0.8, 0],
+  [0.65, -0.08, 0.17, 1.2, 1],
+  [0.3, 0.28, 0.13, 1.7, 2.4],
+  [0.14, -0.33, 0.36, 2.3, 4.1],
 ];
 /** How rough the sea is at `z`, 0 to 1: calm by both shores, lower where the whale lives. */
 export function roughness(level, z) {

@@ -96,21 +96,23 @@ function createWater(level, clock, marks) {
         float h0 = chop(vW.xz);
         vec2 g = vec2(chop(vW.xz + vec2(e, 0.0)) - h0, chop(vW.xz + vec2(0.0, e)) - h0) / e;
         vec3 s = sea(vW.xz);
-        vec3 N = normalize(vec3(-g.x * 0.5 - s.y * 1.5, 1.0, -g.y * 0.5 - s.z * 1.5));
+        vec3 N = normalize(vec3(-g.x * 0.5 - s.y * 1.0, 1.0, -g.y * 0.5 - s.z * 1.0));
         vec3 R = reflect(-V, N); R.y = abs(R.y);
         float F = 0.04 + 0.96 * pow(max(1.0 - max(dot(N, V), 0.0), 0.0), 4.0);
         float edge = 9.0;
         for (int i = 0; i < ${floes.length}; i++) edge = min(edge, length(vW.xz - uFloes[i].xy) - uFloes[i].z);
         float hole = holeEdge(vW.xz); if (hole < 0.0) edge = min(edge, 0.25 - hole);
         // Light shines through the tops of the waves.
-        float crest = clamp(s.x * 0.45 + 0.35, 0.0, 1.0);
+        float crest = clamp(s.x * 0.28 + 0.35, 0.0, 1.0);
         vec3 body = mix(vec3(0.004, 0.04, 0.075), vec3(0.02, 0.17, 0.2), h0 * 0.6 + crest * 0.5);
         body += vec3(0.05, 0.42, 0.4) * (exp(-max(edge, 0.0) * 0.95) * 0.7 + pow(crest, 3.0) * 0.28 * rough(vW.z));
         vec3 c = mix(body, skyColor(R, uTime, false), F * 0.85);
         float foam = smoothstep(0.75, 0.0, edge + (h0 - 0.5) * 1.6 + sin(uTime * 1.3) * 0.1) * 0.45;
         foam += smoothstep(0.72, 0.82, h0 + noise(vW.xz * 3.0) * 0.12) * 0.2;
-        float cap = fbm(vW.xz * 1.3 + vec2(0.0, uTime * 0.3)) + s.x * 0.16;
+        float cap = fbm(vW.xz * 1.3 + vec2(0.0, uTime * 0.3)) + s.x * 0.09;
         foam += smoothstep(0.68, 0.86, cap) * rough(vW.z) * 0.55;
+        // White water breaking along the tops of the big swells.
+        foam += smoothstep(1.75, 2.35, s.x + noise(vW.xz * 1.7 + uTime * 0.4) * 0.35) * 0.4;
         if (uRing.w > 0.0) foam += uRing.w * smoothstep(2.2, 0.3, abs(length(vW.xz - uRing.xy) - uRing.z)) * (0.45 + 0.6 * h0);
         // Something enormous underneath.
         float under = 0.0;
