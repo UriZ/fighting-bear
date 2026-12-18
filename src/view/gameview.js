@@ -24,7 +24,7 @@ import { framing } from './framing.js';
 import { MissileFlight, createPod } from './missiles.js';
 import { SHOCK, ShockWave, Stars, createBelt } from './belt.js';
 import { Calls, heard } from '../calls.js';
-import { SPOTS, TURN, facing, reunion } from '../reunion.js';
+import { CUBS, TURN, facing, reunion } from '../reunion.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a';
 const HERO = { x: 1.35, z: -117.2 };
@@ -38,6 +38,35 @@ const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
 const CAST = { slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 const ORANGE = '#ff8a3c', FROSTY = '#8fe9ff';
+
+/** The big sister's bow: two loops and a knot, tipped back over one ear. */
+function createBow() {
+  const g = new THREE.Group(), red = new THREE.MeshStandardMaterial({ color: '#ff3d8b', roughness: 0.45, emissive: '#7a0a34', emissiveIntensity: 0.35 });
+  for (const x of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 10), red);
+    loop.scale.set(1.25, 0.8, 0.42);
+    loop.position.set(x * 0.105, 0, 0);
+    loop.rotation.z = x * 0.35;
+    g.add(loop);
+  }
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), red);
+  knot.scale.set(1, 1, 0.8);
+  g.add(knot);
+  g.rotation.set(-0.5, 0.25, -0.4);
+  return g;
+}
+/** The baby's fluffy tuft. */
+function createTuft() {
+  const fur = new THREE.MeshStandardMaterial({ color: '#f2eee6', roughness: 0.9 });
+  const g = new THREE.Group();
+  for (const [x, z, lean] of [[0, 0, 0], [-0.05, 0.04, -0.4], [0.05, 0.03, 0.4], [0, -0.05, 0.1]]) {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.13, 7).translate(0, 0.06, 0), fur);
+    m.position.set(x, 0, z);
+    m.rotation.set(-0.5, 0, lean);
+    g.add(m);
+  }
+  return g;
+}
 
 /** Ice with something in it: clear in the middle, bright at the edges, and cracked through. `haloMaterial` is the warm glow inside it, the one warm thing in all that blue. */
 function caseMaterial() {
@@ -85,12 +114,14 @@ export class GameView {
     this.env = this.envFor(level);
     this.bear = new BearView();
     scene.add(this.bear.group);
-    this.cubs = [-1, 1].map((s) => {
+    this.cubs = CUBS.map((who) => {
       const c = new BearView({ armour: false, shells: 10, length: 0.14 });
-      c.group.scale.setScalar(s < 0 ? 0.42 : 0.36);
-      c.group.userData.spot = SPOTS[s < 0 ? 0 : 1];
+      c.group.scale.setScalar(who.size);
+      c.group.userData.spot = who.spot;
       // Cubs have big heads and short limbs.
-      c.rig.bones.head.scale.setScalar(1.3);
+      c.rig.bones.head.scale.setScalar(who.head);
+      if (who.name === 'sister') c.rig.attach('head', createBow(), [0.15, 2.8, 0.3]).scale.setScalar(1.9);
+      if (who.name === 'baby') c.rig.attach('head', createTuft(), [0, 2.73, 0.38]).scale.setScalar(1.8);
       c.fitMask((c.mask = createDiveGear().mask));
       scene.add(c.group);
       return c;
@@ -1172,8 +1203,11 @@ export class GameView {
         if (hold) q.y += (bear.group.position.y + (deep ? 0.5 * (1 - this.meet.lift) : 0.02) + m.up - q.y) * hold;
         cub.group.rotation.y = m?.yaw ?? Math.atan2(p.x - q.x, p.z - q.z);
         // On all fours, flat out. Speeds are in their own, smaller, strides.
-        const pace = m ? (m.speed / size) * 0.62 : 0;
-        cub.update(dt, { vx: 0, vz: deep ? Math.max(1.5 * (1 - hold), pace) : pace, time: t + i * 1.7, swim: deep, dash: pace > 4 && !m.leaping, air: !deep && (m?.leaping || hop > 0.05 || this.meet?.lift > 0.3), hug: hold ? { hold, turn: i ? 1 : -1 } : null });
+        // Going round with him as he turns, they walk.
+        const moved = m && cub.group.userData.was && !m.up ? Math.hypot(q.x - cub.group.userData.was.x, q.z - cub.group.userData.was.z) / Math.max(dt, 1e-3) : 0;
+        cub.group.userData.was = m && { x: q.x, z: q.z };
+        const pace = m ? (Math.max(m.speed, hold > 0.99 ? moved : 0) / size) * 0.62 : 0;
+        cub.update(dt, { vx: 0, vz: deep ? Math.max(1.5 * (1 - hold), pace) : pace, time: t + i * 1.7, swim: deep, dash: pace > 4 && !m.leaping, air: !deep && (m?.leaping || hop > 0.05 || m?.up > 0.3), hug: hold ? { hold, turn: CUBS[i].perch[0] < 0 ? -1 : 1 } : null });
         if (m?.speed && !m.leaping && Math.random() < dt * 14) deep ? this.fizz(q.clone(), 3) : this.snowKick(q.clone(), 3);
       });
 
@@ -1213,7 +1247,7 @@ export class GameView {
       if (this.env.deep) this.fizz(at, 18);
       else this.snowKick(at, 16);
       this.shake = Math.max(this.shake, 0.25);
-      if (i === 1) this.audio.play('hug');
+      if (i === 2) this.audio.play('hug');
     });
   }
 

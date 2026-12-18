@@ -27,7 +27,7 @@ describe('cub calls', () => {
       for (const c of heardCalls) {
         expect(c.happy).toBe(false);
         if (lead && c.t - lead.t < 5) {
-          expect(c.cub).toBe(1 - lead.cub);
+          expect(c.cub).not.toBe(lead.cub);
           expect(c.t - lead.t).toBeGreaterThan(1.4);
           expect(answered).toBe(false);
           answered = true;
@@ -46,9 +46,9 @@ describe('cub calls', () => {
     expect(answers).toBeGreaterThan(20);
     expect(solo).toBeGreaterThan(20);
   });
-  it('uses both cubs and irregular gaps', () => {
+  it('uses all three cubs and irregular gaps', () => {
     const times = listen(new Calls(seeded(42)), 600);
-    expect(new Set(times.map((c) => c.cub)).size).toBe(2);
+    expect(new Set(times.map((c) => c.cub)).size).toBe(3);
     const gaps = times.slice(1).map((c, i) => c.t - times[i].t).filter((g) => g > 5);
     expect(Math.max(...gaps) - Math.min(...gaps)).toBeGreaterThan(4);
   });
@@ -89,13 +89,13 @@ describe('cub calls', () => {
     expect(listen(calls, 3.9)).toEqual([]);
     expect(next(calls)).toBeLessThan(0.2);
   });
-  it('both cubs shout happily on winning, but not over a roar, and then stop', () => {
+  it('all three cubs shout happily on winning, but not over a roar, and then stop', () => {
     const calls = new Calls(seeded(3));
     calls.roar();
     calls.win();
     expect(listen(calls, ROAR_QUIET, 'won')).toEqual([]);
     const shouts = listen(calls, 60, 'won');
-    expect(new Set(shouts.map((c) => c.cub)).size).toBe(2);
+    expect(new Set(shouts.map((c) => c.cub)).size).toBe(3);
     expect(shouts.every((c) => c.happy && c.t < 3)).toBe(true);
   });
 });

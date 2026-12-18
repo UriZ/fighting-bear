@@ -173,14 +173,15 @@ export class Audio {
   papa({ cub = 0, happy = false, gain = 1, cut = 9000, wet = 0.1, pan = 0 }) {
     const c = this.ctx, now = c.currentTime + 0.02;
     const vary = (x, by) => x * (1 + (Math.random() * 2 - 1) * by);
-    const f0 = vary(cub ? 392 : 345, 0.035) * (happy ? 1.06 : 1);
-    const size = cub ? 1.1 : 1; // the smaller cub has a shorter throat
+    // Big sister, middle brother, baby: each its own pitch, and the younger, the shorter the throat.
+    const f0 = vary([372, 336, 450][cub] ?? 360, 0.035) * (happy ? 1.06 : 1);
+    const size = [1.04, 1, 1.2][cub] ?? 1;
     const pace = vary(happy ? 0.85 : 1, 0.07);
     this.voice.gain.cancelScheduledValues(c.currentTime);
     this.voice.gain.setTargetAtTime(1, c.currentTime, 0.003);
 
     const bus = this.gain(gain), far = this.filter('lowpass', cut, 0.5), side = c.createStereoPanner();
-    side.pan.value = Math.max(-1, Math.min(1, pan + (cub ? 0.08 : -0.08)));
+    side.pan.value = Math.max(-1, Math.min(1, pan + ([-0.1, 0.1, 0][cub] ?? 0)));
     bus.connect(far).connect(side);
     side.connect(this.gain(1 - wet * 0.45)).connect(this.voice);
     side.connect(this.gain(wet)).connect(this.valley);

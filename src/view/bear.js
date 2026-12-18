@@ -704,7 +704,7 @@ export class BearView {
       if (calm) {
         // Arms flung wide, then closed round their backs. Measured from his shoulders, which drop as he sits.
         const top = 1.86 - sit * 0.5;
-        hand.lerp(_a.set(1.08 * x, top + 0.12, 0.72).lerp(_b.set(0.34 * x, top - 0.52 + x * 0.07, 1.2).lerp(_c.set(0.56 * x, 1.2 + x * 0.07, 1.06), lift), wrap / calm), calm);
+        hand.lerp(_a.set(1.08 * x, top + 0.12, 0.72).lerp(_b.set(0.34 * x, top - 0.52 + x * 0.07, 1.2).lerp(_c.set(x > 0 ? 0.3 : -0.3, x > 0 ? 1.12 : 1.34, x > 0 ? 1.08 : 1.02), lift), wrap / calm), calm);
       }
       if (hold) hand.lerp(_a.set(0.74 * x, 1.62, 0.95), hold);
       if (hero) hand.copy(side === 'R' ? V(-0.86, 1.22, 0.78) : V(0.98, 1.78, 0.78));
