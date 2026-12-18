@@ -202,6 +202,38 @@ describe('the light sword', () => {
     expect(ev.find((e) => e.type === 'swing').move).toBe('spin');
     expect(back.hp).toBeLessThan(hp);
   });
+  /** Armed, with the next swing being `move`. */
+  const before = (move) => {
+    const s = armed(), i = SWORD_MOVES.findIndex((m) => m.name === move);
+    if (i > 0) Object.assign(s.player, { combo: i - 1, swingGap: 0 });
+    return s;
+  };
+  const dummy = (s, x, z, hp = 500) => Object.assign(s.spawn({ type: 'wolf', x, z }), { frozen: 99, hp });
+  it('somersaults forward over a wolf and slams down all round where he lands', () => {
+    const s = before('leap'), p = s.player;
+    // One he leaps over, ending up behind him, and one just ahead of where he lands.
+    const over = dummy(s, 0, -42.5), ahead = dummy(s, 0, -48.5);
+    let top = 0;
+    const ev = run(s, WEAPONS.sword.swing * 3, (q) => ((top = Math.max(top, q.player.y)), { fire: q.time < 0.05, aimX: 0, aimZ: -60 }));
+    expect(top).toBeGreaterThan(1.5);
+    expect(p.z).toBeLessThan(-44);
+    expect(ev.filter((e) => e.type === 'swordslam')).toHaveLength(1);
+    expect(over.hp).toBeLessThan(500);
+    expect(ahead.hp).toBeLessThan(500);
+    expect(p.z).toBeLessThan(over.z);
+  });
+  it('twirls the blade, cutting three times', () => {
+    const s = before('twirl'), w = dummy(s, 0, -42.5);
+    const ev = run(s, WEAPONS.sword.swing * 1.85, { fire: true, aimX: 0, aimZ: -60 });
+    expect(ev.find((e) => e.type === 'swing').move).toBe('twirl');
+    expect(ev.filter((e) => e.type === 'slice' && e.id === w.id)).toHaveLength(3);
+  });
+  it('lunges in with a stab that reaches further than any cut', () => {
+    const s = before('thrust'), z0 = s.player.z, w = dummy(s, 0, -40 - 7.2);
+    run(s, WEAPONS.sword.swing * 0.95, { fire: true, aimX: 0, aimZ: -60 });
+    expect(s.player.z).toBeLessThan(z0 - 0.8);
+    expect(w.hp).toBeLessThan(500);
+  });
   it('chops further than it sweeps, and harder', () => {
     const at = (move) => {
       const s = armed();

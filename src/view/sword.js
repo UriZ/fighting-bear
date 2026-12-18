@@ -91,11 +91,13 @@ const smooth = (x, a, b) => {
   const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return k * k * (3 - 2 * k);
 };
-const _pl = new THREE.Quaternion(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _pl = new THREE.Quaternion(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), X = new THREE.Vector3(1, 0, 0);
+const flat = (tilt) => _pl.setFromEuler(_e.set(tilt, 0, 0));
 /**
- * Each move draws its blade through a plane of its own: flat for the sweeps and the spin, upright for the
- * chop, slanted for the rising cut. `plane` turns the flat fan into that plane; inside it the blade sits at
- * angle `a`, having started at `from`, and turns about its own length by `roll`.
+ * Each move draws its blade through a plane of its own: flat for the sweeps and spins, upright for the
+ * chop and the somersault, slanted for the rising cut, facing forward for the twirl. `plane` turns the
+ * flat fan into that plane; inside it the blade sits at angle `a`, having started at `from`, and turns
+ * about its own length by `roll`. `reach` pushes the hands forward, `lift` raises them.
  * @param k how far through the swing, 0 to 1
  * @param d which way this swing goes, 1 or -1
  */
@@ -106,34 +108,59 @@ export function swordPose(move, k, d) {
       // Raised high behind his head, then brought straight down in front of him.
       _pl.setFromEuler(_e.set(0, -0.15, Math.PI / 2, 'YXZ'));
       const from = 2.1;
-      return { plane: _pl, from, a: from - 2.9 * smooth(k, 0.05, 0.55), roll: 0, lift: 0.25 };
+      return { plane: _pl, from, a: from - 2.9 * smooth(k, 0.05, 0.55), roll: 0, lift: 0.25, reach: 0 };
+    }
+    case 'leap': {
+      // Held high through the somersault, then hammered down as he lands.
+      _pl.setFromEuler(_e.set(0, -0.1, Math.PI / 2, 'YXZ'));
+      const from = 2.3, cut = smooth(k, 0.8, 0.95);
+      return { plane: _pl, from, a: from - 3.1 * cut, roll: 0, lift: 0.35 * (1 - cut), reach: 0, trail: cut > 0 };
     }
     case 'rise': {
       // From low on one side up and across to high on the other.
       _pl.setFromEuler(_e.set(-0.1, 0, -d * 0.8, 'XYZ'));
       const from = -d * 1.5;
-      return { plane: _pl, from, a: from + d * 3.1 * u, roll: d * 0.5, lift: 0 };
+      return { plane: _pl, from, a: from + d * 3.1 * u, roll: d * 0.5, lift: 0, reach: 0 };
+    }
+    case 'twirl': {
+      // The blade spun like a propeller in front of him, two and a half times round.
+      _pl.setFromEuler(_e.set(-Math.PI / 2, 0, 0));
+      const a = d * Math.PI * 5 * smooth(k, 0.03, 0.95);
+      return { plane: _pl, from: a - d * 2.8, a, roll: 0, lift: 0.1, reach: 0.25 };
+    }
+    case 'thrust': {
+      // Drawn back, then stabbed straight out ahead.
+      flat(0.08);
+      const out = smooth(k, 0.15, 0.4) * (1 - smooth(k, 0.7, 1));
+      return { plane: _pl, from: 0, a: 0, roll: 0, lift: 0.05, reach: -0.25 + out * 1.05 };
     }
     case 'spin': {
-      // The blade held out wide while he turns right round; the trail is everywhere it has been.
-      _pl.setFromEuler(_e.set(-0.12, 0, 0));
+      // The blade held out wide while he turns right round; the trail is everywhere it has just been.
+      flat(-0.12);
       const a = d * (0.5 + 0.4 * u), turned = Math.abs(swordSpin(move, k, d));
-      return { plane: _pl, from: a - d * Math.min(turned, 2.6), a, roll: -d * 0.5, lift: -0.1 };
+      return { plane: _pl, from: a - d * Math.min(turned, 2.8), a, roll: -d * 0.5, lift: -0.1, reach: 0 };
     }
     default: {
-      _pl.setFromEuler(_e.set(-0.18, 0, 0));
+      flat(-0.18);
       const from = d * 1.5;
-      return { plane: _pl, from, a: from - d * 3 * u, roll: -d * 0.5, lift: 0 };
+      return { plane: _pl, from, a: from - d * 3 * u, roll: -d * 0.5, lift: 0, reach: 0 };
     }
   }
 }
 /** How far he has turned his whole body in a spin, in radians. */
-export const swordSpin = (move, k, d) => (move === 'spin' && k > 0 ? d * Math.PI * 2 * smooth(k, 0.04, 0.85) : 0);
+export const swordSpin = (move, k, d) => (move === 'spin' && k > 0 ? d * Math.PI * 4 * smooth(k, 0.04, 0.9) : 0);
+/** How far round he is in a somersault, head over heels, in radians. */
+export const swordFlip = (move, k) => (move === 'leap' && k > 0 ? Math.PI * 2 * smooth(k, 0.1, 0.78) : 0);
 /** Point the holder along the blade: the move's plane, the angle within it, the roll about the blade. */
 export function bladeQuaternion(pose, out) {
   return out.copy(pose.plane).multiply(_q.setFromEuler(_e.set(0, pose.a, pose.roll, 'YZX')));
 }
-/** The trail's ring lies in the xy plane; stand it in the move's plane. */
+/**
+ * The trail's ring lies in the xy plane; stand it in the move's plane, turned so the blade is at its
+ * zero. Then the arc behind the blade never crosses the shader's ±π seam, however often it goes round.
+ */
 export function trailQuaternion(pose, out) {
-  return out.copy(pose.plane).multiply(_q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+  return out.copy(pose.plane).multiply(_q.setFromEuler(_e.set(0, pose.a, 0))).multiply(new THREE.Quaternion().setFromAxisAngle(X, Math.PI / 2));
 }
+/** The trail's arc relative to the blade: from `uFrom` up to 0. */
+export const trailFrom = (pose) => Math.max(-3, Math.min(3, pose.from - pose.a));

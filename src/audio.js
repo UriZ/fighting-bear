@@ -381,10 +381,13 @@ export class Audio {
         n({ f: 900, f2: 1700, t: 1.4, g: 0.16, q: 1.2, attack: 0.1 });
         break;
       case 'swing': {
-        // The blade's hum dipping and rising as it whips through the air: deeper for the chop, twice round for the spin.
-        const m = opts?.move, deep = m === 'chop' ? 0.7 : 1, turns = m === 'spin' ? 2 : 1, len = m === 'spin' ? 0.24 : m === 'chop' ? 0.32 : 0.26;
+        // The blade's hum dipping and rising as it whips through the air: deeper for the chop and the somersault.
+        const m = opts?.move, deep = m === 'chop' || m === 'leap' ? 0.7 : m === 'thrust' ? 1.3 : 1;
+        // One whoosh per time round: a spin goes round twice, quickly; a twirl five times as the blade whirls.
+        const turns = m === 'spin' ? 4 : m === 'twirl' ? 5 : 1, gap = m === 'twirl' ? 0.11 : 0.16;
+        const len = m === 'spin' ? 0.17 : m === 'twirl' ? 0.12 : m === 'chop' ? 0.32 : m === 'leap' ? 0.5 : m === 'thrust' ? 0.18 : 0.26;
         for (let i = 0; i < turns; i++) {
-          const at = i * 0.24;
+          const at = i * gap;
           t({ f: 96 * deep, f2: 150 * deep, t: len, g: 0.38, cut: 1400, attack: 0.03, at });
           t({ f: 192 * deep, f2: 300 * deep, t: len, g: 0.13, type: 'square', cut: 1700, attack: 0.03, at });
           n({ f: 600 * deep, f2: (m === 'rise' ? 3400 : 2600) * deep, t: len - 0.02, g: 0.2, q: 1.4, attack: 0.05, at });
@@ -392,8 +395,9 @@ export class Audio {
         if (m === 'chop') n({ f: 300, f2: 120, t: 0.3, g: 0.18, q: 0.8, attack: 0.08 });
         break;
       }
+      case 'swordslam': t({ f: 140, f2: 30, t: 0.6, g: 0.7, type: 'sine' }); n({ f: 1800, f2: 200, t: 0.5, g: 0.45, q: 0.7 }); t({ f: 900, f2: 300, t: 0.35, g: 0.12, type: 'square', cut: 2500 }); break;
       case 'slice': {
-        const big = opts?.move === 'chop' || opts?.move === 'spin';
+        const big = ['chop', 'spin', 'leap', 'thrust'].includes(opts?.move);
         n({ f: 3400, f2: 900, t: 0.16, g: 0.4, q: 1.2 }); t({ f: 330, f2: 110, t: 0.2, g: 0.25, cut: 2200 }); t({ f: big ? 50 : 60, f2: 34, t: big ? 0.25 : 0.15, g: big ? 0.5 : 0.38, type: 'sine' });
         break;
       }
