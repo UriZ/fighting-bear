@@ -680,7 +680,7 @@ export class BearView {
         hand.lerp(_a.set(_a.x * x, _a.y + over * 0.14, _a.z + over * 0.14), rake);
       }
       // On the jet ski a paw holds on until it's needed.
-      const bar = this.jet && o.ride ? rd * (1 - up) * (1 - rake) * step(Math.abs(along), 1.1, 0.6) * (1 - s.roar * 0.6) * (x < 0 && this.gun ? 0 : 1) : 0;
+      const bar = this.jet && o.ride ? rd * (1 - up) * (1 - rake) * (1 - step(Math.abs(along), 0.6, 1.1)) * (1 - s.roar * 0.6) * (x < 0 && this.gun ? 0 : 1) : 0;
       if (rd > 0.01 && held < 1 && !this.jet) {
         // Arms out for balance; in a grab the lead paw takes the edge of the board.
         _a.set(1.02 * x, 1.12 + Math.sin(t * 3 + x) * 0.08 + s.air * 0.35, 0.25);
