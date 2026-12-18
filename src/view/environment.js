@@ -108,17 +108,17 @@ const CRACKS = /* glsl */ `
   }`;
 
 /** `ground` ice can crack and open up; other ice shows fractures from `material.damage`. */
-export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = false } = {}) {
+export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = false, lava = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, flatShading: flat });
   m.damage = { value: 0 };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, shared, ground ? broken : { uDamage: m.damage });
+    Object.assign(s.uniforms, shared, ground ? broken : { uDamage: m.damage }, lava ? lavaGround : {});
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vW = (modelMatrix * vec4(position, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * normal);`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vWN; uniform float uTime; ${NOISE} ${ground ? HOLES + CRACKS : 'uniform float uDamage;'}
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vWN; uniform float uTime; ${NOISE} ${ground ? HOLES + CRACKS : 'uniform float uDamage;'} ${lava ? LAVA_GLSL : ''}
         vec4 gChisel;
         // Cellular facets: each cell gets its own tilt and tone, like chipped ice.
         vec4 chisel(vec2 p) {
@@ -172,7 +172,12 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.95, 1.0), halo * 0.7);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.1, 0.18), clamp(fr, 0.0, 1.0) * min(1.0, 0.45 + uDamage));
         }`}
-        float spark = step(0.9965, hashS(floor(vW.xz * 42.0 + 911.0))) * snow;`)
+        float spark = step(0.9965, hashS(floor(vW.xz * 42.0 + 911.0))) * snow;
+        ${lava ? `
+        // Lava under the ice: the ice above it goes dark and glassy, and round open lava it's wet and scorched.
+        vec3 lg = wn.y > 0.5 ? lavaGlow(vW.xz) : vec3(0.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.05, 0.08), clamp(lg.x * 1.2 + lg.z * 0.95, 0.0, 1.0));
+        spark *= 1.0 - lg.x;` : ''}`)
       .replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
         if (snow > 0.02 && length(vViewPosition) < 70.0) { float e = 0.07;
@@ -186,17 +191,24 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
         float thru = pow(max(1.0 - abs(dot(normalize(vViewPosition), normal)), 0.0), 2.0);
         outgoingLight += (1.0 - snow) * ice * (0.1 + 0.28 * thru);
         outgoingLight += spark * pow(0.5 + 0.5 * sin(uTime * 2.5 + hashS(floor(vW.xz * 42.0 + 911.0)) * 900.0), 6.0) * 1.3;
+        ${lava ? 'outgoingLight += vec3(1.0, 0.3, 0.05) * (pow(max(lg.x, 0.0), 5.0) * (1.7 + 0.5 * sin(uTime * 1.4 + vW.x * 0.3 + vW.z * 0.2)) + lg.y * lg.y * 0.6);' : ''}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `ice${flat}${snowLine}${tint}${ground}`;
+  m.customProgramCacheKey = () => `ice${flat}${snowLine}${tint}${ground}${lava}`;
   return m;
 }
 
 export function createTerrain(level) {
   const group = new THREE.Group();
-  const mat = iceMaterial({ snowLine: 0.62, ground: true });
-  for (const land of level.land) {
-    const zMax = land.zMax + 3, zMin = Math.max(land.zMin, land.zMax - 150) - 3;
+  const mat = iceMaterial({ snowLine: 0.62, ground: true, lava: !!level.fire });
+  // Long stretches of land come in pieces of 150 m at most.
+  const pieces = level.land.flatMap((l) => {
+    const out = [];
+    for (let top = l.zMax; top > l.zMin; top -= 150) out.push({ zMax: top, zMin: Math.max(l.zMin, top - 150), first: top === l.zMax });
+    return out;
+  });
+  for (const land of pieces) {
+    const zMax = land.zMax + (land.first ? 3 : 0.3), zMin = land.zMin - 3;
     const w = 150, d = zMax - zMin;
     const geo = new THREE.PlaneGeometry(w, d, Math.round(w / 0.75), Math.round(d / 0.6));
     geo.rotateX(-Math.PI / 2);
@@ -513,7 +525,7 @@ function createWater(level) {
 }
 
 /** Wind-blown snow in a box that follows the camera. Near flakes are big and soft. */
-export function createSnow() {
+export function createSnow({ embers = false } = {}) {
   const n = 2600;
   const p = new Float32Array(n * 3), r = new Float32Array(n);
   const rng = createRng(3);
@@ -529,16 +541,16 @@ export function createSnow() {
     vertexShader: `attribute float aR; uniform float uTime, uScale; varying float vA;
       void main() {
         vec3 box = vec3(44.0, 24.0, 44.0);
-        vec3 q = position + vec3(uTime * (2.0 + aR), -uTime * (1.5 + aR * 1.5), uTime * 0.8);
+        vec3 q = position + ${embers ? 'vec3(uTime * (0.6 + aR * 0.8), uTime * (0.9 + aR * 1.6), -uTime * 0.4)' : 'vec3(uTime * (2.0 + aR), -uTime * (1.5 + aR * 1.5), uTime * 0.8)'};
         q.x += sin(uTime * (0.8 + aR) + aR * 40.0) * 0.6;
         q = mod(q - cameraPosition + box * 0.5, box) - box * 0.5 + cameraPosition;
         vec4 mv = viewMatrix * vec4(q, 1.0);
         gl_Position = projectionMatrix * mv;
         float s = aR > 0.97 ? 0.14 : 0.035 + aR * 0.045;
         gl_PointSize = min(s * uScale / -mv.z, 42.0);
-        vA = smoothstep(0.8, 2.5, -mv.z) * (1.0 - smoothstep(16.0, 22.0, -mv.z)) * (0.45 + aR * 0.4);
+        vA = smoothstep(0.8, 2.5, -mv.z) * (1.0 - smoothstep(16.0, 22.0, -mv.z)) * (0.45 + aR * 0.4)${embers ? ' * step(0.72, fract(aR * 13.7)) * (0.6 + 0.4 * sin(uTime * 6.0 + aR * 50.0))' : ''};
       }`,
-    fragmentShader: `varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vec3(0.86, 0.93, 1.0), smoothstep(1.0, 0.15, d) * vA); }`,
+    fragmentShader: `varying float vA; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(${embers ? 'vec3(2.4, 0.9, 0.25)' : 'vec3(0.86, 0.93, 1.0)'}, smoothstep(1.0, 0.15, d) * vA); }`,
   });
   const pts = new THREE.Points(geo, m);
   pts.frustumCulled = false;
@@ -709,9 +721,11 @@ export function createEnvironment(scene, source) {
   scene.fog ??= new THREE.FogExp2(FOG, 0.0105);
   const root = new THREE.Group();
   scene.add(root);
-  const slope = level.kind === 'slope';
-  const sky = createSky();
-  const snow = createSnow();
+  const slope = level.kind === 'slope', fire = !!level.fire;
+  const sky = fire ? createFireSky() : createSky();
+  const snow = createSnow({ embers: fire });
+  const pools = fire ? new LavaPools(level) : null;
+  if (fire) root.add(createVolcanoes(level), pools.group);
   const water = createWater(level);
   const floes = createFloes(level);
   const bergs = createBergs(level);
@@ -722,15 +736,16 @@ export function createEnvironment(scene, source) {
   const den = createDen(level.home, slope ? snowHeight(level, level.home.x, level.home.z) : 0.6);
   root.add(den);
 
-  root.add(new THREE.HemisphereLight('#8fc0ea', '#4a6d8c', 0.95));
-  const key = new THREE.DirectionalLight('#eaf3ff', 2.25);
+  root.add(fire ? new THREE.HemisphereLight('#b48c94', '#c0542c', 1.05) : new THREE.HemisphereLight('#8fc0ea', '#4a6d8c', 0.95));
+  const key = new THREE.DirectionalLight(fire ? '#ffdcc4' : '#eaf3ff', fire ? 1.9 : 2.25);
   key.castShadow = true;
   key.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
   Object.assign(key.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 80 });
   key.shadow.bias = -0.0006;
   key.shadow.normalBias = 0.05;
-  const aurora = new THREE.DirectionalLight('#4fe0b8', 0.75);
-  const violet = new THREE.DirectionalLight('#b06cff', 0.4);
+  // Over the fire, the side lights are the glow of the lava and the volcanoes.
+  const aurora = new THREE.DirectionalLight(fire ? '#ff5a1a' : '#4fe0b8', fire ? 1.0 : 0.75);
+  const violet = new THREE.DirectionalLight(fire ? '#ff9a4a' : '#b06cff', fire ? 0.55 : 0.4);
   root.add(key, key.target, aurora, violet, aurora.target, violet.target);
 
   const gates = level.encounters.map((e, i) => new Gate(e.gateZ, level.halfWidth, 40 + i));
@@ -741,8 +756,9 @@ export function createEnvironment(scene, source) {
 
   return {
     root,
-    fog: slope ? 0.0075 : 0.0105,
-    fogColor: FOG,
+    fire,
+    fog: slope ? 0.0075 : fire ? 0.0085 : 0.0105,
+    fogColor: fire ? FIRE_FOG : FOG,
     gates,
     shards,
     ice: bergs.ice,
@@ -752,6 +768,7 @@ export function createEnvironment(scene, source) {
     /** Match every mesh to the sim's ice. State-driven, so respawns need no special case. */
     syncIce(world, dt) {
       breakage.sync(world, floes, water, walls);
+      pools?.sync(world);
       syncBlocks(world, bergs.blocks, bergs.ice, dt);
       shards.update(dt, world);
     },
@@ -772,3 +789,4 @@ export function createEnvironment(scene, source) {
   };
 }
 const _o = new THREE.Vector3();
+import { FIRE_FOG, LAVA_GLSL, LavaPools, createFireSky, createVolcanoes, lavaGround } from './fireworld.js';

@@ -412,6 +412,32 @@ export class BearView {
     for (const s of ['L', 'R']) this[`cannon${s}`].visible = !this.gun && !this.towed;
     if (this.towed) this.gun = null;
   }
+  /** The light sword, and the arc of light it leaves. */
+  addSword(sword, trail) {
+    this.addGun('sword', sword);
+    this.trail = trail;
+    this.group.add(trail.mesh);
+  }
+  /**
+   * On guard, the blade up and forward; in a swing it sweeps flat across in front of him, side to side.
+   * The blade turns about y and then tips up by `TILT` about x, so its tip draws a flat fan that the trail fills in.
+   */
+  poseSword(o, dt, breathe, sw) {
+    const h = this.holder, k = o.swing ?? 0, d = o.swingDir ?? 1, TILT = 0.18;
+    this.cut = damp(this.cut ?? 0, k > 0 ? 1 : 0, k > 0 ? 30 : 8, dt);
+    const u = step(k, 0.04, 0.64), from = d * 1.5, a = from - d * 3 * u;
+    const c = this.cut;
+    h.position.set(lerp(-0.3, 0, c), lerp(1.3 + breathe * 0.012, 1.32, c) + sw * 0.35, lerp(0.52, 0.42, c));
+    h.rotation.set(lerp(-1.1, -TILT, c), lerp(0.25, a, c), lerp(0, -d * 0.5, c));
+    h.updateMatrix();
+    const t = this.trail;
+    if (!t) return;
+    t.mesh.position.copy(h.position);
+    t.mesh.rotation.set(Math.PI / 2 - TILT, 0, 0);
+    t.uniforms.uFrom.value = from;
+    t.uniforms.uA.value = a;
+    t.uniforms.uAlpha.value = k > 0 ? c * (1 - step(k, 0.7, 1)) : damp(t.uniforms.uAlpha.value, 0, 14, dt);
+  }
   /** Hold on to the mini sub, or let it go. */
   tow(on) {
     this.towed = on;
@@ -637,7 +663,9 @@ export class BearView {
       this.holder.updateMatrix();
       if (o.fire) this.gun.userData.spin.rotation.z += dt * 26;
       this.gun.visible = sw < 0.6 || s.fireR > 0.3;
+      if (this.gun.userData.sword) this.poseSword(o, dt, breathe, sw);
     }
+    if (this.trail) this.trail.mesh.visible = !!this.gun?.userData.sword && this.trail.uniforms.uAlpha.value > 0.01;
 
     // Arms: cannons forward, with recoil, claw swipe and gallop overrides.
     const aimY = Math.sin(o.aimPitch ?? 0);

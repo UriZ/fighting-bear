@@ -372,6 +372,23 @@ export class Audio {
       case 'spike': n({ f: 5200, f2: 1900, t: 0.07, g: 0.2, q: 1.5 }); t({ f: 2300, f2: 620, t: 0.08, g: 0.1, type: 'triangle' }); t({ f: 170, f2: 70, t: 0.06, g: 0.22, type: 'sine' }); break;
       case 'spikeHit': t({ f: 2900 + Math.random() * 900, f2: 1700, t: 0.12, g: 0.09, type: 'triangle' }); n({ f: 3200, f2: 900, t: 0.06, g: 0.2, q: 1.5 }); break;
       case 'eat': t({ f: 520, f2: 790, t: 0.1, g: 0.14, type: 'triangle' }); t({ f: 790, f2: 1050, t: 0.13, g: 0.14, type: 'triangle', at: 0.09 }); break;
+      case 'trumpet':
+        // A great brassy blare that climbs, wavers at the top, and cracks on the way down.
+        t({ f: 260, f2: 560, t: 0.45, g: 0.26, cut: 2600, attack: 0.08 });
+        t({ f: 560, f2: 470, t: 0.9, g: 0.26, cut: 2400, at: 0.42, attack: 0.03 });
+        t({ f: 280, f2: 236, t: 1.1, g: 0.16, type: 'square', cut: 1500, at: 0.2, attack: 0.1 });
+        t({ f: 470, f2: 300, t: 0.45, g: 0.18, cut: 1800, at: 1.25 });
+        n({ f: 900, f2: 1700, t: 1.4, g: 0.16, q: 1.2, attack: 0.1 });
+        break;
+      case 'swing':
+        // The blade's hum dipping and rising as it whips through the air.
+        t({ f: 96, f2: 150, t: 0.26, g: 0.3, cut: 1400, attack: 0.03 });
+        t({ f: 192, f2: 300, t: 0.26, g: 0.1, type: 'square', cut: 1700, attack: 0.03 });
+        n({ f: 600, f2: 2600, t: 0.24, g: 0.16, q: 1.4, attack: 0.05 });
+        break;
+      case 'slice': n({ f: 3400, f2: 900, t: 0.16, g: 0.32, q: 1.2 }); t({ f: 330, f2: 110, t: 0.2, g: 0.2, cut: 2200 }); t({ f: 60, f2: 40, t: 0.15, g: 0.3, type: 'sine' }); break;
+      case 'deflect': t({ f: 1800, f2: 1500, t: 0.3, g: 0.1, type: 'triangle' }); n({ f: 4200, f2: 1600, t: 0.12, g: 0.22, q: 2 }); break;
+      case 'sizzle': n({ f: 5200, f2: 2400, t: 0.5, g: 0.22, q: 0.7, attack: 0.02 }); n({ f: 700, f2: 300, t: 0.3, g: 0.18, q: 1 }); break;
       case 'gun': n({ f: 2200, f2: 500, t: 0.05, g: 0.2 }); t({ f: 120, f2: 45, t: 0.06, g: 0.35, type: 'square', cut: 900 }); break;
       case 'shot': t({ f: 1500, f2: 190, t: 0.09, g: 0.2, type: 'square', cut: 4200 }); n({ f: 3400, f2: 700, t: 0.07, g: 0.22 }); t({ f: 150, f2: 60, t: 0.07, g: 0.3, type: 'sine' }); break;
       case 'press': n({ f: 2200, t: 0.04, g: 0.4, q: 3, at: 0.17 }); t({ f: 180, f2: 900, t: 0.2, g: 0.14, type: 'square', cut: 2500, attack: 0.08 }); break;
