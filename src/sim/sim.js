@@ -10,7 +10,7 @@ import { updateBelt } from './belt.js';
 import { addCases, dropFind, giveFind, placeFinds, reaches, shakeFinds, updateFinds } from './finds.js';
 import { fireIcicle, updateSpikes } from './icicles.js';
 import { fireGuns } from './guns.js';
-import { updateLava } from './lava.js';
+import { openCrack, riverAt, updateLava } from './lava.js';
 import { updateSword } from './sword.js';
 import { shakeIcicles, updateIcicles } from './cavebeasts.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
@@ -320,6 +320,11 @@ export class Sim {
   openHole(x, z, r) {
     const L = this.level;
     L.cracks = L.cracks.filter((c) => Math.hypot(c.x - x, c.z - z) > r);
+    // Over a lava river it's lava that comes up through the hole, not water.
+    if (riverAt(L, x, z)) {
+      openCrack(this, x, z, r + 0.3);
+      return;
+    }
     L.holes.push({ id: this.nextId++, x, z, r, t: 0 });
     this.emit('hole', { x, z, r });
     const p = this.player;
@@ -578,14 +583,15 @@ export class Sim {
     return out.sort((a, b) => a.along - b.along);
   }
 
-  damage(e, amount, { kx = 0, kz = 0, beam = false } = {}) {
+  /** `quiet`: no hit flash, sound or hit-stop, for damage that ticks every frame. */
+  damage(e, amount, { kx = 0, kz = 0, beam = false, quiet = false } = {}) {
     if (e.hp <= 0) return;
     e.hp -= amount * damageScale(e);
     if (!e.def.boss) {
       e.kx += kx;
       e.kz += kz;
     }
-    if (!beam) this.emit('hit', { id: e.id, x: e.x, y: e.y + e.def.center, z: e.z });
+    if (!beam && !quiet) this.emit('hit', { id: e.id, x: e.x, y: e.y + e.def.center, z: e.z });
     if (e.hp > 0) return;
     e.hp = 0;
     this.stats.kills++;

@@ -8,6 +8,18 @@ export function lavaAt(level, x, z, pad = 0) {
   return level.lava?.find((o) => Math.hypot(x - o.x, z - o.z) < o.r + pad) ?? null;
 }
 
+/**
+ * The lava river running under the ice at `x`, `z`, if any. The centre line wanders exactly as the
+ * ground shader draws it (`lavaGlow` in view/fireworld.js); `w` is how far either side glows.
+ */
+export function riverAt(level, x, z) {
+  return level.rivers?.find((r) => {
+    const tilt = r.tilt ?? 0, w = r.w ?? 3;
+    const zc = r.z + (x / 40) * tilt + Math.sin(x * 0.13 + r.z) * 2.6 + Math.sin(x * 0.31 + r.z * 0.7) * 1.1;
+    return Math.abs(z - zc) < w * 0.8;
+  }) ?? null;
+}
+
 /** A crack in the ice with lava welling up in it, for `LAVA.crack` seconds. */
 export function openCrack(sim, x, z, r = LAVA.crackR) {
   const o = { x, z, r, life: LAVA.crack, crack: true };
@@ -32,7 +44,8 @@ export function updateLava(sim, dt) {
   }
   for (const e of sim.enemies) {
     if (e.hp <= 0 || e.def.boss || e.aquatic || e.def.flies || !lavaAt(L, e.x, e.z, -0.2)) continue;
-    sim.damage(e, LAVA.enemyDps * dt);
+    // A steady burn, not a blow every frame: no hit sound or hit-stop, just the sparks of the burn below.
+    sim.damage(e, LAVA.enemyDps * dt, { quiet: true });
     if (sim.rng() < dt * 6) sim.emit('burn', { x: e.x, z: e.z, enemy: true });
   }
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/levels/index.js';
 import { level7 } from '../src/levels/level7.js';
 import { botInput } from '../src/sim/bot.js';
-import { lavaAt, openCrack } from '../src/sim/lava.js';
+import { lavaAt, openCrack, riverAt } from '../src/sim/lava.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
 import { LAVA, MAMMOTH, SWORD_MOVES, SWORD_RESET, WEAPONS } from '../src/sim/tuning.js';
 
@@ -88,6 +88,43 @@ describe('fire and ice', () => {
     run(s, 0.3);
     expect(w.hp).toBeLessThan(wh);
     expect(m.hp).toBe(mh);
+  });
+  it('burns quietly: no hit, with its sound and hit-stop, on every frame', () => {
+    const s = plain();
+    const w = s.spawn({ type: 'wolf', x: 8, z: -70 });
+    w.frozen = 99;
+    s.level.lava.push({ x: 8, z: -70, r: 3 });
+    const ev = run(s, 0.3);
+    expect(w.hp).toBeLessThan(62);
+    expect(ev.filter((e) => e.type === 'hit')).toHaveLength(0);
+  });
+});
+
+describe('breaking through the ice', () => {
+  /** A spot over the middle of a lava river, out on the open plain. */
+  const overRiver = (s, x) => {
+    for (let z = -100; z > -125; z -= 0.1) if (riverAt(s.level, x, z) && riverAt(s.level, x, z - 1) && riverAt(s.level, x, z + 1)) return z;
+    throw new Error('no river');
+  };
+  it('opens on lava over a river: he is burned and thrown out, not dropped in the water', () => {
+    const s = plain();
+    s.cleared = 1; // in the second fight's stretch, so its gates don't hold him back
+    const z = overRiver(s, 0);
+    s.placePlayer({ x: 0, z });
+    s.player.invuln = 0;
+    s.openHole(0, z, 1.6);
+    expect(s.level.holes).toHaveLength(0);
+    expect(lavaAt(s.level, 0, z)).not.toBeNull();
+    const ev = run(s, 0.5);
+    expect(ev.some((e) => e.type === 'burn')).toBe(true);
+    expect(s.player.swimming).toBe(false);
+    expect(s.player.hp).toBeLessThan(100);
+  });
+  it('opens on water away from the rivers, as anywhere else', () => {
+    const s = plain();
+    expect(riverAt(s.level, 0, -88)).toBeNull();
+    s.openHole(0, -88, 1.6);
+    expect(s.level.holes).toHaveLength(1);
   });
 });
 
