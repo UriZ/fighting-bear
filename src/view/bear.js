@@ -5,6 +5,7 @@ import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './
 import { createShades } from './shades.js';
 import { createPod } from './missiles.js';
 import { createBelt } from './belt.js';
+import { bladeQuaternion, swordPose, trailQuaternion } from './sword.js';
 import { createDiveGear, createSub } from './deep.js';
 
 const BONES = [
@@ -419,23 +420,22 @@ export class BearView {
     this.group.add(trail.mesh);
   }
   /**
-   * On guard, the blade up and forward; in a swing it sweeps flat across in front of him, side to side.
-   * The blade turns about y and then tips up by `TILT` about x, so its tip draws a flat fan that the trail fills in.
+   * On guard, the blade up and forward; in a swing it follows the move's own plane (see `swordPose`),
+   * so its tip draws a fan that the trail fills in.
    */
   poseSword(o, dt, breathe, sw) {
-    const h = this.holder, k = o.swing ?? 0, d = o.swingDir ?? 1, TILT = 0.18;
+    const h = this.holder, k = o.swing ?? 0, d = o.swingDir ?? 1;
     this.cut = damp(this.cut ?? 0, k > 0 ? 1 : 0, k > 0 ? 30 : 8, dt);
-    const u = step(k, 0.04, 0.64), from = d * 1.5, a = from - d * 3 * u;
-    const c = this.cut;
-    h.position.set(lerp(-0.3, 0, c), lerp(1.3 + breathe * 0.012, 1.32, c) + sw * 0.35, lerp(0.52, 0.42, c));
-    h.rotation.set(lerp(-1.1, -TILT, c), lerp(0.25, a, c), lerp(0, -d * 0.5, c));
+    const c = this.cut, pose = swordPose(o.move, k, d);
+    h.position.set(lerp(-0.3, o.move === 'chop' ? -0.15 : 0, c), lerp(1.3 + breathe * 0.012, 1.32 + pose.lift, c) + sw * 0.35, lerp(0.52, 0.42, c));
+    h.quaternion.copy(GUARD).slerp(bladeQuaternion(pose, _g), c);
     h.updateMatrix();
     const t = this.trail;
     if (!t) return;
     t.mesh.position.copy(h.position);
-    t.mesh.rotation.set(Math.PI / 2 - TILT, 0, 0);
-    t.uniforms.uFrom.value = from;
-    t.uniforms.uA.value = a;
+    trailQuaternion(pose, t.mesh.quaternion);
+    t.uniforms.uFrom.value = pose.from;
+    t.uniforms.uA.value = pose.a;
     t.uniforms.uAlpha.value = k > 0 ? c * (1 - step(k, 0.7, 1)) : damp(t.uniforms.uAlpha.value, 0, 14, dt);
   }
   /** Hold on to the mini sub, or let it go. */
@@ -761,5 +761,7 @@ export class BearView {
 }
 const _q = new THREE.Quaternion(), _g = new THREE.Quaternion(), _h = new THREE.Quaternion(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const NO_HUG = {};
+/** The light sword on guard: blade up and forward. */
+const GUARD = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.1, 0.25, 0));
 const BUTTON = V(-0.06, BELT[1] - 1.0 + 0.04, 0.86);
 const _a = V(0, 0, 0), _b = V(0, 0, 0), _c = V(0, 0, 0), UP = V(0, 1, 0);

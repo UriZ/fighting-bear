@@ -4,7 +4,7 @@ import { level7 } from '../src/levels/level7.js';
 import { botInput } from '../src/sim/bot.js';
 import { lavaAt, openCrack } from '../src/sim/lava.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
-import { LAVA, MAMMOTH, WEAPONS } from '../src/sim/tuning.js';
+import { LAVA, MAMMOTH, SWORD_MOVES, SWORD_RESET, WEAPONS } from '../src/sim/tuning.js';
 
 const run = (s, sec, input = {}) => {
   const ev = [];
@@ -176,6 +176,48 @@ describe('the light sword', () => {
     const ev = run(s, WEAPONS.sword.swing, { fire: true, aimX: 0, aimZ: -50 });
     expect(ev.some((e) => e.type === 'deflect')).toBe(true);
     expect(s.player.hp).toBe(100);
+  });
+  it('runs through the whole combo while fire is held, then starts it again', () => {
+    const s = armed();
+    const total = SWORD_MOVES.reduce((a, m) => a + WEAPONS.sword.swing * m.time, 0);
+    const ev = run(s, total + 0.1, { fire: true, aimX: 0, aimZ: -50 });
+    const moves = ev.filter((e) => e.type === 'swing').map((e) => e.move);
+    expect(moves).toEqual([...SWORD_MOVES.map((m) => m.name), 'sweep']);
+  });
+  it('starts the combo again after a pause', () => {
+    const s = armed();
+    run(s, WEAPONS.sword.swing * 2.5, { fire: true, aimX: 0, aimZ: -50 });
+    run(s, WEAPONS.sword.swing + SWORD_RESET + 0.1);
+    const ev = run(s, 0.05, { fire: true, aimX: 0, aimZ: -50 });
+    expect(ev.find((e) => e.type === 'swing').move).toBe('sweep');
+  });
+  it('spins round to hit what is behind him', () => {
+    const s = armed();
+    s.player.combo = SWORD_MOVES.findIndex((m) => m.name === 'spin') - 1;
+    s.player.swingGap = 0;
+    const back = s.spawn({ type: 'wolf', x: 0, z: -37 });
+    back.frozen = 99;
+    const hp = back.hp;
+    const ev = run(s, WEAPONS.sword.swing * 1.7, { fire: true, aimX: 0, aimZ: -50 });
+    expect(ev.find((e) => e.type === 'swing').move).toBe('spin');
+    expect(back.hp).toBeLessThan(hp);
+  });
+  it('chops further than it sweeps, and harder', () => {
+    const at = (move) => {
+      const s = armed();
+      s.player.combo = SWORD_MOVES.findIndex((m) => m.name === move) - 1;
+      if (s.player.combo < 0) delete s.player.combo;
+      s.player.swingGap = 0;
+      // Just out of a sweep's reach, inside the chop's.
+      const w = s.spawn({ type: 'wolf', x: 0, z: -45.3 });
+      w.frozen = 99;
+      w.hp = 500;
+      const hp = w.hp;
+      run(s, WEAPONS.sword.swing * 1.3, { fire: true, aimX: 0, aimZ: -50 });
+      return hp - w.hp;
+    };
+    expect(at('sweep')).toBe(0);
+    expect(at('chop')).toBeGreaterThan(WEAPONS.sword.damage);
   });
   it('can be found in the ice on the way', () => {
     expect(level7.pickups.some((o) => o.weapon === 'sword' && o.ice)).toBe(true);

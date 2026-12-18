@@ -10,7 +10,8 @@ import { caveHalf } from '../sim/cave.js';
 import { SabreView } from './sabre.js';
 import { MammothView } from './mammoth.js';
 import { Shock } from './fireworld.js';
-import { SWORD_COLOR, SwordTrail, createSword } from './sword.js';
+import { SWORD_COLOR, SwordTrail, createSword, swordSpin } from './sword.js';
+import { swordMove } from '../sim/sword.js';
 import { SealView } from './seals.js';
 import { Spikes } from './spikes.js';
 import { Wake, WhaleView, createJetski } from './leviathan.js';
@@ -844,14 +845,16 @@ export class GameView {
         if (!ev.enemy) a.play('sizzle');
         break;
       }
-      case 'swing': a.play('swing'); break;
+      case 'swing': a.play('swing', { move: ev.move }); break;
       case 'slice': {
         const v = this.beasts.get(ev.id);
         if (v) v.flash = Math.max(v.flash ?? 0, 0.5);
-        this.sparks.burst(V(ev.x, ev.y, ev.z), 26, { color: Math.random() < 0.5 ? '#bff4ff' : SWORD_COLOR.getStyle(), power: 6, speed: 9, up: 3, size: 0.1, life: 0.4, spread: 0.6 });
-        this.shake = Math.max(this.shake, 0.3);
-        this.freeze = Math.max(this.freeze, 0.035);
-        a.play('slice');
+        // The chop and the spin land harder than a sweep.
+        const big = ev.move === 'chop' || ev.move === 'spin';
+        this.sparks.burst(V(ev.x, ev.y, ev.z), big ? 40 : 26, { color: Math.random() < 0.5 ? '#bff4ff' : SWORD_COLOR.getStyle(), power: 6, speed: big ? 12 : 9, up: 3, size: 0.1, life: 0.4, spread: 0.6 });
+        this.shake = Math.max(this.shake, big ? 0.5 : 0.3);
+        this.freeze = Math.max(this.freeze, big ? 0.06 : 0.035);
+        a.play('slice', { move: ev.move });
         break;
       }
       case 'deflect': this.sparks.burst(V(ev.x, ev.y, ev.z), 20, { color: '#dffbff', power: 6, speed: 8, up: 2, size: 0.08, life: 0.35 }); a.play('deflect'); break;
@@ -1067,7 +1070,8 @@ export class GameView {
       g.position.set(p.x, p.y + (this.env.deep ? 0 : bear.sink), p.z);
       // Under water his whole body points where he's going, up or down.
       this.nose = damp(this.nose ?? 0, p.diving ? THREE.MathUtils.clamp(-p.vy * 0.075, -0.5, 0.5) : 0, 6, dt);
-      g.rotation.set(-down * 1.35 + this.nose, p.yaw, 0, 'YXZ');
+      // A spinning slash turns his whole body right round.
+      g.rotation.set(-down * 1.35 + this.nose, p.yaw + swordSpin(swordMove(p).name, p.swing ?? 0, p.swingDir ?? 1), 0, 'YXZ');
       if (!this.board.userData.waiting) this.board.visible = !!this.dropBoard;
     }
     bear.tow(!!sim.sub && sim.level.kind === 'deep');
@@ -1105,7 +1109,7 @@ export class GameView {
     bear.update(dt, {
       ride,
       vx: alive && !ride ? p.vx * c - p.vz * s : 0, vz: alive && !ride ? p.vx * s + p.vz * c : 0,
-      time: t, fire: p.firing && sim.weapon !== 'guns', swing: p.swing, swingDir: p.swingDir, air: !p.grounded && !p.swimming, swim: p.swimming, dash: p.dashT > 0, aimPitch: this.pitch,
+      time: t, fire: p.firing && sim.weapon !== 'guns', swing: p.swing, swingDir: p.swingDir, move: swordMove(p).name, air: !p.grounded && !p.swimming, swim: p.swimming, dash: p.dashT > 0, aimPitch: this.pitch,
       free: sim.phase === 'won',
       hug: this.meet && { open: this.meet.open, wrap: this.meet.wrap, sit: this.env.deep ? 0 : this.meet.sit, lift: this.meet.lift },
     });
