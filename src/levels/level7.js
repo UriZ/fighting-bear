@@ -17,6 +17,10 @@ export const level7 = {
     { z: -112, x0: -40, x1: 40, tilt: -12, w: 4 },
     { z: -178, x0: -40, x1: 40, tilt: 7, w: 3.6 },
     { z: -262, x0: -40, x1: 40, tilt: -6, w: 5 },
+    { z: -68, x0: -40, x1: 40, tilt: 14, w: 2.6 },
+    { z: -145, x0: -40, x1: 40, tilt: -9, w: 3 },
+    { z: -215, x0: -40, x1: 40, tilt: 10, w: 2.8 },
+    { z: -305, x0: -40, x1: 40, tilt: -8, w: 4 },
   ],
   /** Where the ice has melted through: open lava. Walk round. */
   lava: [

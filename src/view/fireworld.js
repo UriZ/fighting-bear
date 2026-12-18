@@ -7,7 +7,7 @@ import { createRng } from '../sim/math.js';
 import { landHeight } from '../sim/world.js';
 
 export const FIRE_FOG = new THREE.Color('#4a2c2c');
-const MAX_POOLS = 16, MAX_RIVERS = 4;
+const MAX_POOLS = 16, MAX_RIVERS = 8;
 
 /** What the ground shader needs to glow: the rivers under the ice, and every open pool and crack. */
 export const lavaGround = {
@@ -24,8 +24,9 @@ export const LAVA_GLSL = /* glsl */ `
       vec4 r = uRivers[i]; if (r.z <= 0.0) continue;
       float zc = r.x + p.x / 40.0 * r.y + sin(p.x * 0.13 + r.x) * 2.6 + sin(p.x * 0.31 + r.x * 0.7) * 1.1;
       float d = abs(p.y - zc) + (fbm(p * 0.25 + r.x) - 0.5) * 2.2;
-      // Dark glassy ice over the whole width, molten threads running in the middle.
-      float core = smoothstep(r.z * 0.3, 0.0, d) * (0.55 + 0.45 * smoothstep(0.3, 0.7, fbm(vec2(p.x * 0.5 - r.x, p.y * 0.8))));
+      // Dark glassy ice over the whole width, molten threads running in the middle, streaming along it.
+      float run = fbm(vec2(p.x * 0.5 - r.x - uTime * (0.9 + 0.3 * sin(r.x)), p.y * 0.8));
+      float core = smoothstep(r.z * 0.3, 0.0, d) * (0.45 + 0.55 * smoothstep(0.3, 0.7, run));
       g = max(g, smoothstep(r.z, r.z * 0.4, d) * 0.6 + core * 0.4);
     }
     // A web of thin veins everywhere, brightest near the rivers.
@@ -83,11 +84,15 @@ function rockMaterial() {
         float hf = vL.y;
         float ang = atan(vL.x, vL.z);
         float wig = fbm(vec2(ang * 3.0, hf * 4.0)) - 0.5;
-        float lane = abs(fract(ang * 1.1 + wig * 0.35) - 0.5);
-        float keep = step(0.45, hash(vec2(floor(ang * 1.1 + wig * 0.35), 7.0)));
-        float reach = hash(vec2(floor(ang * 1.1 + wig * 0.35), 3.0));
-        float flow = smoothstep(0.06, 0.0, lane - 0.025) * keep * smoothstep(0.98 - reach * 0.8, 0.97, hf);
-        float pulse = 0.75 + 0.25 * sin(uTime * 2.0 - hf * 9.0 + ang * 3.0);
+        // Lava streaming down from the crater in many runs, most of them reaching the foot.
+        float lanes = ang * 1.9 + wig * 0.35;
+        float lane = abs(fract(lanes) - 0.5);
+        float keep = step(0.2, hash(vec2(floor(lanes), 7.0)));
+        float reach = 0.5 + 0.5 * hash(vec2(floor(lanes), 3.0));
+        float wide = 0.03 + 0.03 * hash(vec2(floor(lanes), 5.0)) + (1.0 - hf) * 0.03;
+        float flow = smoothstep(0.05, 0.0, lane - wide) * keep * smoothstep(0.98 - reach * 0.95, 0.97, hf);
+        // Brighter blobs sliding down each run.
+        float pulse = 0.55 + 0.75 * smoothstep(0.35, 0.8, fbm(vec2(ang * 5.0, hf * 7.0 + uTime * 0.55)));
         float crater = smoothstep(0.9, 1.0, hf);
         totalEmissiveRadiance += vec3(3.2, 0.9, 0.15) * (flow * pulse * 1.3 + crater * 1.4);
         // Haze: further down and further off it fades into the red air.
@@ -124,6 +129,8 @@ export function createVolcanoes(level) {
     [-150, 20, 1.1], [170, -40, 1.3], [-210, -170, 1.5], [190, -210, 1.0], [-120, far - 180, 1.7], [60, far - 260, 2.1], [240, far - 60, 1.2], [-260, far + 40, 1],
     // Small cones close by on both sides, so there is always one smoking near him.
     [100, 40, 0.6], [-75, -60, 0.55], [80, -115, 0.6], [-85, -235, 0.65], [95, -300, 0.7], [-70, far - 90, 0.6],
+    [-55, 10, 0.45], [60, -75, 0.5], [-60, -150, 0.5], [62, -205, 0.5], [-58, -290, 0.55], [55, far - 30, 0.5],
+    [-180, -110, 1.2], [200, -120, 1.4], [-190, -260, 1.3], [230, -280, 1.5], [-200, far - 110, 1.4], [260, 60, 1.3],
     // A far range all round, the biggest of them all behind home.
     [-300, -60, 1.6], [320, -150, 1.8], [-330, -300, 2], [330, far - 150, 1.9], [-60, far - 430, 2.4], [170, far - 400, 1.8],
   ];
