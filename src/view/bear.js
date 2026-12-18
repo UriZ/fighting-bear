@@ -389,7 +389,7 @@ export class BearView {
   wear(owned, on, dt) {
     const g = this.shades;
     // The mask leaves no room for them, so its glass turns red instead.
-    g.visible = owned && !this.diving;
+    g.visible = owned && !this.diving && !this.helmeted; // the flying helmet has its own goggles
     const { glass } = this.gear.mask.userData;
     glass.color.set(on ? '#ff3a24' : '#7fe8ff');
     glass.emissive.set(on ? '#ff1c0c' : '#1aa0c8');

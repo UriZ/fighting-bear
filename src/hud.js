@@ -106,7 +106,7 @@ export class Hud {
     $('[data-t=jump] span').textContent = p.diving ? 'Up' : 'Jump';
     const board = sim.pickups.find((o) => o.board);
     const near = sim.active || p.riding ? null : sim.pickups.find((o) => (o.ice || o.roof) && Math.hypot(o.x - p.x, o.z - p.z) < 14);
-    $('#objective').textContent = near ? (near.ice ? 'Smash the ice' : 'Roar at the roof') : board ? (board.ride === 'jetski' ? 'Find the jet ski' : 'Find the snowboard') : p.riding ? `${sim.score} points` : !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
+    $('#objective').textContent = near ? (near.ice ? 'Smash the ice' : 'Roar at the roof') : board ? ({ jetski: 'Find the jet ski', plane: 'Get in the sea plane' }[board.ride] ?? 'Find the snowboard') : p.riding ? `${sim.score} points` : !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
     this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;
     this.reticle.classList.toggle('hot', p.overheated);
     this.reticle.classList.toggle('lock', locked);

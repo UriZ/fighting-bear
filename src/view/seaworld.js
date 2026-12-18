@@ -84,6 +84,7 @@ function createWater(level, clock, marks) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(idx);
   const floes = level.floes.map((o) => V(o.x, o.z, o.r));
+  if (!floes.length) floes.push(V(0, 0, -50)); // the shader needs at least one
   const m = new THREE.ShaderMaterial({
     uniforms: { ...shared, uClock: clock, uFloes: { value: floes }, uHoles: breakage.uHoles, uFog: { value: FOG }, ...marks },
     vertexShader: `varying vec3 vW; ${seaGLSL(level)} void main() { vec4 w = modelMatrix * vec4(position, 1.0); w.y += sea(w.xz).x; vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
@@ -255,7 +256,7 @@ export function createSea(scene, source) {
   const look = { flat: true, snowLine: 0.58 }, ice = iceMaterial(look);
   root.add(dome, water, createTerrain(level), floes, shards.mesh, createGulls(level));
   const ramps = createRamps(level);
-  root.add(...ramps);
+  if (ramps.length) root.add(...ramps);
   for (const a of level.arches) root.add(createArch(level, a.z, rng, ice));
 
   const blocks = new Map(), bobbing = [];

@@ -153,7 +153,7 @@ export class WolfView {
 }
 
 // ── Sea beasts ────────────────────────────────────────────────────────────
-const spineBones = (L) => [
+export const spineBones = (L) => [
   { name: 'body', pos: [0, 0, 0.25 * L] },
   { name: 'head', parent: 'body', pos: [0, 0, 0.5 * L] },
   { name: 'jaw', parent: 'head', pos: [0, -0.06 * L, 0.55 * L] },

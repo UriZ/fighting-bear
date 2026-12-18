@@ -310,15 +310,16 @@ export class Audio {
     return v;
   }
   /** Beam hum plus a war-drum pulse while `fighting`. */
-  update(firing, fighting, boss, { weapon = 'laser', carve = 0, engine = 0 } = {}) {
+  update(firing, fighting, boss, { weapon = 'laser', carve = 0, engine = 0, prop = false } = {}) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.beamGain.gain.setTargetAtTime(firing && weapon === 'laser' ? 0.3 : 0, now, 0.03);
     this.frost.gain.setTargetAtTime(firing && weapon === 'freeze' ? 0.3 : 0, now, 0.04);
     this.edge.gain.setTargetAtTime(carve * 0.3, now, 0.05);
     this.motor.gain.gain.setTargetAtTime(engine ? 0.05 + engine * 0.05 : 0, now, 0.08);
-    this.motor.notes.forEach((o, i) => o.frequency.setTargetAtTime((48 + engine * 95) * (1 + i * 0.507), now, 0.09));
-    this.motor.cut.frequency.setTargetAtTime(260 + engine * 900, now, 0.09);
+    // The sea plane's engine is a deeper, steadier drone than the jet ski's.
+    this.motor.notes.forEach((o, i) => o.frequency.setTargetAtTime(prop ? (34 + engine * 46) * (1 + i * 0.5) : (48 + engine * 95) * (1 + i * 0.507), now, 0.09));
+    this.motor.cut.frequency.setTargetAtTime(prop ? 200 + engine * 520 : 260 + engine * 900, now, 0.09);
     if (!fighting) {
       this.nextBeat = Math.max(this.nextBeat, now);
       this.beat = 0;
@@ -397,6 +398,12 @@ export class Audio {
       case 'shadesOff': t({ f: 1500, f2: 260, t: 0.22, g: 0.1, type: 'sine' }); n({ f: 1400, t: 0.05, g: 0.22, q: 4, at: 0.14 }); break;
       case 'equip': n({ f: 2600, t: 0.05, g: 0.3, q: 4 }); n({ f: 1500, t: 0.07, g: 0.34, q: 4, at: 0.08 }); t({ f: 300, f2: 620, t: 0.16, g: 0.12, at: 0.08 }); break;
       case 'frozen': for (let i = 0; i < 7; i++) t({ f: 2100 + i * 370, f2: 1500 + i * 330, t: 0.3, g: 0.06, type: 'sine', at: i * 0.03 }); n({ f: 5200, f2: 1800, t: 0.35, g: 0.25, q: 2 }); break;
+      // Gulls: a harsh descending cry, twice. Eagles: a long thin scream. The Thunder Eagle: that, and thunder.
+      case 'squawk': [0, 0.16].forEach((at) => t({ f: 1250 + Math.random() * 200, f2: 700, t: 0.14, g: 0.12, type: 'sawtooth', cut: 3400, at, attack: 0.01 })); break;
+      case 'screech': t({ f: 2300, f2: 1500, t: 0.7, g: 0.13, type: 'sawtooth', cut: 4200, attack: 0.04 }); n({ f: 3000, f2: 1800, t: 0.6, g: 0.18, q: 3 }); break;
+      case 'thunderbird': t({ f: 1500, f2: 700, t: 1.1, g: 0.2, type: 'sawtooth', cut: 2600, attack: 0.05 }); t({ f: 2100, f2: 950, t: 1, g: 0.1, type: 'square', cut: 3000, at: 0.05 }); n({ f: 2400, f2: 200, t: 0.4, g: 0.6, q: 0.5, at: 0.3 }); t({ f: 90, f2: 30, t: 0.9, g: 0.6, type: 'sine', at: 0.3 }); break;
+      case 'gust': n({ f: 300, f2: 1400, t: 0.9, g: 0.7, q: 0.5, attack: 0.15 }); t({ f: 70, f2: 40, t: 0.8, g: 0.4, type: 'sine' }); break;
+      case 'takeoff': n({ f: 400, f2: 1800, t: 1, g: 0.3, q: 0.5, attack: 0.3 }); [392, 587.3, 784].forEach((f, i) => t({ f, t: 0.4, g: 0.1, type: 'triangle', at: 0.2 + i * 0.09 })); break;
       case 'air': n({ f: 500, f2: 1500, t: 0.6, g: 0.2, q: 0.6, attack: 0.15 }); break;
       case 'trick': [523.3, 784, 1046.5].forEach((f, i) => t({ f, t: 0.26, g: 0.15, type: 'triangle', at: i * 0.06 })); n({ f: 900, f2: 300, t: 0.2, g: 0.25 }); break;
       case 'dash': n({ f: 500, f2: 1900, t: 0.24, g: 0.26, q: 0.7 }); break;
