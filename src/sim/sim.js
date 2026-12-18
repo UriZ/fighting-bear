@@ -9,6 +9,7 @@ import { updateMissiles } from './missiles.js';
 import { updateBelt } from './belt.js';
 import { addCases, dropFind, giveFind, placeFinds, reaches, shakeFinds, updateFinds } from './finds.js';
 import { fireIcicle, updateSpikes } from './icicles.js';
+import { fireGuns } from './guns.js';
 import { shakeIcicles, updateIcicles } from './cavebeasts.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
 
@@ -370,6 +371,7 @@ export class Sim {
       if (this.weapon === 'mega') this.fireMega(dt, p);
       else if (this.weapon === 'freeze') this.fireFreeze(dt, dx, dz);
       else if (this.weapon === 'icicle') fireIcicle(this, dt, p);
+      else if (this.weapon === 'guns') fireGuns(this, dt, p);
       else {
         const { hits, ice } = this.trace(dx, dz, BEAM.range, BEAM.width);
         if (hits[0]) this.damage(hits[0].e, BEAM.dps * dt, { beam: true });

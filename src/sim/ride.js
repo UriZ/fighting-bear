@@ -5,6 +5,7 @@ import { JET, PLAYER, RIDE } from './tuning.js';
 import { turnToward } from './math.js';
 import { FLY } from './tuning.js';
 import { updateFlight } from './fly.js';
+import { armGuns } from './guns.js';
 
 const TAU = Math.PI * 2;
 
@@ -12,12 +13,14 @@ const TAU = Math.PI * 2;
  * Get on whatever this level has: the snowboard, the jet ski or the sea plane.
  * `fresh` is when he has just found it; back at a checkpoint the plane is already up.
  */
+
 export function mount(sim, fresh = false) {
   const p = sim.player;
   Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0 });
   if (sim.level.sky) {
     Object.assign(p, { flying: true, takeoff: fresh ? 0 : FLY.takeoff, loop: 0, roll: 0, pitch: 0, landing: false, vx: 0, vy: 0, vz: fresh ? -6 : -FLY.speed });
     if (!fresh) Object.assign(p, { grounded: false, y: FLY.cruise });
+    armGuns(sim);
   }
   p.heading = Math.atan2(p.vx, p.vz); // the view needs it on the very first frame
   sim.emit('board', { x: p.x, z: p.z });

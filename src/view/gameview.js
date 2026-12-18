@@ -19,7 +19,7 @@ import { DIVE, ENEMY, FIND, STORM } from '../sim/tuning.js';
 import { PenguinView, WalrusView, createGun, createSnowboard } from './arctic.js';
 import { createRng } from '../sim/math.js';
 import { courseX, rideHeight, seaHeight } from '../sim/sea.js';
-import { BELT, WEAPONS } from '../sim/tuning.js';
+import { BELT, FLY, WEAPONS } from '../sim/tuning.js';
 import { framing } from './framing.js';
 import { MissileFlight, createPod } from './missiles.js';
 import { SHOCK, ShockWave, Stars, createBelt } from './belt.js';
@@ -118,6 +118,12 @@ export class GameView {
     for (const b of [this.beamR, this.beamL, this.beamE, ...this.boltBeams]) scene.add(b.mesh);
     this.rounds = Array.from({ length: 7 }, () => Object.assign(new Beam(ORANGE, 0.55), { t: 9, a: V(), b: V() }));
     this.beamF = new Beam(FROSTY, 2.4);
+    // Machine gun tracers: short hot streaks that fly out to where they hit.
+    this.tracers = Array.from({ length: 12 }, () => Object.assign(new Beam('#ffc45a', 0.9), { t: 9, a: V(), b: V() }));
+    for (const b of this.tracers) {
+      scene.add(b.mesh);
+      b.mesh.layers.enable(HEAT);
+    }
     for (const b of [...this.rounds, this.beamF]) scene.add(b.mesh);
     // Every shot is hot except the freeze ray.
     for (const b of [this.beamR, this.beamL, this.beamE, ...this.boltBeams, ...this.rounds]) b.mesh.layers.enable(HEAT);
@@ -662,6 +668,35 @@ export class GameView {
       case 'dismount': this.snowKick(at, 60); this.dropBoard = this.flier ? { x: p.x - 4, z: p.z + 6 } : { x: p.x + 1.6, z: p.z + 0.5 }; break;
       case 'takeoff': hud.banner('Up we go!', 'Up and down to climb and dive. Space to loop the loop'); this.splash(at, 1.2, 60); a.play('takeoff'); break;
       case 'splashdown': this.splash(at, 1.4, 80); a.play('splash'); this.shake = Math.max(this.shake, 0.4); break;
+      case 'dip': {
+        // Floats into the sea: a wall of water off each side.
+        const pl = this.plane;
+        for (const s of [-1, 1]) {
+          const at = pl.localToWorld(V(s * 1.55, -1, 1.2));
+          this.splash(at, 2.4, 90);
+          // A sheet of water thrown out sideways off each float.
+          this.puffs.burst(at.setY(this.seaY(at.x, at.z) + 0.2), 40, { color: '#ffffff', speed: 7, up: 6, size: 0.35, life: 1.1, gravity: 12, spread: 0.6, dir: V(s, 0.6, 0).applyQuaternion(pl.quaternion).multiplyScalar(5) });
+        }
+        a.play('splash');
+        this.shake = Math.max(this.shake, 0.35);
+        break;
+      }
+      case 'gunfire': {
+        const side = ev.side > 0 ? 'L' : 'R', pl = this.plane, u = pl.userData;
+        const tr = this.tracers[(this.nextTracer = ((this.nextTracer ?? 0) + 1) % this.tracers.length)];
+        pl.localToWorld(tr.a.copy(u.muzzles[side]));
+        tr.b.set(ev.x, ev.y, ev.z);
+        tr.t = 0;
+        u.flashT = { ...u.flashT, [side]: 0.05 };
+        this.shake = Math.max(this.shake, 0.08);
+        if (ev.id) {
+          this.sparks.burst(tr.b, 5, { color: '#ffd27a', power: 4, speed: 7, up: 3, size: 0.08, life: 0.3 });
+          const hit = this.beasts.get(ev.id);
+          if (hit) hit.flash = Math.max(hit.flash ?? 0, 0.25);
+        } else if (ev.y < this.seaY(ev.x, ev.z) + 1.2) this.splash(ev, 0.35, 6);
+        a.play('gun');
+        break;
+      }
       case 'gust': a.play('gust'); this.shake = Math.max(this.shake, 0.5); this.puffs.burst(V(ev.x, ev.y, ev.z), 60, { color: '#eaf6fc', speed: 12, up: 0, size: 0.5, life: 0.8, gravity: 0, drag: 2, alpha: 0.5, grow: 1.5 }); break;
       case 'leap': a.play('swoosh'); break;
       case 'air': a.play('air'); break;
@@ -1017,7 +1052,7 @@ export class GameView {
     bear.update(dt, {
       ride,
       vx: alive && !ride ? p.vx * c - p.vz * s : 0, vz: alive && !ride ? p.vx * s + p.vz * c : 0,
-      time: t, fire: p.firing, air: !p.grounded && !p.swimming, swim: p.swimming, dash: p.dashT > 0, aimPitch: this.pitch,
+      time: t, fire: p.firing && sim.weapon !== 'guns', air: !p.grounded && !p.swimming, swim: p.swimming, dash: p.dashT > 0, aimPitch: this.pitch,
       free: sim.phase === 'won',
       hug: this.meet && { open: this.meet.open, wrap: this.meet.wrap, sit: this.env.deep ? 0 : this.meet.sit, lift: this.meet.lift },
     });
@@ -1036,6 +1071,12 @@ export class GameView {
 
     // Cyan beam.
     const from = bear.muzzle('R', V());
+    for (const r of this.tracers) {
+      r.t += dt;
+      const k = r.t / 0.12;
+      if (k >= 1) r.hide();
+      else r.set(_p.lerpVectors(r.a, r.b, Math.max(0, k * 1.4 - 0.4)), _q.lerpVectors(r.a, r.b, Math.min(1, k * 1.4 + 0.05)), cam, 0.8);
+    }
     for (const r of this.rounds) {
       r.t += dt;
       const k = r.t / 0.075;
@@ -1085,7 +1126,7 @@ export class GameView {
     this.flight.update(sim.missiles, dt, t, cam, this.sparks, this.puffs);
     this.lightR.position.copy(from);
     this.lightR.color.set(sim.weapon === 'mega' ? ORANGE : sim.weapon === 'icicle' ? FROSTY : CYAN);
-    this.lightR.intensity = damp(this.lightR.intensity, p.firing ? (sim.weapon === 'mega' ? 4 + Math.random() * 8 : 6) : 0, 25, rawDt);
+    this.lightR.intensity = damp(this.lightR.intensity, p.firing && sim.weapon !== 'guns' ? (sim.weapon === 'mega' ? 4 + Math.random() * 8 : 6) : 0, 25, rawDt);
 
     // Magenta blast.
     this.blastT = Math.max(0, this.blastT - dt / 0.38);
@@ -1324,10 +1365,20 @@ export class GameView {
     plane.userData.waiting = false;
     plane.position.copy(foot);
     plane.quaternion.copy(base);
-    const power = p.takeoff < 1.6 ? 0.25 + p.takeoff * 0.4 : p.landing && p.grounded ? 0.3 : p.boost > 0 ? 1 : 0.85;
+    const power = p.takeoff < FLY.takeoff ? 0.25 + (p.takeoff / FLY.takeoff) * 0.65 : p.landing && p.grounded ? 0.3 : p.boost > 0 ? 1 : 0.85;
     spinProp(plane, power, dt);
+    for (const side of ['L', 'R']) {
+      const f = plane.userData.flashes[side], ft = plane.userData.flashT?.[side] ?? 0;
+      f.visible = ft > 0;
+      if (ft > 0) {
+        plane.userData.flashT[side] = ft - dt;
+        f.rotation.z = Math.random() * 6.3;
+        f.scale.setScalar(0.8 + Math.random() * 0.6);
+      }
+    }
+    this.flyWater(p, plane);
     const ya = Math.atan2(Math.sin(p.yaw - p.heading), Math.cos(p.yaw - p.heading));
-    this.stance = damp(this.stance ?? 0, p.firing || Math.abs(ya) > 0.05 ? THREE.MathUtils.clamp(ya, -1.3, 1.3) : 0, 12, dt);
+    this.stance = damp(this.stance ?? 0, (p.firing && sim.weapon !== 'guns') || Math.abs(ya) > 0.05 ? THREE.MathUtils.clamp(ya, -1.3, 1.3) : 0, 12, dt);
     const g = this.bear.group;
     g.position.copy(foot);
     g.quaternion.copy(base).multiply(_qb.setFromAxisAngle(_p.set(0, 1, 0), this.stance));
@@ -1359,6 +1410,25 @@ export class GameView {
     g.quaternion.copy(base).multiply(_qa.setFromAxisAngle(_q.set(0, 1, 0), this.stance));
     if (this.jet) this.board.userData.uniforms.uCore.value = p.boost > 0 ? 9 : 2.4 + 1.2 * Math.random();
     return { jet: this.jet ? this.jetski.userData.grips : null, along: -this.stance, lean: p.lean, grab: p.grab > 0 };
+  }
+  /** On the floats: sheets of water off both of them and a tail behind. Low over the sea: the prop whips up a mist. */
+  flyWater(p, plane) {
+    const h = p.y - this.seaY(p.x, p.z);
+    const speed = Math.hypot(p.vx, p.vz);
+    if (p.wet || (p.grounded && speed > 4)) {
+      for (const s of [-1, 1]) {
+        const bow = plane.localToWorld(V(s * 1.55, -1, 1.6)), tail = plane.localToWorld(V(s * 1.55, -1, -1.4));
+        const out = V(s, 0, 0).applyQuaternion(plane.quaternion).setY(0).multiplyScalar(2);
+        const wet = p.wet ? 1 : 0.5;
+        this.puffs.burst(bow, Math.round(6 * wet), { color: '#fff4ec', speed: 4, up: 4 + speed * 0.25, size: 0.3, life: 0.9, gravity: 10, spread: 0.4, dir: out.multiplyScalar(1.6).add(V(0, 0.5, 0)) });
+        this.puffs.burst(tail, Math.round(5 * wet), { color: '#ffffff', speed: 1.5, up: 5 + speed * 0.2, size: 0.32, life: 1, gravity: 9, spread: 0.4 });
+        if (p.wet) this.puffs.burst(tail, 2, { color: '#d6eef7', speed: 1, up: 2, size: 1.1, life: 1.2, gravity: 2, spread: 0.8, alpha: 0.35, grow: 1.5 });
+      }
+    } else if (h < 3.2 && Math.random() < 0.8) {
+      // The prop wash ruffles the water under her.
+      const k = 1 - h / 3.2;
+      this.puffs.burst(V(p.x + (Math.random() - 0.5) * 2, this.seaY(p.x, p.z) + 0.1, p.z), 1 + Math.round(k * 3), { color: '#e8f6fb', speed: 2 + k * 3, up: 0.8 + k * 1.5, size: 0.35, life: 0.6, gravity: 3, spread: 1, alpha: 0.4, grow: 1.5 });
+    }
   }
   /** Snow thrown up by the edge: a plume in hard turns, a trickle in a straight line. */
   carve(p, speed) {

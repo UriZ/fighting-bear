@@ -5,6 +5,7 @@ import { botInput } from '../src/sim/bot.js';
 import { courseX, seaHeight } from '../src/sim/sea.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
 import { ENEMY, FLY, GUST, RIDE } from '../src/sim/tuning.js';
+import { GUN_Y, gunTarget, stowGuns } from '../src/sim/guns.js';
 
 const run = (s, sec, input = {}) => {
   const ev = [];
@@ -27,7 +28,7 @@ const pilot = () => {
 const flying = (z = -200, y = 8) => {
   const s = pilot();
   run(s, FLY.takeoff + 0.1);
-  Object.assign(s.player, { x: courseX(s.level, z), z, y, vy: 0, invuln: 0 });
+  Object.assign(s.player, { x: courseX(s.level, z), z, y, vy: 0, pitch: 0, invuln: 0 });
   s.level.obstacles = [];
   s.drainEvents();
   return s;
@@ -62,19 +63,30 @@ describe('the sea plane', () => {
     let ev = run(s, FLY.takeoff * 0.8);
     expect(height(s)).toBeLessThan(0.05);
     expect(ev.some((e) => e.type === 'takeoff')).toBe(false);
-    ev = run(s, FLY.takeoff * 0.2 + 3);
+    ev = run(s, FLY.takeoff * 0.2 + 2, { moveZ: -1 });
     expect(ev.some((e) => e.type === 'takeoff')).toBe(true);
     expect(s.player.grounded).toBe(false);
-    expect(height(s)).toBeGreaterThan(FLY.low);
+    expect(height(s)).toBeGreaterThan(FLY.low + 5);
   });
-  it('climbs with up, dives with down, and never goes into the sea or above the top', () => {
+  it('climbs with up and never goes above the top; left alone low down, she skims the waves', () => {
     const s = flying(-200, 8);
-    run(s, 4, { moveZ: -1 });
+    run(s, 6, { moveZ: -1 });
     expect(s.player.y).toBeCloseTo(FLY.top, 1);
     run(s, 6, { moveZ: 1 });
+    run(s, 2);
     expect(height(s)).toBeGreaterThan(FLY.low - 0.3);
     expect(height(s)).toBeLessThan(FLY.low + 0.6);
     expect(s.player.skim).toBe(true);
+  });
+  it('held down, she touches the water on her floats with a splash, and lifts off again', () => {
+    const s = flying(-200, 6);
+    const ev = run(s, 4, { moveZ: 1 });
+    expect(ev.filter((e) => e.type === 'dip').length).toBe(1);
+    expect(s.player.wet).toBe(true);
+    expect(height(s)).toBeGreaterThan(-0.01);
+    run(s, 1.5);
+    expect(s.player.wet).toBe(false);
+    expect(height(s)).toBeGreaterThan(FLY.low - 0.3);
   });
   it('flies itself forward and steers left and right', () => {
     const s = flying(-200);
@@ -103,13 +115,17 @@ describe('the sea plane', () => {
     expect(ev.some((e) => e.type === 'jump')).toBe(false);
     expect(s.player.loop).toBe(0);
   });
-  it('a barrel roll on Shift makes him untouchable for a moment', () => {
+  it('a barrel roll on Shift makes him untouchable, swings him aside, and scores', () => {
     const s = flying();
+    const x0 = s.player.x - courseX(s.level, s.player.z);
     run(s, STEP, { dash: true, moveX: 1 });
     expect(s.player.roll).toBeGreaterThan(0);
     expect(s.hurtPlayer(10, s.player)).toBe(false);
-    run(s, FLY.roll + 0.2);
+    const ev = run(s, FLY.roll + 0.2);
     expect(s.player.roll).toBe(0);
+    expect(s.player.x - courseX(s.level, s.player.z) - x0).toBeGreaterThan(FLY.rollSide * 0.8);
+    expect(ev.find((e) => e.type === 'trick')?.name).toBe('Barrel roll');
+    expect(s.score).toBe(FLY.rollPoints);
     expect(s.hurtPlayer(10, s.player)).toBe(true);
   });
   it('bounces off a spire taller than he is, but flies over a short one', () => {
@@ -141,6 +157,49 @@ describe('the sea plane', () => {
     expect(s.player.riding && s.player.flying).toBe(true);
     expect(s.player.takeoff).toBe(FLY.takeoff);
     expect(s.player.y).toBe(FLY.cruise);
+  });
+});
+
+describe('the machine guns', () => {
+  it('are his in the plane, first in the list, and stay with the plane when he gets out', () => {
+    const s = new Sim(level6, { weapons: ['laser', 'mega'] });
+    expect(s.weapons).not.toContain('guns');
+    s.placePlayer({ x: 0, z: -14 });
+    run(s, STEP);
+    expect(s.weapon).toBe('guns');
+    expect(s.weapons).toEqual(['guns', 'laser', 'mega']);
+    stowGuns(s);
+    expect(s.weapons).toEqual(['laser', 'mega']);
+    expect(s.weapon).toBe('mega');
+  });
+  it('hit what the nose points at, and miss what is well above or to the side', () => {
+    const hits = (dx, dy) => {
+      const s = flying(-200, 9);
+      const e = s.spawn({ type: 'eagle', x: s.player.x + dx, z: s.player.z - 22 });
+      Object.assign(e, { y: 9 + GUN_Y - e.def.center + dy, state: 'circle', wait: 99 });
+      s.enemies = [e];
+      return !!gunTarget(s, s.player);
+    };
+    expect(hits(0, 0)).toBe(true);
+    expect(hits(1.5, 1.5)).toBe(true);
+    expect(hits(0, 9)).toBe(false);
+    expect(hits(8, 0)).toBe(false);
+  });
+  it('shred a gull in a short burst, rattling out tracers from both wings', () => {
+    const s = flying(-200, 9);
+    const g = s.spawn({ type: 'gull', x: s.player.x, z: s.player.z - 20 });
+    Object.assign(g, { y: 9 + GUN_Y - g.def.center, wait: 99 });
+    const ev = [];
+    for (let i = 0; i < 60 && g.hp > 0; i++) {
+      g.y = s.player.y + GUN_Y - g.def.center;
+      g.z = s.player.z - 20;
+      g.x = s.player.x;
+      ev.push(...run(s, STEP, { fire: true }));
+    }
+    expect(g.hp).toBeLessThanOrEqual(0);
+    const shots = ev.filter((e) => e.type === 'gunfire');
+    expect(new Set(shots.map((e) => e.side)).size).toBe(2);
+    expect(shots.length).toBeLessThan(10);
   });
 });
 
@@ -244,7 +303,7 @@ describe('the bot', () => {
       for (const t of ['board', 'takeoff', 'encounter', 'cleared', 'splashdown', 'dismount']) expect(seen.has(t), t).toBe(true);
       expect(s.stats.deaths).toBe(0);
     }
-  });
+  }, 60_000);
 });
 
 it('a dash on the plane costs the same cooldown as on the board', () => {

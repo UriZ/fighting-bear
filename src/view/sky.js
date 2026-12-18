@@ -18,6 +18,8 @@ export const PLANE_LIFT = 1.05;
 const RED = { c: '#b3141c', m: 0.25, r: 0.3 }, CREAM = { c: '#efe3c4', m: 0.05, r: 0.4 }, CHROME = { c: '#d9dde3', m: 0.95, r: 0.18 };
 const LEATHER = { c: '#5a3218', m: 0, r: 0.6 }, INK = { c: '#1a1414', m: 0.2, r: 0.5 };
 
+const GUN_X = 1.85;
+
 /** Nose at +Z, the cockpit floor at y = 0. `userData.prop` spins; `userData.grips` are where his paws hold on. */
 export function createSeaplane() {
   const k = new Kit();
@@ -56,7 +58,18 @@ export function createSeaplane() {
     for (const z of [-0.2, 1.0]) k.add(0, cyl(0.045, 0.045, 1.05, 8), STEEL, [s * 1.55, -0.12, z], [0, 0, 0]);
     // Exhaust flames glow at the stacks.
     k.add(0, orb(0.06, 8), { c: '#ff8a3c', e: 1 }, [s * 0.83, 0.47, 1.78]);
+    // A machine gun in each wing root: a black breech, a slotted cooling jacket and a long barrel.
+    const gx = s * GUN_X;
+    k.add(0, box(0.26, 0.24, 0.7), INK, [gx, 0.5, 1.35]);
+    k.add(0, cyl(0.1, 0.1, 0.75, 12), STEEL, [gx, 0.5, 2.0], [H, 0, 0]);
+    for (let i = 0; i < 5; i++) k.add(0, ring(0.11, 0.02, 12, 4), INK, [gx, 0.5, 1.7 + i * 0.13]);
+    k.add(0, cyl(0.045, 0.045, 0.55, 8), STEEL, [gx, 0.5, 2.6], [H, 0, 0]);
+    k.add(0, cyl(0.07, 0.06, 0.08, 10), INK, [gx, 0.5, 2.88], [H, 0, 0]);
   }
+  // The old ring sight on its post in front of the windscreen.
+  k.add(0, box(0.04, 0.32, 0.04), INK, [0, 1.38, 1.25]);
+  k.add(0, ring(0.17, 0.018, 24, 4), INK, [0, 1.62, 1.25]);
+  k.add(0, box(0.34, 0.012, 0.012), INK, [0, 1.62, 1.25]).add(0, box(0.012, 0.34, 0.012), INK, [0, 1.62, 1.25]);
   // Tail: a red fin and the tailplane.
   k.add(0, box(3.2, 0.1, 0.95), CREAM, [0, 0.75, -3.75]);
   k.add(0, box(0.8, 0.11, 0.96), RED, [1.2, 0.75, -3.75]).add(0, box(0.8, 0.11, 0.96), RED, [-1.2, 0.75, -3.75]);
@@ -85,7 +98,26 @@ export function createSeaplane() {
   blur.position.z = 0.05;
   prop.add(blur);
   g.add(prop);
-  g.userData = { keep: true, uniforms: h.uniforms, prop, blur, grips: { L: V(0.42, 1.3, 0.5), R: V(-0.42, 1.3, 0.5) }, spin: 0 };
+  // A star of flame at each muzzle, shown for a moment as each round goes.
+  const flameMat = new THREE.MeshBasicMaterial({ color: '#ffc45a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const star = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2, r = i % 2 ? 0.12 : 0.38;
+    star[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const starGeo = new THREE.ShapeGeometry(star);
+  const flashes = {};
+  for (const [side, s] of [['L', 1], ['R', -1]]) {
+    const f = new THREE.Group();
+    f.position.set(s * GUN_X, 0.5, 3.0);
+    f.add(new THREE.Mesh(starGeo, flameMat));
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.9, 8, 1, true).rotateX(H).translate(0, 0, 0.4), flameMat);
+    f.add(cone);
+    f.visible = false;
+    g.add(f);
+    flashes[side] = f;
+  }
+  g.userData = { keep: true, uniforms: h.uniforms, prop, blur, grips: { L: V(0.42, 1.3, 0.5), R: V(-0.42, 1.3, 0.5) }, spin: 0, flashes, muzzles: { L: V(GUN_X, 0.5, 3.0), R: V(-GUN_X, 0.5, 3.0) } };
   return g;
 }
 

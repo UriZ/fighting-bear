@@ -10,6 +10,7 @@ import { meetGround, pickOnScreen } from './aim.js';
 import { landHeight } from './sim/world.js';
 import { MISSILE } from './sim/tuning.js';
 import { targetable } from './sim/enemies.js';
+import { gunLine } from './sim/guns.js';
 import { pickTarget } from './touch.js';
 import { Stage } from './view/stage.js';
 import { GameView } from './view/gameview.js';
@@ -89,6 +90,13 @@ function updateAim(dt) {
 
 /** Where to draw the crosshair: on the pointer, or ahead of the bear when he's facing forward. */
 function reticle() {
+  const p = sim.player;
+  if (p.flying && sim.weapon === 'guns') {
+    // The ring sight sits on the gun line, out ahead of the nose.
+    const g = gunLine(p);
+    mark.set(p.x + g.dx * 32, g.y + 32 * g.slope, p.z + g.dz * 32).project(stage.camera);
+    return { x: (mark.x * 0.5 + 0.5) * canvas.clientWidth, y: (0.5 - mark.y * 0.5) * canvas.clientHeight };
+  }
   if (steering.byMouse && !input.byTouch && !lock) return { x: input.px ?? innerWidth / 2, y: input.py ?? innerHeight / 2 };
   mark.copy(aim).project(stage.camera);
   return { x: (mark.x * 0.5 + 0.5) * canvas.clientWidth, y: (0.5 - mark.y * 0.5) * canvas.clientHeight };
@@ -222,11 +230,11 @@ const launch = (button, n, go = begin) => {
   }, 50);
 };
 $('#play').onclick = () => begin(0);
-const picks = LEVELS.slice(1).map((level, i) => {
+const picks = LEVELS.map((level, i) => {
   const b = document.createElement('button');
-  b.textContent = `${i + 2} ${level.name}`;
+  b.textContent = `${i + 1} ${level.name}`;
   b.disabled = true;
-  b.onclick = () => launch(b, i + 1);
+  b.onclick = () => launch(b, i);
   $('.levels').append(b);
   return b;
 });

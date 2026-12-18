@@ -12,6 +12,8 @@ export const WEAPONS = {
   freeze: { name: 'Freeze blaster', heat: 0.22, dps: 18, range: 26, width: 1.1, pierce: 3 },
   missile: { name: 'Heat seekers', short: 'Missiles', heat: 0 },
   /** `burst` spikes in one animal shatter together, hurting everyone within `reach`. */
+  /** The sea plane's twin machine guns: they fire where the plane points. */
+  guns: { name: 'Machine guns', short: 'Guns', heat: 0.12, damage: 9, gap: 1 / 14, range: 50, width: 1.3, tall: 1.6, cone: 0.09, spread: 0.015, knock: 0.3 },
   icicle: { name: 'Icicle gun', short: 'Icicles', heat: 0.24, damage: 17, gap: 0.125, speed: 50, range: 44, width: 0.9, burst: 5, burstDamage: 42, reach: 3, turn: 5 },
 };
 /**
@@ -43,11 +45,11 @@ export const JET = { speed: 17, idle: 6, accel: 30, boost: 27, turn: 4.2, bump: 
  * `turn` is how fast he banks round in the open sky, `takeoff` how long the run along the water lasts.
  */
 export const FLY = {
-  speed: 21, boost: 31, steer: 13, turn: 1.9, climb: 8, low: 1.1, cruise: 7, top: 22, takeoff: 1.6,
-  loop: 1.3, loopR: 4.2, loopPoints: 200, roll: 0.6, approach: 70, edge: 10,
+  speed: 14, boost: 21, steer: 9, turn: 1.4, climb: 6, low: 1.1, cruise: 7, top: 22, takeoff: 2.2,
+  loop: 1.6, loopR: 4, loopPoints: 200, roll: 0.9, rollPoints: 50, rollSide: 5, approach: 60, edge: 10,
 };
 /** The Thunder Eagle's wing beat: a ring of wind he can climb over or dive under. */
-export const GUST = { warn: 1.1, speed: 16, reach: 40, height: 2.4, damage: 14 };
+export const GUST = { warn: 1.5, speed: 10, reach: 40, height: 2.4, damage: 14 };
 /** Sharks and orcas racing the jet ski: how they leap across his bow. */
 export const CHASE = { windup: 0.6, leapTime: 0.95, peak: 2.7, sprint: 13 };
 /** Leviathan. `stalk` is how long his shadow follows the bear, `warn` how long it stays put before he bursts out. */
@@ -115,12 +117,12 @@ export const ENEMY = {
     aim: 0.85, shots: 3, shotGap: 0.22, boltDamage: 8, boltSpeed: 19,
   },
   // In the sky. Birds keep pace with the plane, then dive at him.
-  gull: { hp: 38, r: 0.7, speed: 16, damage: 7, windup: 0.45, diveTime: 0.85, lead: 13, up: 1, center: 0, fish: 0, flies: true },
-  eagle: { hp: 180, r: 1.2, speed: 16, damage: 15, windup: 0.85, diveTime: 1.05, lead: 18, up: 6, center: 0, fish: 1, flies: true },
-  flyfish: { hp: 22, r: 0.55, damage: 6, leapTime: 1.05, lead: 14, center: 0, fish: 1, leaps: 1, miss: 4.5 },
+  gull: { hp: 38, r: 0.7, speed: 11, damage: 7, windup: 0.9, diveTime: 1.3, lead: 12, up: 1, center: 0, fish: 0, flies: true },
+  eagle: { hp: 180, r: 1.2, speed: 11, damage: 15, windup: 1.3, diveTime: 1.6, lead: 16, up: 6, center: 0, fish: 1, flies: true },
+  flyfish: { hp: 22, r: 0.55, damage: 6, leapTime: 1.4, lead: 14, center: 0, fish: 1, leaps: 1, miss: 4.5 },
   roc: {
-    boss: true, hp: 3300, r: 3.2, speed: 15, damage: 22, center: 0, fish: 0, flies: true, orbit: 24, alt: 11,
-    windup: 1, diveTime: 1.3, tired: 2.2, rest: 2.2, aim: 0.7, shots: 5, shotGap: 0.18, boltDamage: 7, boltSpeed: 26,
+    boss: true, hp: 3300, r: 3.2, speed: 10, damage: 22, center: 0, fish: 0, flies: true, orbit: 22, alt: 11,
+    windup: 1.5, diveTime: 1.9, tired: 3, rest: 3, aim: 1, shots: 5, shotGap: 0.3, boltDamage: 7, boltSpeed: 17,
   },
   storm: {
     boss: true, hp: 2200, r: 1.7, speed: 8, turn: 2.6, damage: 20, windup: 0.9, ram: 20, ramTime: 1.2,

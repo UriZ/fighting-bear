@@ -3,6 +3,7 @@ import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { courseX, laneHalf, seaHeight } from './sea.js';
 import { FLY, PLAYER, RIDE } from './tuning.js';
 import { bounce } from './ride.js';
+import { stowGuns } from './guns.js';
 
 const TAU = Math.PI * 2;
 
@@ -24,7 +25,11 @@ export function updateFlight(sim, dt, input) {
     p.rollDir = mx > 0.2 ? 1 : mx < -0.2 ? -1 : -(p.rollDir ?? 1);
     sim.emit('dash');
   }
-  if (p.roll > 0 && (p.roll += dt / FLY.roll) >= 1) p.roll = 0;
+  if (p.roll > 0 && (p.roll += dt / FLY.roll) >= 1) {
+    p.roll = 0;
+    sim.score += FLY.rollPoints;
+    sim.emit('trick', { name: 'Barrel roll', points: FLY.rollPoints });
+  }
   // Space: round the loop.
   if (input.jump && !p.loop && ready) {
     p.loop = 1e-6;
@@ -51,6 +56,12 @@ export function updateFlight(sim, dt, input) {
   }
   p.x += p.vx * dt;
   p.z += p.vz * dt;
+  // A barrel roll swings him out to the side and back: a real dodge, not just a spin.
+  if (p.roll > 0) {
+    const side = p.rollDir * FLY.rollSide * Math.PI * Math.sin(p.roll * Math.PI) / FLY.roll / 2;
+    p.x += -Math.cos(p.heading) * side * dt;
+    p.z += Math.sin(p.heading) * side * dt;
+  }
   if (arena) {
     const ax = p.x - arena.x, az = p.z - arena.z, d = Math.hypot(ax, az), max = arena.r - 1;
     if (d > max) [p.x, p.z] = [arena.x + (ax / d) * max, arena.z + (az / d) * max];
@@ -97,7 +108,8 @@ export function updateFlight(sim, dt, input) {
   } else {
     p.vy = approach(p.vy, up * FLY.climb, 22 * dt);
     p.y += p.vy * dt;
-    const low = floor + FLY.low;
+    // Hold the nose down at the bottom and she touches the water on her floats.
+    const low = floor + (up < -0.3 ? 0 : FLY.low);
     if (p.y < low) {
       p.y = approach(p.y, low, 12 * dt);
       p.vy = Math.max(p.vy, 0);
@@ -108,6 +120,9 @@ export function updateFlight(sim, dt, input) {
     }
   }
   p.skim = !p.grounded && p.y - floor < FLY.low + 0.7;
+  const wet = !p.grounded && p.y - floor < 0.12;
+  if (wet && !p.wet) sim.emit('dip', { x: p.x, z: p.z, speed: Math.hypot(p.vx, p.vz) });
+  p.wet = wet;
   if (!p.landing && !arena && p.z < L.rideEnd + FLY.approach && !p.loop) p.landing = true;
 
   // Pillars of ice taller than he is: he bounces off.
@@ -125,9 +140,10 @@ export function updateFlight(sim, dt, input) {
   p.pitch = p.loop ? 0 : Math.atan2(p.vy, speedNow);
   const turn = arena ? clamp(wrapAngle(p.heading - was) / dt / -FLY.turn, -1, 1) : clamp((p.vx - ((courseX(L, p.z - 0.5) - courseX(L, p.z)) / 0.5) * -p.vz) / FLY.steer, -1, 1);
   p.lean += (turn - p.lean) * (1 - Math.exp(-6 * dt));
-  if (!input.aiming && !input.fire && !input.blast) p.yaw = p.heading;
+  if (sim.weapon === 'guns' || (!input.aiming && !input.fire && !input.blast)) p.yaw = p.heading;
   if (p.landing && p.grounded && p.z < L.rideEnd) {
     Object.assign(p, { riding: false, flying: false, landing: false, vy: 0 });
+    stowGuns(sim);
     sim.emit('dismount', { x: p.x, z: p.z });
   }
 }
