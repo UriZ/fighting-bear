@@ -945,6 +945,7 @@ const GUNS = {
   freeze: [freezeGeometry, { hot: 1.5, core: 2.4, frost: 0.9 }],
   icicle: [icicleGeometry, { hot: 1.5, core: 1.5, frost: 1 }],
 };
+const SIZE = { icicle: 1.75 };
 export function createGun(kind) {
   const [make, lamps] = GUNS[kind];
   const geo = once(`gun-${kind}`, make);
@@ -955,5 +956,11 @@ export function createGun(kind) {
   add(geo.spin, spin);
   g.add(spin);
   Object.assign(g.userData, { spin, muzzle: V(...geo.muzzle), grips: { R: V(0, -0.08, -0.01), L: V(...geo.fore) } });
+  // The icicle gun is a big brute of a thing. Grip and muzzle grow with it, as the bear reads them from here.
+  const big = SIZE[kind] ?? 1;
+  if (big !== 1) {
+    g.scale.setScalar(big);
+    for (const v of [g.userData.muzzle, g.userData.grips.R, g.userData.grips.L]) v.multiplyScalar(big);
+  }
   return g;
 }
