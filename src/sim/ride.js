@@ -3,13 +3,22 @@ import { PIPE, courseX, pipeAt } from './slope.js';
 import { laneHalf, rideHeight } from './sea.js';
 import { JET, PLAYER, RIDE } from './tuning.js';
 import { turnToward } from './math.js';
+import { FLY } from './tuning.js';
+import { updateFlight } from './fly.js';
 
 const TAU = Math.PI * 2;
 
-/** Get on whatever this level has: the snowboard, or the jet ski. */
-export function mount(sim) {
+/**
+ * Get on whatever this level has: the snowboard, the jet ski or the sea plane.
+ * `fresh` is when he has just found it; back at a checkpoint the plane is already up.
+ */
+export function mount(sim, fresh = false) {
   const p = sim.player;
   Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0 });
+  if (sim.level.sky) {
+    Object.assign(p, { flying: true, takeoff: fresh ? 0 : FLY.takeoff, loop: 0, roll: 0, pitch: 0, landing: false, vx: 0, vy: 0, vz: fresh ? -6 : -FLY.speed });
+    if (!fresh) Object.assign(p, { grounded: false, y: FLY.cruise });
+  }
   p.heading = Math.atan2(p.vx, p.vz); // the view needs it on the very first frame
   sim.emit('board', { x: p.x, z: p.z });
 }
@@ -79,7 +88,7 @@ function steerFree(p, dt, mx, mz) {
 }
 
 /** Bounce off a berg too big to smash. */
-function bounce(sim, b) {
+export function bounce(sim, b) {
   const p = sim.player;
   const dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz) || 1, min = b.r + p.radius;
   p.x = b.x + (dx / d) * min;
@@ -93,6 +102,7 @@ function bounce(sim, b) {
 
 /** One step on the board or the jet ski. Gravity does the work; the player steers, brakes, jumps and shows off. */
 export function updateRide(sim, dt, input) {
+  if (sim.player.flying) return updateFlight(sim, dt, input);
   const p = sim.player;
   const L = sim.level;
   const mx = clamp(input.moveX, -1, 1), mz = clamp(input.moveZ, -1, 1);

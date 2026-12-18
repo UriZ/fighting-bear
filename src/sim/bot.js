@@ -1,6 +1,8 @@
 import { NO_INPUT } from './sim.js';
 import { courseX, pipeAt } from './slope.js';
 import { targetable } from './enemies.js';
+import { wrapAngle } from './math.js';
+import { seaHeight } from './sea.js';
 
 /** Plays the game imperfectly. Used to prove the level can be finished, and for ?autoplay. */
 export function botInput(sim) {
@@ -43,7 +45,8 @@ export function botInput(sim) {
     if (gd < 6) input.moveX = input.moveZ = 0;
   } else if (prize?.roof && gd < 4) input.roar = true;
 
-  if (p.riding && sim.active) {
+  if (p.flying) flyBot(sim, input);
+  else if (p.riding && sim.active) {
     // Round the whale, off the marks, and over his wave.
     const c = enc.arena, boss = sim.enemies.find((e) => e.def.boss) ?? c;
     const a = Math.atan2(p.x - c.x, p.z - c.z) + 0.6;
@@ -109,4 +112,29 @@ export function botInput(sim) {
       }
   } else if (p.swimming && sim.time % 1 < 0.05) input.jump = true;
   return input;
+}
+
+/** The sea plane: cruise at a good height, round the tall spires, circle the Thunder Eagle and slip his dives and his wind. */
+function flyBot(sim, input) {
+  const p = sim.player, L = sim.level, enc = sim.encounter;
+  const boss = sim.enemies.find((e) => e.def.boss);
+  let alt = 9;
+  if (sim.active) {
+    const c = enc.arena, a = Math.atan2(p.x - c.x, p.z - c.z) + 0.5;
+    const want = Math.atan2(c.x + Math.sin(a) * 28 - p.x, c.z + Math.cos(a) * 28 - p.z);
+    input.moveX = Math.max(-1, Math.min(1, -wrapAngle(want - p.heading) * 2));
+    if (boss && (boss.state === 'dive' || boss.state === 'windup') && Math.hypot(boss.x - p.x, boss.z - p.z) < 14) input.dash = true;
+    if (boss?.wave) alt = boss.wy > 8 ? 3 : 16; // under or over the ring of wind
+  } else {
+    let want = courseX(L, p.z - 20);
+    for (const o of L.obstacles)
+      if (o.kind === 'berg' && o.z < p.z && o.z > p.z - 40 && o.y + o.h > alt - 1 && Math.abs(o.x - want) < o.r + 3) want = o.x + (o.x > courseX(L, o.z) ? -1 : 1) * (o.r + 4);
+    input.moveX = Math.max(-1, Math.min(1, (want - p.x) / 3));
+    // Show off now and then, when there's nothing about.
+    if (!sim.enemies.length && sim.time % 9 < 1 / 60 && p.y > 6) input.jump = true;
+  }
+  const floor = seaHeight(L, p.x, p.z);
+  input.moveZ = Math.max(-1, Math.min(1, (p.y - floor - alt) / 2.5));
+  input.aimX = p.x + Math.sin(p.heading) * 20;
+  input.aimZ = p.z + Math.cos(p.heading) * 20;
 }

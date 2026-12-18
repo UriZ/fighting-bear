@@ -430,7 +430,7 @@ export class Sim {
     else if (e) p.beamEnd = { x: e.x, y: e.y + e.def.center, z: e.z, id: e.id };
     else {
       const x = p.x + dx * ice.dist, z = p.z + dz * ice.dist;
-      const y = this.level.kind === 'slope' ? Math.max(surfaceAt(this.level, x, z).height + 0.9, p.y - ice.dist * 0.35) : p.y + 0.9;
+      const y = this.level.kind === 'slope' ? Math.max(surfaceAt(this.level, x, z).height + 0.9, p.y - ice.dist * 0.35) : p.y + (p.flying ? 2.2 : 0.9);
       p.beamEnd = { x, y, z, id: 0, block: ice.block?.id ?? 0 };
     }
     return { hits, ice };
@@ -476,7 +476,7 @@ export class Sim {
     updateFinds(this, dt);
     this.pickups = this.pickups.filter((o) => {
       if (!reaches(p, o)) return true;
-      if (o.board) mount(this);
+      if (o.board) mount(this, true);
       else if (o.gear === 'shades') {
         this.shades = this.infrared = true;
         this.emit('pickup', { gear: 'shades', x: o.x, z: o.z });

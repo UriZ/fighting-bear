@@ -1,5 +1,6 @@
 import { updateDeep } from './deepbeasts.js';
 import { updateChaser, updateWhale } from './seabeasts.js';
+import { SKY, updateSky } from './skybeasts.js';
 import { updateSabre, updateSeal } from './cavebeasts.js';
 import { updatePenguin, updateWalrus } from './slopebeasts.js';
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
@@ -10,7 +11,7 @@ import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS } from './tuning.js';
 const DEEP = ['diver', 'eel', 'hunter', 'storm'];
 const SEALS = ['seal', 'hooded', 'bull'];
 const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre'];
-const START = { penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle' };
+const START = { penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle' };
 const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
 const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
 const enter = (e, state) => {
@@ -20,10 +21,10 @@ const enter = (e, state) => {
 
 export function createEnemy(sim, spec) {
   const def = ENEMY[spec.type];
-  const aquatic = !LAND.includes(spec.type);
+  const aquatic = !LAND.includes(spec.type) && !def.flies;
   return {
     id: sim.nextId++, type: spec.type, def, aquatic,
-    x: spec.x, z: spec.z, y: DEEP.includes(spec.type) ? DIVE.cruise : aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
+    x: spec.x, z: spec.z, y: DEEP.includes(spec.type) ? DIVE.cruise : def.flies ? Math.max(sim.player.y + 4, 8) : aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
     yaw: 0, pitch: 0, hp: def.hp, maxHp: def.hp, r: def.r,
     state: START[spec.type] ?? (aquatic ? 'circle' : 'chase'), t: 0, kx: 0, kz: 0, stun: 0, hit: false, speed: 0,
     side: sim.rng() < 0.5 ? -1 : 1, wait: (SEALS.includes(spec.type) ? 0.3 : 1.2) + sim.rng() * (SEALS.includes(spec.type) ? 1 : 1.8), attacks: 0, summoned: false,
@@ -66,7 +67,8 @@ function dazed(sim, e, dt) {
   e.pitch *= Math.exp(-5 * dt);
   const { riding, z } = sim.player;
   if (riding && !e.def.boss && e.z > z + 16) e.hp = 0; // left behind
-  if (!e.aquatic) e.y = surfaceAt(sim.level, e.x, e.z).height;
+  if (e.def.flies) e.y = Math.max(e.y, 2); // hanging on the wind, dazed
+  else if (!e.aquatic) e.y = surfaceAt(sim.level, e.x, e.z).height;
   else if (e.state !== 'beached' && (sim.level.kind === 'deep' || isWater(sim.level, e.x, e.z))) e.y = approach(e.y, adrift(sim, e, -0.2), 5 * dt);
   return true;
 }
@@ -88,7 +90,8 @@ export function updateEnemy(sim, e, dt) {
   if (!e.chilled) e.frost = Math.max(0, e.frost - FROST.thaw * dt);
   dt *= 1 - 0.5 * e.frost; // slower as the frost bites
   e.t += dt;
-  if (DEEP.includes(e.type)) updateDeep(sim, e, dt);
+  if (SKY.includes(e.type)) updateSky(sim, e, dt);
+  else if (DEEP.includes(e.type)) updateDeep(sim, e, dt);
   else if (e.type === 'whale') updateWhale(sim, e, dt);
   else if (SEALS.includes(e.type)) updateSeal(sim, e, dt);
   else if (e.type === 'sabre') updateSabre(sim, e, dt);
