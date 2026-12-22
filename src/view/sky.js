@@ -19,7 +19,7 @@ const RED = { c: '#b3141c', m: 0.25, r: 0.3 }, CREAM = { c: '#efe3c4', m: 0.05, 
 const LEATHER = { c: '#5a3218', m: 0, r: 0.6 }, INK = { c: '#1a1414', m: 0.2, r: 0.5 };
 
 /** Where the turret's swivel sits on the plane. */
-const TURRET = { y: 1.42, z: 1.2 };
+export const TURRET = { y: 1.42, z: 1.2 };
 
 /** Nose at +Z, the cockpit floor at y = 0. `userData.prop` spins; `userData.grips` are where his paws hold on. */
 export function createSeaplane() {
@@ -101,7 +101,7 @@ export function createSeaplane() {
  * The machine gun turret: a yoke that swings round (`yaw`), the gun that tips in it (`gun`),
  * spade grips for his paws at the back and an iron ring sight on top. `userData.muzzle` and `grips` are in the gun's space.
  */
-function createTurret() {
+export function createTurret() {
   const k = new Kit(), y = new Kit();
   // The yoke: a turntable and two cheeks holding the gun's trunnions.
   y.add(0, cyl(0.3, 0.3, 0.08, 24), STEEL, [0, 0.02, 0]);
@@ -162,6 +162,7 @@ function createTurret() {
 /** Turn the propeller: `power` 0 is idling, 1 flat out. */
 export function spinProp(plane, power, dt) {
   const u = plane.userData;
+  if (u.burn) return u.burn(plane, power, dt);
   u.spin += dt * (8 + power * 70);
   u.prop.rotation.z = u.spin;
   u.blur.material.opacity = Math.min(0.32, power * 0.4);

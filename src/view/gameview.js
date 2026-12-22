@@ -23,7 +23,8 @@ import { DIVE, ENEMY, FIND, MAMMOTH, STORM } from '../sim/tuning.js';
 import { PenguinView, WalrusView, createGun, createSnowboard } from './arctic.js';
 import { createRng } from '../sim/math.js';
 import { courseX, rideHeight, seaHeight } from '../sim/sea.js';
-import { BELT, FLY, WEAPONS } from '../sim/tuning.js';
+import { BELT, FLY, WEAPONS, takeoffTime } from '../sim/tuning.js';
+import { LAUNCH, launchRise } from '../sim/fly.js';
 import { framing } from './framing.js';
 import { MissileFlight, createPod } from './missiles.js';
 import { SHOCK, ShockWave, Stars, createBelt } from './belt.js';
@@ -32,6 +33,10 @@ import { CUBS, TURN, facing, reunion } from '../reunion.js';
 import { TURRET_ARC } from '../sim/guns.js';
 import { BirdView, FlyfishView, PLANE_LIFT, Scarf, createHelmet, createSeaplane, spinProp } from './sky.js';
 import { GUST } from '../sim/tuning.js';
+import { MARS_FOG, createSpace } from './space.js';
+import { SKINS } from './martians.js';
+import { ROCKET_TAIL, createRocket } from './rocket.js';
+import { landHeight } from '../sim/world.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a';
 const HERO = { x: 1.35, z: -117.2 };
@@ -39,11 +44,16 @@ const damp = THREE.MathUtils.damp;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 const BEASTS = { gull: BirdView, eagle: BirdView, roc: BirdView, flyfish: FlyfishView, penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView, mammoth: MammothView };
-const makeBeast = (e) => (BEASTS[e.type] ? new BEASTS[e.type](e) : createBeast(e));
+const makeBeast = (e) => {
+  const View = SKINS[e.skin] ?? BEASTS[e.type];
+  return View ? new View(e) : createBeast(e);
+};
 /** Scenery for each kind of level, and the animals to sculpt before its first fight. */
 const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
-const CAST = { sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
+const CAST = { space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
+// What each animal noise becomes on Mars (null: nothing).
+const MARS_SOUNDS = { growl: ['martian'], squawk: ['charge'], screech: ['charge', 'martian'], trumpet: ['charge', 'slam'], bigcat: ['slam'], bolt: ['raygun'], whale: ['slam'], splash: null };
 const ORANGE = '#ff8a3c', FROSTY = '#8fe9ff';
 
 /** The baby's fluffy tuft. */
@@ -148,9 +158,10 @@ export class GameView {
     this.snowboard = this.board = createSnowboard();
     this.jetski = createJetski();
     this.jetski.visible = false;
-    this.plane = createSeaplane();
-    this.plane.visible = false;
-    scene.add(this.snowboard, this.jetski, this.plane);
+    this.seaplane = this.plane = createSeaplane();
+    this.rocket = createRocket();
+    this.plane.visible = this.rocket.visible = false;
+    scene.add(this.snowboard, this.jetski, this.plane, this.rocket);
     // Flying kit, worn from the moment he finds the plane.
     this.helmet = this.bear.rig.attach('head', createHelmet(), [0, 0, 0]);
     this.scarf = new Scarf();
@@ -210,7 +221,7 @@ export class GameView {
   }
 
   envFor(level) {
-    if (!this.envs.has(level.id)) this.envs.set(level.id, (BUILD[level.kind] ?? createEnvironment)(this.scene, level));
+    if (!this.envs.has(level.id)) this.envs.set(level.id, (level.space ? createSpace : BUILD[level.kind] ?? createEnvironment)(this.scene, level));
     return this.envs.get(level.id);
   }
   /** Change scenery. The first visit builds it, which takes a moment. */
@@ -225,6 +236,9 @@ export class GameView {
     this.flier = level.board?.ride === 'plane';
     this.jet = level.board?.ride === 'jetski' || this.flier;
     this.board.visible = false;
+    this.space = !!level.space;
+    this.plane.visible = false;
+    this.plane = this.space ? this.rocket : this.seaplane;
     this.board = this.flier ? this.plane : this.jet ? this.jetski : this.snowboard;
     this.aviator(false);
     this.wake.list = [];
@@ -232,7 +246,7 @@ export class GameView {
     this.stage.grade.uniforms.uWater.value = this.env.deep ? 1 : 0;
     this.placeCubs();
     this.stage.resize();
-    if (fresh) this.warmUp(CAST[level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
+    if (fresh) this.warmUp(CAST[level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
   }
   placeCubs() {
     const { home } = this.level;
@@ -245,7 +259,10 @@ export class GameView {
 
   /** Sculpt every animal and compile every shader now, not in the middle of a fight. */
   warmUp(types = ['wolf', 'alpha', 'shark', 'orca']) {
-    const extras = types.map((type) => makeBeast({ type, def: ENEMY[type] }).group);
+    const extras = types.map((t) => {
+      const [type, skin] = t.split(':');
+      return makeBeast({ type, skin, def: ENEMY[type] }).group;
+    });
     extras.push(new THREE.Mesh(this.iceGeo, this.iceMat), new THREE.Mesh(this.caseGeo, this.caseMat), new THREE.Sprite(this.haloMat));
     const ring = ['wave', 'mark'];
     ring.forEach((k) => this.rings.add(0, 0, 0, 1, 0.01, '#fff', k));
@@ -410,6 +427,8 @@ export class GameView {
     for (const b of [...this.bolts, ...this.guides]) b.hide();
     this.boomT = 0;
     this.hurt = this.shake = this.blastT = 0;
+    this.heat = this.gKick = this.stage.grade.uniforms.uHeat.value = 0;
+    this.bear.group.scale.setScalar(1);
     this.calls.reset();
   }
   snapCamera(sim) {
@@ -423,7 +442,7 @@ export class GameView {
     const boss = sim.enemies.some((e) => e.def.boss);
     // The lens widens with speed.
     this.rush = damp(this.rush ?? 0, sim.player.riding ? THREE.MathUtils.clamp(((sim.player.flying ? Math.hypot(sim.player.vx, sim.player.vz) : -sim.player.vz) - 14) / 16, 0, 1) : 0, 3, 1 / 60);
-    const f = framing(50 + this.rush * 13, cam.aspect, boss ? { maxBack: 1.9 } : undefined);
+    const f = framing(50 + this.rush * 13 + (this.gKick ?? 0) * 22, cam.aspect, boss ? { maxBack: 1.9 } : undefined);
     if (Math.abs(cam.fov - f.fov) > 0.01) {
       cam.fov = f.fov;
       cam.updateProjectionMatrix();
@@ -433,7 +452,7 @@ export class GameView {
   cameraGoal(sim, aim) {
     const goal = this.composeShot(sim, aim);
     const back = this.frameShot(sim);
-    if (back > 1) goal.pos.sub(goal.look).multiplyScalar(back).add(goal.look);
+    if (back > 1 && !goal.snap) goal.pos.sub(goal.look).multiplyScalar(back).add(goal.look);
     if (this.env.deep) goal.pos.y = Math.min(goal.pos.y, this.level.ceiling - 2.8);
     if (this.env.cave && goal.pos.z > this.level.exit) {
       // Inside the walls and under the roof, however far back the shot wants to be.
@@ -491,7 +510,22 @@ export class GameView {
     const back = 10.5 + wide * 3, up = 4.3 + wide * 1.8;
     const look = V(p.x + sx * 14 * (1 - wide) + ax * 0.4, y + 1.2 + (p.pitch ?? 0) * 6 * (1 - wide), p.z + cz * 14 * (1 - wide));
     if (boss) look.lerp(V(boss.x, Math.max(boss.y, 2), boss.z), 0.4 * wide);
-    return { pos: V(p.x + this.camDir.x * back, Math.max(y + up, 2.5), p.z + this.camDir.z * back), look };
+    const pos = V(p.x + this.camDir.x * back, Math.max(y + up, 2.5), p.z + this.camDir.z * back);
+    const stand = this.space ? this.standing(p) : 0;
+    const after = p.takeoff - LAUNCH.lift;
+    if (this.space && !p.landing && p.takeoff < takeoffTime(this.world) && after > 0.7 && after < 3.3) {
+      // A camera bolted to the hull beside him, shaking with it: him in his seat, the flame, and the ground falling away below.
+      const r = this.plane;
+      return { pos: r.localToWorld(V(1.7, 2.0, 2.6)), look: r.localToWorld(V(0, 1.0, -5)), snap: true };
+    }
+    if (stand > 0) {
+      // Lift-off: low by the pad, looking up as the rocket climbs past, then round behind it as it tips over.
+      const ground = Math.max(0.6, landHeight(this.world, p.x, p.z));
+      const climb = Math.max(0, p.y - ground);
+      pos.lerp(V(p.x - 13, ground + 2.2 + climb * 0.45, p.z + 15), stand);
+      look.lerp(V(p.x, p.y + 4 + Math.min(climb, 6) * 0.4, p.z), stand);
+    }
+    return { pos, look };
   }
   /** Out on open water with something huge: high and wide enough to see where it will come up. */
   composeHunt(p, e, ax) {
@@ -567,7 +601,7 @@ export class GameView {
   // ── Sim events ──────────────────────────────────────────────────────────
   handle(ev, sim, hud) {
     const p = sim.player;
-    const a = this.audio;
+    const a = this.space ? this.marsAudio() : this.audio;
     const at = V(p.x, p.y, p.z);
     switch (ev.type) {
       case 'shot': {
@@ -672,10 +706,11 @@ export class GameView {
         this.env.shards.burst(ev.x, ev.y, ev.z, 10, { spread: 0.8, height: 1, size: 0.35, speed: 4, up: 4 });
         a.play('crack');
         break;
-      case 'board': if (this.flier) { hud.banner('Sea plane!', 'Hold on to your helmet'); this.splash(at, 0.8, 30); a.play('pickup'); break; } hud.banner('Ride!', this.jet ? 'Weave between the icebergs and hit the ramps' : 'Steer left and right. Off a jump, hold a direction to do a trick'); this.snowKick(at, 40); a.play('pickup'); break;
-      case 'dismount': this.snowKick(at, 60); this.dropBoard = this.flier ? { x: p.x - 4, z: p.z + 6 } : { x: p.x + 1.6, z: p.z + 0.5 }; break;
-      case 'takeoff': hud.banner('Up we go!', 'Up and down to climb and dive. Space to loop the loop'); this.splash(at, 1.2, 60); a.play('takeoff'); break;
-      case 'splashdown': this.splash(at, 1.4, 80); a.play('splash'); this.shake = Math.max(this.shake, 0.4); break;
+      case 'board': if (this.space) { a.play('pickup'); break; } if (this.flier) { hud.banner('Sea plane!', 'Hold on to your helmet'); this.splash(at, 0.8, 30); a.play('pickup'); break; } hud.banner('Ride!', this.jet ? 'Weave between the icebergs and hit the ramps' : 'Steer left and right. Off a jump, hold a direction to do a trick'); this.snowKick(at, 40); a.play('pickup'); break;
+      case 'dismount': if (this.space) { this.dust(at, 60); this.dropBoard = { x: p.x - 5, z: p.z + 7 }; hud.banner('Mars!', 'The cubs are past the martian base. Go get them'); break; } this.snowKick(at, 60); this.dropBoard = this.flier ? { x: p.x - 4, z: p.z + 6 } : { x: p.x + 1.6, z: p.z + 0.5 }; break;
+      case 'countdown': if (ev.n) { hud.banner(`${ev.n}`, ev.n === 3 ? 'Strap in. Next stop: Mars' : ev.n === 1 ? 'Main engines on' : ''); a.play('count'); if (ev.n === 1) a.play('ignite'); } else { hud.banner('LIFT-OFF!', 'Up and down to climb and dive, Space to loop the loop'); a.play('liftoff'); this.shake = Math.max(this.shake, 1.6); this.boom(V(p.x, p.y + 1, p.z), 3, '#ffb060'); } break;
+      case 'takeoff': if (this.space) { a.play('swoosh'); break; } hud.banner('Up we go!', 'Up and down to climb and dive. Space to loop the loop'); this.splash(at, 1.2, 60); a.play('takeoff'); break;
+      case 'splashdown': if (this.space) { this.dust(at, 120); a.play('slam'); this.shake = Math.max(this.shake, 0.8); hud.trick('Touchdown!', 0); break; } this.splash(at, 1.4, 80); a.play('splash'); this.shake = Math.max(this.shake, 0.4); break;
       case 'dip': {
         // Floats into the sea: a wall of water off each side.
         const pl = this.plane;
@@ -1005,8 +1040,25 @@ export class GameView {
       this.puffs.burst(at.setY(at.y + 0.17), 1, { color: '#cfe8f3', speed: 0.4, up: 0, size: 0.24, life: 1.3, gravity: 0, spread: 0.4, alpha: 0.3, grow: 0.8 });
     }
   }
+  /** On the way to Mars the animals' noises are the martians' and their machines'. */
+  marsAudio() {
+    const audio = this.audio;
+    return (this.marsSound ??= {
+      play: (name, o) => {
+        const swap = MARS_SOUNDS[name];
+        if (swap === null) return;
+        for (const n of swap ?? [name]) audio.play(n, o);
+      },
+    });
+  }
+  /** Red dust thrown up off the Martian ground. */
+  dust(p, n) {
+    const y = Math.max(0.2, landHeight(this.world, p.x, p.z));
+    this.puffs.burst(V(p.x, y + 0.2, p.z), n, { color: '#c9784a', speed: 5, up: 3, size: 0.9, life: 1.6, gravity: 1, drag: 1.5, alpha: 0.6, grow: 2, spread: 1.5 });
+  }
   snowKick(p, n) {
     if (this.env.deep) return this.fizz(V(p.x, p.y + 1, p.z), n * 0.7);
+    if (this.space && p.z < -1000) return this.puffs.burst(V(p.x, p.y + 0.1, p.z), n, { color: '#c27448', speed: 2.6, up: 3, size: 0.16, life: 0.9, gravity: 6, spread: 0.45 });
     const wet = surfaceAt(this.world, p.x, p.z).kind === 'water';
     if (wet && this.jet && n > 12) return this.splash(p, Math.min(1.2, n / 34), n * 1.5);
     if (wet) return;
@@ -1403,6 +1455,10 @@ export class GameView {
 
     // Camera.
     const goal = this.cameraGoal(sim, aim);
+    if (goal.snap) {
+      this.camPos.copy(goal.pos);
+      this.camLook.copy(goal.look);
+    }
     const follow = sim.phase === 'won' ? 2 : sim.enemies.some((e) => e.def.boss) && !p.riding ? 3.2 : p.riding ? 9 : 7;
     this.camPos.x = damp(this.camPos.x, goal.pos.x, follow, rawDt);
     this.camPos.y = damp(this.camPos.y, goal.pos.y, follow * 0.6, rawDt);
@@ -1439,6 +1495,72 @@ export class GameView {
     });
   }
 
+  /**
+   * The launch, felt: heat that makes the picture shimmer and burn orange, the ground shaking as the engines spool up,
+   * then the g-force of the climb: the lens kicks wide, he's squashed into his seat and the air streaks past.
+   */
+  launchFeel(sim, p, rocket, dt) {
+    const T = takeoffTime(this.world), tk = p.takeoff, after = tk - LAUNCH.lift;
+    const on = tk < T && !p.landing;
+    const spool = on ? THREE.MathUtils.smoothstep(tk, LAUNCH.lift - 1.1, LAUNCH.lift) : 0;
+    const g = on && after > 0 ? THREE.MathUtils.smoothstep(after, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(after, 3.2, 5.2)) : 0;
+    const heat = on ? Math.max(spool * 0.75, after > 0 ? 1 - THREE.MathUtils.smoothstep(after, 1.2, 4.5) : 0) : 0;
+    this.heat = damp(this.heat ?? 0, heat, 6, dt);
+    this.stage.grade.uniforms.uHeat.value = this.heat * 0.85;
+    this.gKick = damp(this.gKick ?? 0, g, 10, dt);
+    this.shake = Math.max(this.shake, spool * spool * 0.7, g * 0.85);
+    this.bear.group.scale.set(1 + this.gKick * 0.07, 1 - this.gKick * 0.12, 1 + this.gKick * 0.07);
+    if (g > 0.05) {
+      // The air rushing past: streaks from up ahead of the nose sweeping back down past him.
+      const back = V(0, 0, -1).applyQuaternion(rocket.quaternion).multiplyScalar(60 * g);
+      for (let i = 0; i < 4; i++) {
+        const a = Math.random() * Math.PI * 2, r = 1.6 + Math.random() * 4;
+        this.sparks.burst(rocket.localToWorld(V(Math.cos(a) * r, 0.6 + Math.sin(a) * r, 8 + Math.random() * 10)), 1, { color: '#fff6e8', power: 2.5, speed: 0, size: 0.05, life: 0.25, gravity: 0, dir: back });
+      }
+    }
+  }
+  /** How upright the rocket is: straight up on the pad, level by the end of the climb. */
+  standing(p) {
+    const T = takeoffTime(this.world);
+    if (p.landing || !(p.takeoff < T)) return 0;
+    return 1 - THREE.MathUtils.smootherstep(launchRise(p.takeoff / T), 0.35, 1);
+  }
+  /** Through the Martian air: the nose glows white-hot and sparks stream off it. */
+  reentry(rocket, k) {
+    const h = rocket.userData.heat, [shell, sheath] = h.children;
+    h.visible = k > 0.01;
+    if (!h.visible) return;
+    const flick = 0.8 + Math.random() * 0.4;
+    shell.material.opacity = k * 0.55 * flick;
+    sheath.material.opacity = k * 0.22 * flick;
+    shell.material.color.set('#ff8a3a').lerp(_c.set('#fff0d0'), Math.random() * 0.4);
+    this.shake = Math.max(this.shake, k * 0.22);
+    const nose = rocket.localToWorld(V(0, 0.6, 4.6)), back = V(0, 0, -1).applyQuaternion(rocket.quaternion).multiplyScalar(22);
+    this.sparks.burst(nose, Math.round(k * 6), { color: Math.random() < 0.5 ? '#ffcf6a' : '#ff5a1a', power: 5, speed: 4, size: 0.12, life: 0.5, gravity: 0, spread: 1.2, dir: back });
+  }
+  /** Smoke and fire out of the back of the rocket, billowing off the pad at lift-off. */
+  exhaust(p, rocket, power, up) {
+    const tail = rocket.localToWorld(V(0, 0.6, -6));
+    const back = V(0, 0, -1).applyQuaternion(rocket.quaternion);
+    if (Math.random() < 0.9) this.sparks.burst(tail, 1 + Math.round(power * 3), { color: Math.random() < 0.5 ? '#ffb04a' : '#ff6a2a', power: 4, speed: 3, size: 0.14, life: 0.25, gravity: 0, spread: 0.3, dir: back.clone().multiplyScalar(12) });
+    const ground = Math.max(0.3, landHeight(this.world, p.x, p.z));
+    const low = tail.y - ground;
+    if (p.takeoff < takeoffTime(this.world) && low < 14) {
+      // Fire blasting out sideways from under the pad, then clouds of steam rolling after it.
+      const near = 1 - low / 14;
+      for (let i = 0; i < Math.round(near * 5 * power); i++) {
+        const a = Math.random() * Math.PI * 2;
+        this.puffs.burst(V(p.x + Math.cos(a) * 1.5, ground + 0.5, p.z + Math.sin(a) * 1.5), 1, { color: Math.random() < 0.5 ? '#ffb84a' : '#ff6a1a', speed: 2, up: 0.8, size: 1.1, life: 0.7, gravity: -0.6, drag: 0.8, alpha: 0.85, grow: 2.4, dir: V(Math.cos(a) * 16, 0.6, Math.sin(a) * 16) });
+      }
+      if (Math.random() < near) this.sparks.burst(V(p.x, ground + 0.6, p.z), 6, { color: '#ffd27a', power: 5, speed: 12, up: 3, size: 0.1, life: 0.5, gravity: 6, spread: 1.5 });
+      const n = Math.round(near * 6 * power);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        this.puffs.burst(V(p.x + Math.cos(a) * 2, ground + 0.6, p.z + Math.sin(a) * 2), 1, { color: '#f4f1ec', speed: 3, up: 1.5, size: 1.4, life: 2.2, gravity: -0.4, drag: 0.6, alpha: 0.55, grow: 2.2, dir: V(Math.cos(a) * 9, 0.5, Math.sin(a) * 9) });
+      }
+      this.shake = Math.max(this.shake, 0.25 * (1 - low / 14) * power);
+    } else if (Math.random() < 0.5) this.puffs.burst(tail, 1, { color: '#cfd3da', speed: 0.6, size: 0.6, life: 0.7, gravity: 0, alpha: 0.3, grow: 1.6 });
+  }
   /** Helmet and scarf on, or off. */
   aviator(on) {
     this.helmet.visible = this.scarf.group.visible = on;
@@ -1450,20 +1572,28 @@ export class GameView {
     this.dropBoard = null;
     const roll = p.roll ? p.rollDir * Math.PI * 2 * THREE.MathUtils.smootherstep(p.roll, 0, 1) : 0;
     const bank = THREE.MathUtils.clamp(p.lean, -1, 1) * (p.grounded ? 0.08 : 0.75);
-    this.pitchV = damp(this.pitchV ?? 0, -(p.pitch ?? 0) * 0.9, 8, dt);
-    const base = _qa.setFromEuler(_e.set(this.pitchV + (p.flip ?? 0), p.heading, -bank + roll, 'YXZ')).clone();
+    // The rocket stands on its tail on the pad and tips over into level flight as it climbs.
+    const up = this.space ? this.standing(p) : 0;
+    this.pitchV = damp(this.pitchV ?? 0, -(p.pitch ?? 0) * 0.9 * (this.space && p.takeoff < takeoffTime(this.world) ? 0.15 : 1), 8, dt);
+    const base = _qa.setFromEuler(_e.set(this.pitchV + (p.flip ?? 0) - up * Math.PI / 2, p.heading, -bank + roll, 'YXZ')).clone();
     // Turn about the middle of the plane, not about its floats.
-    const mid = V(p.x, p.y + PLANE_LIFT + 0.6, p.z);
+    const mid = V(p.x, p.y + PLANE_LIFT + 0.6 + Math.sin(up * Math.PI / 2) * (ROCKET_TAIL - 1.2), p.z);
     const foot = _q.set(0, -0.6, 0).applyQuaternion(base).add(mid);
     if (p.grounded) foot.y += Math.sin(shared.uTime.value * 2.3) * 0.05;
     plane.visible = true;
     plane.userData.waiting = false;
     plane.position.copy(foot);
     plane.quaternion.copy(base);
-    const power = p.takeoff < FLY.takeoff ? 0.25 + (p.takeoff / FLY.takeoff) * 0.65 : p.landing && p.grounded ? 0.3 : p.boost > 0 ? 1 : 0.85;
-    spinProp(plane, power, dt);
+    const T = takeoffTime(this.world);
+    const power = this.space && p.takeoff < T ? (p.takeoff < LAUNCH.lift ? 0.1 + (p.takeoff / LAUNCH.lift) * 0.4 : 1.2) : p.takeoff < T ? 0.25 + (p.takeoff / T) * 0.65 : p.landing && p.grounded ? 0.3 : p.boost > 0 ? 1 : 0.85;
+    spinProp(plane, this.space && p.boost > 0 ? 1.4 : power, dt);
     this.aimTurret(sim, plane, dt);
-    this.flyWater(p, plane);
+    if (this.space) {
+      this.launchFeel(sim, p, plane, dt);
+      this.exhaust(p, plane, power, up);
+      this.reentry(plane, this.env.trip.entry);
+    }
+    else this.flyWater(p, plane);
     const ya = Math.atan2(Math.sin(p.yaw - p.heading), Math.cos(p.yaw - p.heading));
     // On the turret he leans into it a little; it does the turning.
     const turn = sim.weapon === 'guns' ? THREE.MathUtils.clamp(ya, -TURRET_ARC, TURRET_ARC) * 0.3 : THREE.MathUtils.clamp(ya, -1.3, 1.3);
@@ -1676,6 +1806,15 @@ export class GameView {
     for (const o of sim.pickups) {
       if (o.air || o.fly || o.roof || o.ice) continue;
       const y = this.env.deep ? DIVE.cruise - 0.3 : surfaceAt(this.world, o.x, o.z).height;
+      if (o.board && this.space) {
+        // The rocket stands on its tail on the pad, venting a little steam.
+        this.board.visible = this.board.userData.waiting = true;
+        this.board.position.set(o.x, Math.max(0.6, landHeight(this.world, o.x, o.z)) + ROCKET_TAIL + 0.2, o.z);
+        this.board.rotation.set(-Math.PI / 2, Math.PI, 0, 'YXZ');
+        spinProp(this.board, 0, 1 / 60);
+        if (Math.random() < 0.25) this.puffs.burst(V(o.x + (Math.random() - 0.5) * 2, y + 0.8, o.z), 1, { color: '#f4f1ec', speed: 1, up: 0.6, size: 0.8, life: 1.6, gravity: -0.3, alpha: 0.4, grow: 1.8 });
+        continue;
+      }
       if (o.board && this.flier) {
         // The plane rocks at its mooring, propeller ticking over.
         this.board.visible = this.board.userData.waiting = true;
@@ -1707,7 +1846,12 @@ export class GameView {
       }
     if (this.dropBoard && !sim.player.riding) {
       const { x, z } = this.dropBoard;
-      if (this.flier) {
+      if (this.space) {
+        // Parked where it came down, standing on its fins again.
+        this.board.position.set(x, Math.max(0.2, landHeight(this.world, x, z)) + ROCKET_TAIL + 0.2, z);
+        this.board.rotation.set(-Math.PI / 2, 0.6, 0, 'YXZ');
+        spinProp(this.board, 0, 1 / 60);
+      } else if (this.flier) {
         this.board.position.set(x, this.seaY(x, z) + PLANE_LIFT, z);
         this.board.rotation.set(0, Math.PI + 0.6, 0);
         spinProp(this.board, 0, 1 / 60);
@@ -1754,4 +1898,4 @@ export class GameView {
     this.env.update(dt, focus, this.stage.camera);
   }
 }
-const _p = V(), _q = V(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _e = new THREE.Euler();
+const _c = new THREE.Color(), _p = V(), _q = V(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _e = new THREE.Euler();

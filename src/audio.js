@@ -436,6 +436,18 @@ export class Audio {
       case 'thunderbird': t({ f: 1500, f2: 700, t: 1.1, g: 0.2, type: 'sawtooth', cut: 2600, attack: 0.05 }); t({ f: 2100, f2: 950, t: 1, g: 0.1, type: 'square', cut: 3000, at: 0.05 }); n({ f: 2400, f2: 200, t: 0.4, g: 0.6, q: 0.5, at: 0.3 }); t({ f: 90, f2: 30, t: 0.9, g: 0.6, type: 'sine', at: 0.3 }); break;
       case 'gust': n({ f: 300, f2: 1400, t: 0.9, g: 0.7, q: 0.5, attack: 0.15 }); t({ f: 70, f2: 40, t: 0.8, g: 0.4, type: 'sine' }); break;
       case 'takeoff': n({ f: 400, f2: 1800, t: 1, g: 0.3, q: 0.5, attack: 0.3 }); [392, 587.3, 784].forEach((f, i) => t({ f, t: 0.4, g: 0.1, type: 'triangle', at: 0.2 + i * 0.09 })); break;
+      // The countdown: a mission-control beep. Lift-off: a long rolling roar, a thump and a rising whine.
+      case 'count': t({ f: 880, t: 0.16, g: 0.16, type: 'sine', attack: 0.005 }); t({ f: 1760, t: 0.1, g: 0.05, type: 'sine' }); break;
+      case 'ignite': n({ f: 120, f2: 500, t: 2.6, g: 0.7, q: 0.5, attack: 2.2 }); t({ f: 38, f2: 55, t: 2.6, g: 0.6, type: 'sine', attack: 2 }); break;
+      case 'liftoff':
+        // A crack of ignition, then a long roar that shakes the room, and the whine of the engine climbing.
+        n({ f: 3000, f2: 200, t: 0.6, g: 0.9, q: 0.4 }); t({ f: 90, f2: 26, t: 1.2, g: 1, type: 'sine' });
+        n({ f: 700, f2: 140, t: 6, g: 1, q: 0.35, attack: 0.05 }); n({ f: 1800, f2: 500, t: 5, g: 0.35, q: 0.5, attack: 0.4 });
+        t({ f: 45, f2: 28, t: 5, g: 0.8, type: 'sine' }); t({ f: 110, f2: 1100, t: 5, g: 0.06, type: 'sawtooth', cut: 2200, attack: 1.5 });
+        break;
+      // Martians: a wobbly ray-gun whoop and a burbling chatter.
+      case 'raygun': [0, 0.07, 0.14].forEach((at) => t({ f: 2200, f2: 400, t: 0.09, g: 0.14, type: 'sine', at })); t({ f: 2400, f2: 500, t: 0.22, g: 0.06, type: 'square', cut: 4000 }); break;
+      case 'martian': for (let i = 0; i < 5; i++) t({ f: 500 + Math.random() * 900, t: 0.06, g: 0.08, type: 'square', cut: 2400, at: i * 0.07 }); break;
       case 'air': n({ f: 500, f2: 1500, t: 0.6, g: 0.2, q: 0.6, attack: 0.15 }); break;
       case 'trick': [523.3, 784, 1046.5].forEach((f, i) => t({ f, t: 0.26, g: 0.15, type: 'triangle', at: i * 0.06 })); n({ f: 900, f2: 300, t: 0.2, g: 0.25 }); break;
       case 'dash': n({ f: 500, f2: 1900, t: 0.24, g: 0.26, q: 0.7 }); break;
