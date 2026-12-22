@@ -437,6 +437,8 @@ export class Audio {
       case 'gust': n({ f: 300, f2: 1400, t: 0.9, g: 0.7, q: 0.5, attack: 0.15 }); t({ f: 70, f2: 40, t: 0.8, g: 0.4, type: 'sine' }); break;
       case 'takeoff': n({ f: 400, f2: 1800, t: 1, g: 0.3, q: 0.5, attack: 0.3 }); [392, 587.3, 784].forEach((f, i) => t({ f, t: 0.4, g: 0.1, type: 'triangle', at: 0.2 + i * 0.09 })); break;
       // The countdown: a mission-control beep. Lift-off: a long rolling roar, a thump and a rising whine.
+      // The mountain letting go: a deep roar that swells and rolls on, with snow hissing over it.
+      case 'avalanche': { const g = opts?.gain ?? 1; n({ f: 160, f2: 90, t: 2.4, g: 0.9 * g, q: 0.4, attack: 0.5 }); t({ f: 34, f2: 26, t: 2.4, g: 0.7 * g, type: 'sine', attack: 0.4 }); n({ f: 2600, f2: 1400, t: 2.2, g: 0.12 * g, q: 0.3, attack: 0.6 }); break; }
       case 'count': t({ f: 880, t: 0.16, g: 0.16, type: 'sine', attack: 0.005 }); t({ f: 1760, t: 0.1, g: 0.05, type: 'sine' }); break;
       case 'ignite': n({ f: 120, f2: 500, t: 2.6, g: 0.7, q: 0.5, attack: 2.2 }); t({ f: 38, f2: 55, t: 2.6, g: 0.6, type: 'sine', attack: 2 }); break;
       case 'liftoff':

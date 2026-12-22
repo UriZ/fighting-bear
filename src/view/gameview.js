@@ -37,6 +37,7 @@ import { MARS_FOG, createSpace } from './space.js';
 import { SKINS } from './martians.js';
 import { ROCKET_TAIL, createRocket } from './rocket.js';
 import { landHeight } from '../sim/world.js';
+import { AvalancheView } from './avalanche.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a';
 const HERO = { x: 1.35, z: -117.2 };
@@ -50,7 +51,7 @@ const makeBeast = (e) => {
 };
 /** Scenery for each kind of level, and the animals to sculpt before its first fight. */
 const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
-const CAST = { space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
+const CAST = { avalanche: ['wolf', 'alpha'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 // What each animal noise becomes on Mars (null: nothing).
 const MARS_SOUNDS = { growl: ['martian'], squawk: ['charge'], screech: ['charge', 'martian'], trumpet: ['charge', 'slam'], bigcat: ['slam'], bolt: ['raygun'], whale: ['slam'], splash: null };
@@ -245,8 +246,16 @@ export class GameView {
     this.bear.dive(!!this.env.deep);
     this.stage.grade.uniforms.uWater.value = this.env.deep ? 1 : 0;
     this.placeCubs();
+    for (const v of this.avalanches?.values() ?? []) v.visible = false;
+    this.ava = null;
+    if (level.avalanche) {
+      this.avalanches ??= new Map();
+      if (!this.avalanches.has(level.id)) this.avalanches.set(level.id, new AvalancheView(this.env.root, level));
+      this.ava = this.avalanches.get(level.id);
+      this.ava.visible = true;
+    }
     this.stage.resize();
-    if (fresh) this.warmUp(CAST[level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
+    if (fresh) this.warmUp(CAST[level.avalanche ? 'avalanche' : level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
   }
   placeCubs() {
     const { home } = this.level;
@@ -430,6 +439,7 @@ export class GameView {
     this.heat = this.gKick = this.stage.grade.uniforms.uHeat.value = 0;
     this.bear.group.scale.setScalar(1);
     this.calls.reset();
+    this.ava?.clear();
   }
   snapCamera(sim) {
     const { pos, look } = this.cameraGoal(sim, { x: sim.player.x, z: sim.player.z - 10 });
@@ -462,6 +472,16 @@ export class GameView {
     }
     return goal;
   }
+  /** Low behind the board, looking down the course. */
+  composeRide(p, floor, ax) {
+    const over = Math.max(0, p.y - floor);
+    const mid = courseX(this.world, p.z - 12);
+    const ahead = rideHeight(this.world, mid, p.z - 12);
+    return {
+      pos: V(p.x * 0.72 + courseX(this.world, p.z + 7) * 0.28, Math.max(floor, p.y - 3) + 4.3 + over * 0.35, p.z + 7.4),
+      look: V(p.x * 0.5 + mid * 0.5 + ax * 0.5, ahead * 0.55 + p.y * 0.45 + 1.5, p.z - 10),
+    };
+  }
   composeShot(sim, aim) {
     const p = sim.player;
     const ax = THREE.MathUtils.clamp((aim.x - p.x) * 0.16, -2.4, 2.4);
@@ -474,13 +494,10 @@ export class GameView {
     const whale = sim.enemies.find((e) => e.type === 'whale');
     if (whale) return this.composeHunt(p, whale, ax, sim.encounter?.arena);
     if (p.riding) {
-      const over = Math.max(0, p.y - floor);
-      const mid = courseX(this.world, p.z - 12);
-      const ahead = rideHeight(this.world, mid, p.z - 12);
-      return {
-        pos: V(p.x * 0.72 + courseX(this.world, p.z + 7) * 0.28, Math.max(floor, p.y - 3) + 4.3 + over * 0.35, p.z + 7.4),
-        look: V(p.x * 0.5 + mid * 0.5 + ax * 0.5, ahead * 0.55 + p.y * 0.45 + 1.5, p.z - 10),
-      };
+      const g = this.composeRide(p, floor, ax);
+      // When the mountain lets go: turned round for a moment, looking back up at the wall coming down after him.
+      const back = this.ava?.shot(sim);
+      return back ? { pos: g.pos.lerp(back.pos, back.k), look: g.look.lerp(back.look, back.k) } : g;
     }
     const lift = Math.max(p.y - floor, 0);
     if (slope) {
@@ -603,6 +620,7 @@ export class GameView {
     const p = sim.player;
     const a = this.space ? this.marsAudio() : this.audio;
     const at = V(p.x, p.y, p.z);
+    if (this.ava?.handle(ev, this, hud, sim)) return;
     switch (ev.type) {
       case 'shot': {
         const r = this.rounds[(this.nextRound = ((this.nextRound ?? 0) + 1) % this.rounds.length)];
@@ -1453,6 +1471,7 @@ export class GameView {
 
     for (const call of this.calls.update(rawDt, sim.phase)) this.audio.play('papa', { ...call, ...heard(p, this.level.home, this.level.start) });
 
+    this.ava?.update(sim, this, dt, t);
     // Camera.
     const goal = this.cameraGoal(sim, aim);
     if (goal.snap) {
