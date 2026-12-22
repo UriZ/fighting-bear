@@ -100,6 +100,8 @@ dt { opacity: .82; font-weight: 500; }
 #touch, .thumbs { display: none; }
 .touch #touch { display: block; }
 .touch #skills, .touch #guns, .touch #title dl { display: none; }
+#title dl.pad, .pad #title dl { display: none; }
+.pad #title dl.pad { display: grid; }
 .touch .thumbs { display: block; max-width: 22em; font-size: 18px; font-weight: 500; }
 .touch {
   --l: max(16px, env(safe-area-inset-left)); --r: max(16px, env(safe-area-inset-right));

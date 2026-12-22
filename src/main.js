@@ -10,7 +10,7 @@ import { meetGround, pickOnScreen } from './aim.js';
 import { landHeight } from './sim/world.js';
 import { MISSILE } from './sim/tuning.js';
 import { targetable } from './sim/enemies.js';
-import { pickTarget } from './touch.js';
+import { pickTarget, thumbAim } from './touch.js';
 import { Stage } from './view/stage.js';
 import { GameView } from './view/gameview.js';
 import { Audio } from './audio.js';
@@ -58,14 +58,15 @@ function lockOn() {
   }
   lock = !input.byTouch && steering.byMouse
     ? (pickOnScreen(marks, (input.pointer.x * 0.5 + 0.5) * w, (0.5 - input.pointer.y * 0.5) * h, Math.min(w, h) * 0.24, lock?.id)?.e ?? null)
-    : input.touch.dir ? null : pickTarget(marks.map((m) => m.e), p, lock?.id);
+    : (input.byPad ? input.pad : input.touch).dir ? null : pickTarget(marks.map((m) => m.e), p, lock?.id);
   if (lock) aim.set(lock.x, lock.y + lock.def.center, lock.z);
   return lock;
 }
 
 function updateAim(dt) {
-  if (input.byTouch) {
-    const t = input.touch.aim(dt, sim);
+  if (input.byTouch || input.byPad) {
+    // Thumbs and controllers aim the same way: push to aim, or fire to face the nearest.
+    const t = thumbAim(input.byPad ? input.pad : input.touch, dt, sim);
     const at = steering.update(dt, { travel: 0, clicked: !!t, down: false }, walk(), sim.player, t ?? aim);
     input.aiming = !!t;
     if (!t) steering.hold = 0;
@@ -89,7 +90,7 @@ function updateAim(dt) {
 
 /** Where to draw the crosshair: on the pointer, or ahead of the bear when he's facing forward. */
 function reticle() {
-  if (steering.byMouse && !input.byTouch && !lock) return { x: input.px ?? innerWidth / 2, y: input.py ?? innerHeight / 2 };
+  if (steering.byMouse && !input.byTouch && !input.byPad && !lock) return { x: input.px ?? innerWidth / 2, y: input.py ?? innerHeight / 2 };
   mark.copy(aim).project(stage.camera);
   return { x: (mark.x * 0.5 + 0.5) * canvas.clientWidth, y: (0.5 - mark.y * 0.5) * canvas.clientHeight };
 }
@@ -164,6 +165,9 @@ function tick(raw) {
     }
   }
   view.play(sim, dt, raw, aim);
+  // Every knock the screen feels, the controller feels too.
+  if (view.shake > shook + 0.05) input.rumble(view.shake, 90 + view.shake * 160);
+  shook = view.shake;
   const p = sim.player;
   const boss = sim.enemies.some((e) => e.def.boss);
   const jet = p.riding && sim.level.kind === 'ocean';
@@ -197,8 +201,32 @@ function tick(raw) {
   }
 }
 
+let shook = 0;
+
+/** The controller: pause and sound any time, and in the menus, move between buttons and press them. */
+function padFrame() {
+  const { own, menu } = input.pollPad();
+  document.body.classList.toggle('pad', input.byPad);
+  if (own.includes('KeyM')) setSound();
+  if (mode === 'playing') {
+    if (own.includes('Pause')) pause();
+    return;
+  }
+  if (!menu.length) return;
+  const screen = [...document.querySelectorAll('.screen')].find((s) => !s.hidden);
+  const buttons = [...(screen?.querySelectorAll('button') ?? [])].filter((b) => !b.disabled && b.offsetParent);
+  if (!buttons.length) return;
+  let i = buttons.indexOf(document.activeElement);
+  for (const m of menu) {
+    if (m === 'ok') return (buttons[Math.max(0, i)]).click();
+    i = i < 0 ? 0 : (i + (m === 'down' ? 1 : -1) + buttons.length) % buttons.length;
+  }
+  buttons[i].focus({ preventScroll: true, focusVisible: true });
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
+  padFrame();
   // rAF timestamps can predate performance.now() taken after a long task.
   const raw = Math.max(0, (now - last) / 1000);
   last = now;

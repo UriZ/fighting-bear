@@ -112,11 +112,20 @@ export class Touch {
   }
   /** Where the thumbs say to aim, or null to look where he walks. */
   aim(dt, sim) {
-    const p = sim.player;
-    if (this.dir) return { x: p.x + this.dir.x * 14, z: p.z + this.dir.z * 14 };
-    this.attack = this.firing ? LINGER : Math.max(0, this.attack - dt);
-    const e = this.attack > 0 ? pickTarget(sim.enemies, p, this.lock, sim.level.obstacles.filter((o) => o.kind === 'case')) : null;
-    this.lock = e?.id ?? 0;
-    return e && { x: e.x, z: e.z };
+    return thumbAim(this, dt, sim);
   }
+}
+
+/**
+ * Aiming without a pointer, for thumbs and game controllers alike. `s` has `dir` (a
+ * direction pushed by hand, or null), `firing`, and the `attack` and `lock` it keeps.
+ * Pushing aims that way; otherwise firing turns him on the nearest enemy for a moment.
+ */
+export function thumbAim(s, dt, sim) {
+  const p = sim.player;
+  if (s.dir) return { x: p.x + s.dir.x * 14, z: p.z + s.dir.z * 14 };
+  s.attack = s.firing ? LINGER : Math.max(0, s.attack - dt);
+  const e = s.attack > 0 ? pickTarget(sim.enemies, p, s.lock, sim.level.obstacles.filter((o) => o.kind === 'case')) : null;
+  s.lock = e?.id ?? 0;
+  return e && { x: e.x, z: e.z };
 }
