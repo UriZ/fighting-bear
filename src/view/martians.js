@@ -15,7 +15,8 @@ const { damp, clamp, lerp } = THREE.MathUtils;
 const H = Math.PI / 2;
 const step = (x, a, b) => THREE.MathUtils.smoothstep(x, a, b);
 
-const SKIN = { c: '#62d24f', m: 0, r: 0.5 }, SKIN_DK = { c: '#3a9a35', m: 0, r: 0.55 };
+const SKIN = { c: '#4a9e3a', m: 0, r: 0.6 }, SKIN_DK = { c: '#24561f', m: 0, r: 0.65 };
+const MAW = { c: '#2a0508', m: 0, r: 0.6 }, TOOTH = { c: '#f2ecd0', m: 0.1, r: 0.3 }, CLAW = { c: '#141016', m: 0.4, r: 0.25 };
 const SUIT = { c: '#cfd6de', m: 0.75, r: 0.25 }, GOLD = { c: '#e8b44a', m: 0.9, r: 0.25 }, RED = { c: '#d0202a', m: 0.2, r: 0.4 };
 const EYE = { c: '#07070b', m: 0.3, r: 0.05 }, INK = { c: '#1c1d24', m: 0.4, r: 0.4 }, CHROME = { c: '#e2e6ec', m: 1, r: 0.12 };
 const PURPLE = { c: '#7b3fb0', m: 0, r: 0.5 }, HULL = { c: '#7d8794', m: 0.85, r: 0.3 }, HULL_DK = { c: '#454c57', m: 0.8, r: 0.35 };
@@ -51,7 +52,7 @@ class Machine {
  * Built from groups that turn at the joints: hips → chest → head and shoulders, and hips → thighs → shins.
  */
 class Walker extends Machine {
-  constructor({ s = 1, arms = 2, gun = false, cape = false, skin = SKIN, suit = SUIT, eye = '#b6ff4a' }) {
+  constructor({ s = 1, arms = 2, gun = false, cape = false, skin = SKIN, suit = SUIT, eye = '#b6ff4a', glare = '#ff2418' }) {
     super();
     this.s = s;
     const m = this.mat, body = new THREE.Group();
@@ -74,22 +75,54 @@ class Walker extends Machine {
       // The air tank on his back.
       k.add(0, new THREE.CapsuleGeometry(0.08, 0.26, 4, 10), CHROME, [0, 0.33, -0.2]);
     }));
-    // The head: a big green egg, two great black eyes, a little mouth and two feelers with glowing bobbles.
+    // The head: a big green skull of a head under a heavy, frowning brow; slanted black eyes with burning red
+    // pupils; a wide mouth full of jagged teeth; and two feelers with glowing bobbles.
     const head = (this.head = new THREE.Group());
     head.position.y = 0.6;
     chest.add(head);
     head.add(part(m, (k) => {
       k.add(0, cyl(0.06, 0.07, 0.12, 10), skin, [0, 0.03, 0]);
-      k.add(0, orb(0.25, 20), skin, [0, 0.27, 0.02], [0, 0, 0], [1, 1.15, 0.95]);
-      k.add(0, orb(0.13, 14), skin, [0, 0.15, 0.1], [0, 0, 0], [1, 0.7, 1]);
+      k.add(0, orb(0.25, 20), skin, [0, 0.29, 0.0], [0, 0, 0], [1, 1.18, 0.95]);
+      // Bumps and ridges over the top of the skull.
+      for (const a of [-0.5, 0, 0.5]) k.add(0, orb(0.05, 8), SKIN_DK, [Math.sin(a) * 0.12, 0.5, Math.cos(a) * 0.02 - 0.04], [0, 0, 0], [0.7, 1.5, 2.6]);
+      // Cheeks and a long jaw.
+      k.add(0, orb(0.14, 14), skin, [0, 0.15, 0.08], [0, 0, 0], [1.1, 0.75, 1]);
       for (const x of [-1, 1]) {
-        k.add(0, orb(0.085, 14), EYE, [x * 0.105, 0.29, 0.19], [0, x * 0.35, x * -0.45], [1.25, 0.75, 0.6]);
-        k.add(0, orb(0.018, 6), GLOW('#ffffff'), [x * 0.085, 0.32, 0.245]);
-        k.add(0, cyl(0.012, 0.016, 0.26, 6), skin, [x * 0.09, 0.58, -0.02], [0, 0, x * -0.35]);
-        k.add(0, orb(0.045, 10), GLOW(eye), [x * 0.135, 0.71, -0.02]);
+        // The brow comes down hard over each eye, in a scowl.
+        k.add(0, orb(0.07, 10), SKIN_DK, [x * 0.1, 0.355, 0.19], [0, 0, x * 0.55], [1.7, 0.42, 0.7]);
+        // A long eye slanting up at the outside, and a red slit glowing in it.
+        k.add(0, orb(0.085, 14), EYE, [x * 0.105, 0.29, 0.19], [0, x * 0.35, x * 0.5], [1.35, 0.5, 0.6]);
+        k.add(0, orb(0.03, 8), GLOW(glare), [x * 0.11, 0.29, 0.235], [0, 0, x * 0.5], [1.4, 0.55, 0.5]);
+        k.add(0, cyl(0.012, 0.016, 0.26, 6), skin, [x * 0.09, 0.6, -0.04], [0, 0, x * -0.35]);
+        k.add(0, orb(0.045, 10), GLOW(eye), [x * 0.135, 0.73, -0.04]);
       }
-      k.add(0, box(0.07, 0.012, 0.02), SKIN_DK, [0, 0.13, 0.2]);
+      // The top row of teeth, and the dark of the mouth behind them.
+      k.add(0, orb(0.1, 12), MAW, [0, 0.11, 0.15], [0, 0, 0], [1, 0.45, 0.6]);
+      for (let i = 0; i < 7; i++) {
+        const u = (i - 3) / 3;
+        k.add(0, cyl(0.016, 0, 0.055 - Math.abs(u) * 0.015, 5), TOOTH, [u * 0.085, 0.105, 0.205 - u * u * 0.04]);
+      }
     }));
+    // The bottom jaw, with its own teeth: it drops open in a shriek when he winds up and lunges.
+    const jaw = (this.jaw = new THREE.Group());
+    jaw.position.set(0, 0.13, 0.06);
+    head.add(jaw);
+    jaw.add(part(m, (k) => {
+      k.add(0, orb(0.11, 12), skin, [0, -0.04, 0.07], [0, 0, 0], [1, 0.5, 1]);
+      for (let i = 0; i < 6; i++) {
+        const u = (i - 2.5) / 2.5;
+        k.add(0, cyl(0, 0.014, 0.045, 5), TOOTH, [u * 0.075, -0.005, 0.145 - u * u * 0.035]);
+      }
+    }));
+    // A red glow round the eyes that flares when he's about to strike, so you see them coming in the dark.
+    this.glares = [-1, 1].map((x) => {
+      const g = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), additive(glare, 0.3));
+      g.position.set(x * 0.11, 0.29, 0.24);
+      g.rotation.z = x * 0.5;
+      g.scale.set(1.4, 0.5, 0.3);
+      head.add(g);
+      return g;
+    });
     // The goldfish bowl.
     const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 16), glassMat);
     bowl.position.y = 0.33;
@@ -111,7 +144,11 @@ class Walker extends Machine {
           k.add(0, cyl(0.045, 0.04, 0.27, 10), suit, [0, -0.13, 0]);
           k.add(0, ring(0.05, 0.02, 12, 4), GOLD, [0, -0.25, 0], [H, 0, 0]);
           k.add(0, orb(0.055, 10), skin, [0, -0.3, 0.01]);
-          for (let i = 0; i < 3; i++) k.add(0, cyl(0.014, 0.01, 0.08, 6), skin, [(i - 1) * 0.025, -0.36, 0.02], [0.2, 0, (i - 1) * 0.3]);
+          // Three long fingers, each ending in a black hooked claw.
+          for (let i = 0; i < 3; i++) {
+            k.add(0, cyl(0.014, 0.01, 0.1, 6), skin, [(i - 1) * 0.028, -0.37, 0.02], [0.25, 0, (i - 1) * 0.3]);
+            k.add(0, cyl(0.011, 0, 0.07, 5), CLAW, [(i - 1) * 0.045, -0.445, 0.05], [0.6, 0, (i - 1) * 0.3]);
+          }
         }));
         this.arms.push({ sh, el, x, low: y < 0.4 });
       }
@@ -200,6 +237,13 @@ class Walker extends Machine {
       this.muzzle.scale.setScalar(0.6 + this.zap * 2.4);
     }
     this.uniforms.uHot.value = 3 + c * 4 + this.aim * 3;
+    // Mouth wide in a shriek to strike, chattering while it hunts; eyes blazing.
+    const rage = Math.max(this.crouch, po);
+    this.jaw.rotation.x = rage * 0.75 + (1 - rage) * Math.max(0, Math.sin(t * 13 + e.id)) * 0.12 * r;
+    for (const g of this.glares) {
+      g.material.opacity = 0.2 + rage * 0.45 + Math.sin(t * 7 + e.id) * 0.05;
+      g.scale.set(1.4 + rage * 0.6, 0.5 + rage * 0.15, 0.3);
+    }
   }
 }
 export class MartianView extends Walker {

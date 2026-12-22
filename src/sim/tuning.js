@@ -165,5 +165,16 @@ export const ENEMY = {
     charge: 1.4, fix: 0.55, zapTime: 0.4, reach: 34, width: 0.9, nose: 3, center: 0, scale: 2.7, fish: 0,
   },
 };
+/**
+ * Martians fight like the animals they borrow their moves from, only meaner: tougher, quicker to strike,
+ * harder hitting. What's here replaces those numbers in `ENEMY` for a martian in that skin.
+ */
+export const SKIN_STATS = {
+  // `attackers`: how many may go for him at once (wolves take turns, two at a time; martians gang up).
+  martian: { hp: 150, speed: 8.6, damage: 13, windup: 0.36, lunge: 17, recover: 0.55, attackers: 3 },
+  zapper: { hp: 260, speed: 5.8, windup: 0.7, shots: 4, shotGap: 0.2, boltDamage: 9, recover: 0.7 },
+  brute: { hp: 560, speed: 8.4, damage: 21, windup: 0.36, lunge: 19, recover: 0.55, attackers: 3 },
+  tripod: { hp: 5400, speed: 5, damage: 27, windup: 1 },
+};
 export const MAX_WOLF_ATTACKERS = 2;
 export const MAX_DEEP_ATTACKERS = 2;

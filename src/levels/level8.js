@@ -68,7 +68,7 @@ export const level8 = {
       checkpoint: { x: 0, z: -1535 },
       arena: { x: 0, z: -1580, r: 16 },
       waves: [
-        [{ type: 'wolf', skin: 'martian', x: -8, z: -1598 }, { type: 'wolf', skin: 'martian', x: 8, z: -1602 }, { type: 'wolf', skin: 'martian', x: 0, z: -1610 }],
+        [{ type: 'wolf', skin: 'martian', x: -8, z: -1598 }, { type: 'wolf', skin: 'martian', x: 8, z: -1602 }, { type: 'wolf', skin: 'martian', x: 0, z: -1610 }, { type: 'wolf', skin: 'martian', x: -12, z: -1606 }],
         [{ type: 'hooded', skin: 'zapper', x: -9, z: -1608 }, { type: 'hooded', skin: 'zapper', x: 9, z: -1608 }, { type: 'wolf', skin: 'martian', x: 0, z: -1600 }, { type: 'wolf', skin: 'martian', x: -4, z: -1612 }],
       ],
     },
@@ -83,7 +83,9 @@ export const level8 = {
       arena: { x: 0, z: -1698, r: 16 },
       waves: [
         [{ type: 'hooded', skin: 'zapper', x: -8, z: -1720 }, { type: 'wolf', skin: 'martian', x: 7, z: -1712 }, { type: 'wolf', skin: 'martian', x: -3, z: -1716 }, { type: 'hooded', skin: 'zapper', x: 9, z: -1726 }],
-        [{ type: 'alpha', skin: 'brute', x: 0, z: -1724 }, { type: 'wolf', skin: 'martian', x: -8, z: -1716 }, { type: 'wolf', skin: 'martian', x: 8, z: -1716 }],
+        [{ type: 'alpha', skin: 'brute', x: 0, z: -1724 }, { type: 'wolf', skin: 'martian', x: -8, z: -1716 }, { type: 'wolf', skin: 'martian', x: 8, z: -1716 }, { type: 'hooded', skin: 'zapper', x: -10, z: -1728 }],
+        // And a second brute, with his gang.
+        [{ type: 'alpha', skin: 'brute', x: 6, z: -1726 }, { type: 'wolf', skin: 'martian', x: -6, z: -1714 }, { type: 'hooded', skin: 'zapper', x: 10, z: -1728 }],
       ],
     },
     {

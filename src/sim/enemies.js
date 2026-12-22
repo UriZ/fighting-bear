@@ -6,7 +6,7 @@ import { updateMammoth } from './firebeasts.js';
 import { updatePenguin, updateWalrus } from './slopebeasts.js';
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { FLOE_TOP, isWater, pushOut, rayHit, surfaceAt } from './world.js';
-import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS } from './tuning.js';
+import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS, SKIN_STATS } from './tuning.js';
 
 /** Those that live under the ice, and have the run of all three dimensions. */
 const DEEP = ['diver', 'eel', 'hunter', 'storm'];
@@ -21,7 +21,7 @@ const enter = (e, state) => {
 };
 
 export function createEnemy(sim, spec) {
-  const def = ENEMY[spec.type];
+  const def = spec.skin && SKIN_STATS[spec.skin] ? { ...ENEMY[spec.type], ...SKIN_STATS[spec.skin] } : ENEMY[spec.type];
   const aquatic = !LAND.includes(spec.type) && !def.flies;
   return {
     // `skin` dresses it as something else (a martian fights like a wolf); `minions` is what a boss calls up.
@@ -147,7 +147,7 @@ function updateWolf(sim, e, dt) {
     }
     walk(sim, e, dx * d.speed + e.kx, dz * d.speed + e.kz, dt);
     const attackers = sim.enemies.filter((o) => !(o.frozen > 0) && (o.state === 'windup' || o.state === 'lunge')).length;
-    if (e.t > e.wait && dist < 8.5 && attackers < MAX_WOLF_ATTACKERS) {
+    if (e.t > e.wait && dist < 8.5 && attackers < (d.attackers ?? MAX_WOLF_ATTACKERS)) {
       enter(e, 'windup');
       sim.emit('windup', { id: e.id, kind: e.type });
     }

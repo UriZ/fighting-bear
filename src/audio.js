@@ -449,7 +449,15 @@ export class Audio {
         break;
       // Martians: a wobbly ray-gun whoop and a burbling chatter.
       case 'raygun': [0, 0.07, 0.14].forEach((at) => t({ f: 2200, f2: 400, t: 0.09, g: 0.14, type: 'sine', at })); t({ f: 2400, f2: 500, t: 0.22, g: 0.06, type: 'square', cut: 4000 }); break;
-      case 'martian': for (let i = 0; i < 5; i++) t({ f: 500 + Math.random() * 900, t: 0.06, g: 0.08, type: 'square', cut: 2400, at: i * 0.07 }); break;
+      // A martian shriek: a warbling scream that climbs and cracks, over a wet, low snarl.
+      case 'martian': {
+        const f = 700 + Math.random() * 300;
+        for (let i = 0; i < 6; i++) t({ f: f + i * 140, f2: f * 1.9 + i * 60, t: 0.08, g: 0.07, type: 'sawtooth', cut: 3600, at: i * 0.055 });
+        t({ f: f * 2.2, f2: f * 0.8, t: 0.42, g: 0.08, type: 'square', cut: 3000, at: 0.3 });
+        n({ f: 2200, f2: 900, t: 0.5, g: 0.18, q: 3, attack: 0.04 });
+        t({ f: 95, f2: 60, t: 0.6, g: 0.3, cut: 380, type: 'sawtooth' });
+        break;
+      }
       case 'air': n({ f: 500, f2: 1500, t: 0.6, g: 0.2, q: 0.6, attack: 0.15 }); break;
       case 'trick': [523.3, 784, 1046.5].forEach((f, i) => t({ f, t: 0.26, g: 0.15, type: 'triangle', at: i * 0.06 })); n({ f: 900, f2: 300, t: 0.2, g: 0.25 }); break;
       case 'dash': n({ f: 500, f2: 1900, t: 0.24, g: 0.26, q: 0.7 }); break;

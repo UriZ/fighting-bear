@@ -63,7 +63,7 @@ describe('the reunion', () => {
           expect(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))), `${a.name} turn at ${k}`).toBeLessThan(0.35);
         }
     }
-  });
+    }, 20000); // every level's reunion, frame by frame
 });
 
 describe('the family', () => {
