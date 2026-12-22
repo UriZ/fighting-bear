@@ -119,8 +119,8 @@ export function swordPose(move, k, d) {
     case 'rise': {
       // From low on one side up and across to high on the other.
       _pl.setFromEuler(_e.set(-0.1, 0, -d * 0.8, 'XYZ'));
-      const from = -d * 1.5;
-      return { plane: _pl, from, a: from + d * 3.1 * u, roll: d * 0.5, lift: 0, reach: 0 };
+      const from = -d * 1.5, over = Math.sin(Math.PI * smooth(k, 0.5, 0.85)) * 0.2;
+      return { plane: _pl, from, a: from + d * 3.1 * u + d * over, roll: d * 0.5, lift: -0.15 * (1 - u), reach: 0.1 * Math.sin(Math.PI * u) };
     }
     case 'twirl': {
       // The blade spun like a propeller in front of him, two and a half times round.
@@ -141,9 +141,11 @@ export function swordPose(move, k, d) {
       return { plane: _pl, from: a - d * Math.min(turned, 2.8), a, roll: -d * 0.5, lift: -0.1, reach: 0 };
     }
     default: {
+      // Drawn back a touch before the cut, carried a touch past the end, then eased home.
       flat(-0.18);
-      const from = d * 1.5;
-      return { plane: _pl, from, a: from - d * 3 * u, roll: -d * 0.5, lift: 0, reach: 0 };
+      const from = d * 1.5, wind = Math.sin(Math.PI * smooth(k, 0, 0.14)) * 0.3;
+      const over = Math.sin(Math.PI * smooth(k, 0.5, 0.85)) * 0.25;
+      return { plane: _pl, from, a: from + d * wind - d * 3 * u - d * over, roll: -d * (0.5 - 0.25 * smooth(k, 0.6, 1)), lift: 0.06 * Math.sin(Math.PI * u), reach: 0.12 * Math.sin(Math.PI * u) };
     }
   }
 }
@@ -164,3 +166,92 @@ export function trailQuaternion(pose, out) {
 }
 /** The trail's arc relative to the blade: from `uFrom` up to 0. */
 export const trailFrom = (pose) => Math.max(-3, Math.min(3, pose.from - pose.a));
+
+/**
+ * Footwork and body for the sword, in the bear's own space (+z ahead, +x his left). On guard he stands
+ * like a fencer: right foot leading, left foot back and turned out, knees bent. Each move then steps:
+ * the sweeps shift his weight across, the chop and the stab lunge forward, the rising cut comes up out
+ * of a crouch, the twirl patters on his toes, and the somersault tucks his feet up and lands deep.
+ * `drop` lowers the hips, `fwd` carries them forward, `twist` turns the shoulders (the hips go half as
+ * far), `pitch` bows the chest. `k` is 0 on guard.
+ */
+export function swordBody(move, k, d = 1) {
+  const lead = [-0.34, 0.14, 0.5], back = [0.5, 0.14, -0.48];
+  let drop = 0.14, fwd = 0, twist = 0.25, pitch = 0.05;
+  if (k <= 0) return { lead, back, drop, fwd, twist, pitch };
+  const wind = smooth(k, 0, 0.12) * (1 - smooth(k, 0.12, 0.4)); // the coil before the cut
+  const hit = smooth(k, 0.08, 0.45);
+  const home = smooth(k, 0.72, 1); // and back on guard at the end
+  const out = hit * (1 - home);
+  const ease = smooth(k, 0, 0.1); // from guard into the move without a jump
+  switch (move) {
+    case 'chop':
+    case 'thrust': {
+      // A lunge: the front foot reaches out, the back leg straightens behind, and he goes low.
+      const far = move === 'thrust' ? 1 : 0.65;
+      lead[2] += 0.75 * far * out;
+      lead[1] += 0.18 * Math.sin(Math.PI * smooth(k, 0.05, 0.35)) * (1 - home);
+      back[2] -= 0.4 * far * out;
+      drop += 0.32 * far * out - 0.06 * wind;
+      fwd = 0.4 * far * out - 0.15 * wind;
+      pitch += (move === 'chop' ? 0.4 : 0.2) * out - 0.3 * wind;
+      twist = lerp(0.25, move === 'thrust' ? 0.55 : 0.05, out) - 0.2 * wind;
+      break;
+    }
+    case 'rise': {
+      // Up out of a crouch, the back foot pushing off.
+      const low = (1 - smooth(k, 0.1, 0.5)) * ease;
+      drop += 0.28 * low * (1 - home) - 0.06 * out;
+      back[2] -= 0.15 * low;
+      back[1] += 0.12 * Math.sin(Math.PI * smooth(k, 0.3, 0.7));
+      twist = 0.25 + d * (0.7 * hit - 0.45 * (1 - hit)) * (1 - home) * ease;
+      pitch += 0.25 * low - 0.15 * out;
+      break;
+    }
+    case 'twirl': {
+      // Light quick steps, first one foot then the other, while the blade spins in front.
+      const p = k * Math.PI * 6;
+      lead[1] += Math.max(0, Math.sin(p)) * 0.16 * (1 - home);
+      back[1] += Math.max(0, -Math.sin(p)) * 0.16 * (1 - home);
+      lead[2] += 0.12 * out;
+      drop -= 0.04 * out;
+      twist = 0.25 + Math.sin(p * 0.5) * 0.2 * out;
+      break;
+    }
+    case 'spin': {
+      // Feet in close under him for the turn, rising onto the balls of the feet, then a wide stance to stop.
+      const turning = smooth(k, 0.04, 0.2) * (1 - smooth(k, 0.8, 0.95));
+      lead[0] = lerp(lead[0], -0.2, turning); lead[2] = lerp(lead[2], 0.08, turning);
+      back[0] = lerp(back[0], 0.24, turning); back[2] = lerp(back[2], -0.06, turning);
+      lead[1] += 0.08 * turning * Math.max(0, Math.sin(k * Math.PI * 8));
+      back[1] += 0.08 * turning * Math.max(0, -Math.sin(k * Math.PI * 8));
+      drop += 0.12 * turning + 0.12 * smooth(k, 0.85, 0.95) * (1 - home);
+      twist = 0.25 * (1 - turning);
+      break;
+    }
+    case 'leap': {
+      // Knees to chest over the top, then down into a deep landing.
+      const tuck = smooth(k, 0.12, 0.3) * (1 - smooth(k, 0.7, 0.82));
+      const land = smooth(k, 0.8, 0.88) * (1 - smooth(k, 0.9, 1));
+      lead[1] += 0.5 * tuck; lead[2] -= 0.1 * tuck;
+      back[1] += 0.5 * tuck; back[2] += 0.25 * tuck;
+      drop += 0.35 * land + 0.15 * Math.sin(Math.PI * smooth(k, 0, 0.14)); // a crouch to spring from
+      pitch += 0.35 * land;
+      twist = 0.25 * (1 - tuck);
+      break;
+    }
+    default: {
+      // The sweeps: the weight goes over to the side the blade is heading for, the shoulders coil and unwind.
+      const shift = d * (hit - 0.5) * (1 - home) * ease;
+      lead[0] -= 0.12 * shift; back[0] -= 0.12 * shift;
+      lead[2] += 0.2 * out;
+      const step = Math.sin(Math.PI * smooth(k, 0.05, 0.4));
+      (d > 0 ? back : lead)[1] += 0.2 * step;
+      drop += 0.12 * out;
+      twist = 0.25 + d * (0.75 * hit - 0.6 * (1 - hit) - 0.15 * wind) * (1 - home) * ease;
+      pitch += 0.1 * out;
+    }
+  }
+  return { lead, back, drop, fwd, twist, pitch };
+}
+const lerp = (a, b, k) => a + (b - a) * k;

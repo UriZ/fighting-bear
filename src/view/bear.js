@@ -5,7 +5,7 @@ import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './
 import { createShades } from './shades.js';
 import { createPod } from './missiles.js';
 import { createBelt } from './belt.js';
-import { bladeQuaternion, swordPose, trailFrom, trailQuaternion } from './sword.js';
+import { bladeQuaternion, swordBody, swordPose, trailFrom, trailQuaternion } from './sword.js';
 import { createDiveGear, createSub } from './deep.js';
 
 const BONES = [
@@ -533,6 +533,12 @@ export class BearView {
     const cr = s.cruise;
     this.sink = s.swim * (lerp(-0.42, -0.12, cr) + Math.sin(st * 2) * lerp(0.035, 0.06, cr) + rear * 0.45 + slam * 0.12);
 
+    // With the sword out he stands like a fencer, and every cut has its own steps (see `swordBody`).
+    const cutting = (o.swing ?? 0) > 0;
+    const fencer = !!this.gun?.userData.sword && !o.ride && !calm && !this.towed;
+    s.fence = damp(s.fence ?? 0, fencer ? (cutting ? 1 : 1 - run * 0.85) * (1 - s.swim) * (1 - s.gallop) : 0, cutting ? 18 : 7, dt);
+    const fb = swordBody(o.move, o.swing ?? 0, o.swingDir ?? 1), fe = s.fence;
+
     // Torso.
     const bob = Math.abs(Math.sin(ph)) * 0.09 * run;
     b.hips.position.y = rest.hips.y - 0.07 + bob * (1 - sw) - s.gallop * 0.22 - s.hurt * 0.08 + s.air * 0.05 + breathe * 0.008 + rear * 0.12 - slam * 0.14;
@@ -543,6 +549,17 @@ export class BearView {
     b.neck.rotation.set(-0.12 - s.gallop * 0.5 - s.roar * 0.2, 0, 0);
     const shake = s.roar > 0 ? Math.sin(t * 46) * 0.05 * s.roar : 0;
     b.head.rotation.set(-0.02 - s.gallop * 0.45 - s.roar * 0.12 - run * 0.12, shake, Math.sin(t * 0.9) * 0.03);
+    if (fe > 0.001) {
+      // Low and coiled: the hips half as far round as the shoulders, the head still on the enemy.
+      b.hips.position.y -= fb.drop * fe;
+      b.hips.position.z += fb.fwd * fe;
+      b.hips.rotation.y += fb.twist * 0.45 * fe;
+      b.spine.rotation.y += fb.twist * 0.25 * fe;
+      b.chest.rotation.y += fb.twist * 0.3 * fe;
+      b.chest.rotation.x += fb.pitch * fe;
+      b.head.rotation.y -= fb.twist * 0.6 * fe;
+      b.head.rotation.x -= fb.pitch * 0.6 * fe;
+    }
     const mouth = Math.max(s.roar, s.hurt, hero ? 1 : 0, (o.fire ? 0.75 : 0) + Math.sin(t * 23) * 0.04 * s.fireR, 0.3 + breathe * 0.06);
     s.mouth = damp(s.mouth, mouth, 14, dt);
     b.jaw.rotation.x = (1 - Math.max(s.mouth, rake)) * -0.36 + s.roar * 0.15 + rake * 0.22;
@@ -634,7 +651,12 @@ export class BearView {
       const lift = Math.max(0, Math.cos(c)) * 0.34 * run;
       const foot = V(0.39 * x + ux * stride, 0.14 + lift, uz * stride - 0.02);
       if (!run) foot.z += x * 0.08;
-      foot.lerp(V(0.36 * x, 0.42 + x * 0.1, -0.25 * x + 0.05), s.air);
+      if (fe > 0.001) {
+        // Feet planted for the cut; walking on guard, the stance still shows through the stride.
+        const [fx, fy, fz] = x < 0 ? fb.lead : fb.back;
+        foot.lerp(_a.set(fx, fy + lift * (1 - (cutting ? 1 : 0)), fz + (cutting ? 0 : stride * uz)), fe);
+      }
+      foot.lerp(V(0.36 * x, 0.42 + x * 0.1, -0.25 * x + 0.05), s.air * (o.move === 'leap' && cutting ? 0 : 1));
       // Braced for the slam: lead foot forward, the other dug in behind.
       foot.z += slam * (x === this.lead ? 0.42 : -0.3) * (1 - s.swim);
       const kick = Math.sin(st * 2 + off);
