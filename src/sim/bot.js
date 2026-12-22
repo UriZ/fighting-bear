@@ -78,6 +78,8 @@ export function botInput(sim) {
     input.moveZ = 0;
     if (!p.grounded) [input.moveX, input.moveZ] = p.airLeft > 0.75 ? (sim.time % 2 < 1 ? [0, 1] : [1, 0]) : [0, 0];
     for (const e of sim.enemies) if (e.type === 'walrus' && Math.abs(e.z - p.z) < 9 && Math.abs(e.x - p.x) < 3) input.jump = true;
+    // Out from under falling ice.
+    for (const o of sim.seracs ?? []) if (Math.abs(o.x - want) < o.r + 2.5) input.moveX = o.x > p.x ? -1 : 1;
     input.aimX = p.x;
     input.aimZ = p.z - 20;
   }

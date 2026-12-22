@@ -14,6 +14,7 @@ import { openCrack, riverAt, updateLava } from './lava.js';
 import { updateSword } from './sword.js';
 import { shakeIcicles, updateIcicles } from './cavebeasts.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
+import { crackCheck, startAvalanche, updateAvalanche } from './avalanche.js';
 
 export const STEP = 1 / 60;
 export const NO_INPUT = Object.freeze({
@@ -120,6 +121,8 @@ export class Sim {
     this.pulse = null;
     this.falling = [];
     this.spikes = [];
+    this.avalanche = null;
+    this.seracs = [];
     this.active = false;
     this.wave = 0;
     this.phase = 'playing';
@@ -158,6 +161,11 @@ export class Sim {
     this.enemies = this.enemies.filter((e) => e.hp > 0);
     this.updateBolts(dt);
     this.updateFalling(dt);
+    if (this.level.avalanche) {
+      // The mountain wakes when he sets off down it.
+      if (this.player.riding && !this.avalanche) startAvalanche(this);
+      updateAvalanche(this, dt);
+    }
     updateSpikes(this, dt);
     if (this.level.icicles) updateIcicles(this, dt);
     updateLava(this, dt);
@@ -174,7 +182,11 @@ export class Sim {
     const p = this.player;
     for (const k of ['blastCd', 'clawCd', 'roarCd', 'dashCd', 'invuln']) p[k] = Math.max(0, p[k] - dt);
     if (p.riding && (input.aiming || input.fire || input.blast)) p.yaw = Math.atan2(input.aimX - p.x, input.aimZ - p.z);
-    if (p.riding) return updateRide(this, dt, input);
+    if (p.riding) {
+      updateRide(this, dt, input);
+      if (this.level.crevasses) crackCheck(this);
+      return;
+    }
 
     let mx = input.moveX;
     let mz = input.moveZ;
