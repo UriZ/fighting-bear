@@ -65,3 +65,21 @@ describe('facing', () => {
     expect(s.byMouse).toBe(true);
   });
 });
+
+describe('riding', () => {
+  it('rests looking the way he is going, not the way he walked before he got on', () => {
+    const s = new Steering();
+    // Walked left to the rocket.
+    turn(s, 1, STILL, { x: -1, z: 0 });
+    expect(Math.sin(s.yaw)).toBeLessThan(-0.99);
+    // On board, flying straight on, then veering a little right.
+    const rider = { x: 0, z: 0, heading: FORWARD };
+    for (let i = 0; i < 60; i++) s.update(STEP, STILL, { x: 0, z: 0, ride: true }, rider, behind);
+    expect(Math.cos(s.yaw - FORWARD)).toBeGreaterThan(0.999);
+    rider.heading = FORWARD - 0.3;
+    let aim;
+    for (let i = 0; i < 60; i++) aim = s.update(STEP, STILL, { x: 0, z: 0, ride: true }, rider, behind);
+    expect(Math.cos(s.yaw - rider.heading)).toBeGreaterThan(0.999);
+    expect(aim.z).toBeLessThan(-10);
+  });
+});

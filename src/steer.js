@@ -31,7 +31,9 @@ export class Steering {
     this.hold = Math.max(0, this.hold - dt);
     this.travel = this.travel * Math.exp(-4 * dt) + mouse.travel;
     if (mouse.clicked || mouse.down || this.travel > NUDGE || (this.byMouse && mouse.travel > 0)) this.hold = MOUSE_HOLD;
-    if (walk.x || walk.z) this.heading = Math.atan2(walk.x, walk.z);
+    // Riding, rest facing the way he's going, not whichever way he last walked before he got on.
+    if (walk.ride) this.heading = Number.isFinite(player.heading) ? player.heading : FORWARD;
+    else if (walk.x || walk.z) this.heading = Math.atan2(walk.x, walk.z);
     else if (this.byMouse) this.heading = FORWARD;
     if (this.byMouse) {
       const x = pointer.x - player.x, z = pointer.z - player.z;

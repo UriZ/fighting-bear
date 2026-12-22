@@ -42,7 +42,8 @@ const aim = new THREE.Vector3();
 const mark = new THREE.Vector3();
 
 /** On the snowboard the keys steer instead of turning him round. */
-const walk = () => (sim.player.riding ? { x: 0, z: 0 } : input.walk());
+// On a board, jet ski or rocket the keys steer it, so they don't say where to look: he looks where it's going.
+const walk = () => (sim.player.riding ? { x: 0, z: 0, ride: true } : input.walk());
 
 /** On the board everything moves too fast to aim by hand, so shots snap to whatever is nearest the pointer, or nearest the bear. */
 let lock = null;
