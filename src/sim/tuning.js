@@ -67,9 +67,11 @@ export const JET = { speed: 17, idle: 6, accel: 30, boost: 27, turn: 4.2, bump: 
  * `turn` is how fast he banks round in the open sky, `takeoff` how long the run along the water lasts.
  */
 export const FLY = {
-  speed: 14, boost: 21, steer: 9, turn: 1.4, climb: 6, low: 1.1, cruise: 7, top: 22, takeoff: 2.2,
+  speed: 14, boost: 21, steer: 9, turn: 1.4, climb: 6, low: 1.1, cruise: 7, top: 22, takeoff: 2.2, launch: 8,
   loop: 1.6, loopR: 4, loopPoints: 200, roll: 0.9, rollPoints: 50, rollSide: 5, approach: 60, edge: 10,
 };
+/** How long getting into the air takes: a run along the water, or for a rocket the countdown and the climb. */
+export const takeoffTime = (L) => (L.space ? FLY.launch : FLY.takeoff);
 /** The Thunder Eagle's wing beat: a ring of wind he can climb over or dive under. */
 export const GUST = { warn: 1.5, speed: 10, reach: 40, height: 2.4, damage: 14 };
 /** Sharks and orcas racing the jet ski: how they leap across his bow. */

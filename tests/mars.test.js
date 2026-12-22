@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { ROUTE, level8 } from '../src/levels/level8.js';
+import { LEVELS } from '../src/levels/index.js';
+import { botInput } from '../src/sim/bot.js';
+import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
+import { FLY, takeoffTime } from '../src/sim/tuning.js';
+import { LAUNCH, launchRise } from '../src/sim/fly.js';
+import { landHeight } from '../src/sim/world.js';
+import { trip } from '../src/view/space.js';
+import { SKINS } from '../src/view/martians.js';
+
+const run = (s, sec, input = {}) => {
+  const ev = [];
+  for (let t = 0; t < sec - 1e-9; t += STEP) {
+    s.update(STEP, typeof input === 'function' ? input(s) : { ...NO_INPUT, ...input });
+    ev.push(...s.drainEvents());
+  }
+  return ev;
+};
+/** In the rocket on the pad, nothing else about. */
+const aboard = () => {
+  const s = new Sim(level8);
+  s.level.spawns = [];
+  s.placePlayer({ x: level8.board.x, z: level8.board.z + 1 });
+  s.boarding = run(s, STEP);
+  return s;
+};
+
+describe('To Mars', () => {
+  it('is the eighth level, and its route runs in order from the pad to the landing', () => {
+    expect(LEVELS[7]).toBe(level8);
+    expect(level8.space && level8.sky).toBe(true);
+    const order = [ROUTE.launch, ROUTE.earth, ROUTE.moon, ...ROUTE.belt, ...ROUTE.warp, ...ROUTE.entry, ROUTE.land];
+    for (let i = 1; i < order.length; i++) expect(order[i]).toBeLessThan(order[i - 1]);
+    expect(level8.rideEnd).toBeLessThan(ROUTE.land);
+  });
+
+  it('counts down 3, 2, 1 on the pad, then lifts off straight up', () => {
+    const s = aboard();
+    expect(s.player.riding && s.player.flying).toBe(true);
+    const x0 = s.player.x, z0 = s.player.z, ground = Math.max(0, landHeight(s.level, x0, z0));
+    const ev = [...s.boarding, ...run(s, LAUNCH.lift - 0.05)];
+    expect(ev.filter((e) => e.type === 'countdown').map((e) => e.n)).toEqual([3, 2, 1]);
+    // Still on the pad through the countdown.
+    expect(s.player.y).toBeCloseTo(ground, 5);
+    expect(Math.hypot(s.player.x - x0, s.player.z - z0)).toBeLessThan(1);
+    const lift = run(s, 1.2);
+    expect(lift.some((e) => e.type === 'countdown' && e.n === 0)).toBe(true);
+    // Going up much faster than along.
+    const up = s.player.y - ground, along = Math.abs(s.player.z - z0);
+    expect(up).toBeGreaterThan(0.2);
+    expect(up).toBeGreaterThan(along);
+  });
+
+  it('is up at the top of its climb when the launch ends, and flies on from there', () => {
+    const s = aboard();
+    const ev = run(s, takeoffTime(s.level) + 0.05);
+    expect(ev.some((e) => e.type === 'takeoff')).toBe(true);
+    expect(s.player.y).toBeGreaterThan(LAUNCH.height - 1);
+    expect(s.player.grounded).toBe(false);
+    run(s, 2);
+    expect(s.player.vz).toBeLessThan(-FLY.speed * 0.8);
+  });
+
+  it('rises smoothly: never down, never a jump', () => {
+    let last = 0;
+    for (let k = 0; k <= 1.0001; k += 0.001) {
+      const r = launchRise(k);
+      expect(r).toBeGreaterThanOrEqual(last);
+      expect(r - last).toBeLessThan(0.01);
+      last = r;
+    }
+    expect(launchRise(0)).toBe(0);
+    expect(launchRise(1)).toBe(1);
+    expect(takeoffTime(level8)).toBe(FLY.launch);
+    expect(takeoffTime(LEVELS[5])).toBe(FLY.takeoff);
+  });
+
+  it('a rocket mounted again in flight does not launch again', () => {
+    const s = aboard();
+    run(s, takeoffTime(s.level) + 0.1);
+    s.placePlayer({ x: 0, z: -400 });
+    expect(s.player.takeoff ?? takeoffTime(s.level)).toBeGreaterThanOrEqual(takeoffTime(s.level));
+  });
+
+  it('dying after the landing puts him back on Mars on foot, not in the rocket', () => {
+    const s = new Sim(level8);
+    // He flew here: the rocket isn't waiting on the pad any more.
+    s.pickups = s.pickups.filter((o) => !o.board);
+    s.placePlayer({ x: 0, z: -1560 });
+    run(s, 0.2);
+    s.player.hp = 0;
+    run(s, 4);
+    expect(s.player.z).toBeLessThan(level8.rideEnd);
+    expect(s.player.riding).toBeFalsy();
+    // And the rocket isn't put back on the pad on Earth.
+    expect(s.pickups.some((o) => o.board)).toBe(false);
+  });
+
+  it('the sky goes from the Earth, through space and warp, to Mars', () => {
+    const at = (z) => trip(z);
+    expect(at(0).earthSky).toBe(1);
+    expect(at(0).marsSky).toBe(0);
+    const belt = at((ROUTE.belt[0] + ROUTE.belt[1]) / 2);
+    expect(belt.earthSky + belt.marsSky).toBe(0);
+    expect(belt.moon.show + belt.mars.show).toBeGreaterThan(0);
+    expect(at((ROUTE.warp[0] + ROUTE.warp[1]) / 2).warp).toBe(1);
+    expect(at(ROUTE.belt[0]).warp).toBe(0);
+    expect(at(ROUTE.entry[0] - 40).entry).toBeGreaterThan(0.9);
+    expect(at(ROUTE.land).marsSky).toBe(1);
+    expect(at(ROUTE.land).entry).toBe(0);
+    // Mars grows as he gets nearer.
+    expect(at(-1200).mars.size).toBeGreaterThan(at(-800).mars.size);
+    for (let z = 10; z > -1600; z -= 7) for (const v of Object.values(at(z)).flatMap((o) => (typeof o === 'number' ? [o] : Object.values(o)))) expect(Number.isFinite(v)).toBe(true);
+  });
+
+  it('every martian and machine in the level has a look of its own', () => {
+    const skins = [...level8.spawns, ...level8.encounters.flatMap((e) => e.waves?.flat() ?? e.enemies ?? [])].map((o) => o.skin).filter(Boolean);
+    expect(skins.length).toBeGreaterThan(3);
+    for (const k of skins) expect(SKINS[k], k).toBeTypeOf('function');
+  });
+
+  it('the bot flies to Mars and wins', () => {
+    const s = new Sim(level8, { seed: 2 });
+    let t = 0;
+    while (s.phase === 'playing' && t < 320) {
+      s.update(STEP, botInput(s));
+      s.drainEvents();
+      t += STEP;
+    }
+    expect(s.phase).toBe('won');
+  }, 60000);
+});

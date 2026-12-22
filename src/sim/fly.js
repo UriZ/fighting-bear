@@ -2,20 +2,27 @@
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { courseX, laneHalf, seaHeight } from './sea.js';
 import { landHeight } from './world.js';
-import { FLY, PLAYER, RIDE } from './tuning.js';
+import { FLY, PLAYER, RIDE, takeoffTime } from './tuning.js';
 import { bounce } from './ride.js';
 import { stowGuns } from './guns.js';
 
 const TAU = Math.PI * 2;
+/** The rocket's launch: 3, 2, 1 on the pad, lift-off, and the climb to `height`. Times are seconds into the launch. */
+export const LAUNCH = { count: [[0, 3], [0.8, 2], [1.6, 1], [2.4, 0]], lift: 2.4, height: FLY.top - 2 };
+/** How far up the climb he is, 0 until lift-off, for `k` of the way through the launch. */
+export const launchRise = (k) => {
+  const x = Math.min(1, Math.max(0, (k * FLY.launch - LAUNCH.lift) / (FLY.launch - LAUNCH.lift)));
+  return x * x * (3 - 2 * x);
+};
 
 /** One step in the air, or on the water before take-off and after landing. */
 export function updateFlight(sim, dt, input) {
   const p = sim.player, L = sim.level;
   const mx = clamp(input.moveX, -1, 1), up = clamp(-input.moveZ + (input.rise ?? 0), -1, 1);
   const arena = sim.active ? sim.encounter.arena : null;
-  const was = p.heading;
+  const was = p.heading, T = takeoffTime(L);
   p.boost = Math.max(0, p.boost - dt);
-  const ready = p.takeoff >= FLY.takeoff && !p.landing;
+  const ready = p.takeoff >= T && !p.landing;
 
   // Shift: a barrel roll, quick enough to slip past whatever was coming.
   if (input.dash && p.dashCd <= 0 && ready) {
@@ -40,7 +47,7 @@ export function updateFlight(sim, dt, input) {
 
   // Heading and speed.
   let speed = p.boost > 0 ? FLY.boost : FLY.speed;
-  if (p.takeoff < FLY.takeoff) speed *= L.space ? 0.1 + 0.9 * (p.takeoff / FLY.takeoff) ** 3 : 0.3 + 0.7 * (p.takeoff / FLY.takeoff);
+  if (p.takeoff < T) speed *= L.space ? launchRise(p.takeoff / T) ** 3 : 0.3 + 0.7 * (p.takeoff / T);
   if (p.landing) speed = Math.max(9, speed * clamp((p.z - L.rideEnd) / FLY.approach, 0.4, 1));
   if (arena) {
     // In the open sky he banks round; near the edge she turns herself back in.
@@ -74,23 +81,27 @@ export function updateFlight(sim, dt, input) {
   // Height.
   // In space there's no sea, only the ground at either end to set down on.
   const floor = L.space ? Math.max(0, landHeight(L, p.x, p.z)) : seaHeight(L, p.x, p.z);
-  if (p.takeoff < FLY.takeoff && L.space) {
-    // A rocket goes straight up off the pad, slowly at first, and only then tips over into flight.
+  if (p.takeoff < T && L.space) {
+    // A rocket counts down on the pad, goes straight up, slowly at first, and only then tips over into flight.
+    const before = p.takeoff;
     p.takeoff += dt;
-    const k = Math.min(1, p.takeoff / FLY.takeoff);
-    p.y = floor + FLY.cruise * k * k;
-    p.vy = (2 * FLY.cruise * k) / FLY.takeoff;
-    p.grounded = k < 0.05;
-    if (p.takeoff >= FLY.takeoff) {
+    for (const [at, n] of LAUNCH.count) if (before <= at && p.takeoff > at) sim.emit('countdown', { n, x: p.x, z: p.z });
+    const k = Math.min(1, p.takeoff / T), rise = launchRise(k);
+    const y = floor + LAUNCH.height * rise * rise;
+    p.vy = (y - p.y) / dt;
+    p.y = y;
+    p.grounded = rise <= 0;
+    if (p.takeoff >= T) {
+      p.vy = 0;
       p.grounded = false;
       sim.emit('takeoff', { x: p.x, z: p.z });
     }
-  } else if (p.takeoff < FLY.takeoff) {
+  } else if (p.takeoff < T) {
     p.takeoff += dt;
     p.y = floor;
     p.vy = 0;
     p.grounded = true;
-    if (p.takeoff >= FLY.takeoff) {
+    if (p.takeoff >= T) {
       p.grounded = false;
       p.vy = FLY.climb * 0.8;
       sim.emit('takeoff', { x: p.x, z: p.z });
