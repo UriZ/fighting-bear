@@ -1,6 +1,7 @@
 // The sea plane. It flies itself forward; he steers, climbs and dives, loops the loop and rolls.
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { courseX, laneHalf, seaHeight } from './sea.js';
+import { landHeight } from './world.js';
 import { FLY, PLAYER, RIDE } from './tuning.js';
 import { bounce } from './ride.js';
 import { stowGuns } from './guns.js';
@@ -39,7 +40,7 @@ export function updateFlight(sim, dt, input) {
 
   // Heading and speed.
   let speed = p.boost > 0 ? FLY.boost : FLY.speed;
-  if (p.takeoff < FLY.takeoff) speed *= 0.3 + 0.7 * (p.takeoff / FLY.takeoff);
+  if (p.takeoff < FLY.takeoff) speed *= L.space ? 0.1 + 0.9 * (p.takeoff / FLY.takeoff) ** 3 : 0.3 + 0.7 * (p.takeoff / FLY.takeoff);
   if (p.landing) speed = Math.max(9, speed * clamp((p.z - L.rideEnd) / FLY.approach, 0.4, 1));
   if (arena) {
     // In the open sky he banks round; near the edge she turns herself back in.
@@ -71,8 +72,20 @@ export function updateFlight(sim, dt, input) {
   }
 
   // Height.
-  const floor = seaHeight(L, p.x, p.z);
-  if (p.takeoff < FLY.takeoff) {
+  // In space there's no sea, only the ground at either end to set down on.
+  const floor = L.space ? Math.max(0, landHeight(L, p.x, p.z)) : seaHeight(L, p.x, p.z);
+  if (p.takeoff < FLY.takeoff && L.space) {
+    // A rocket goes straight up off the pad, slowly at first, and only then tips over into flight.
+    p.takeoff += dt;
+    const k = Math.min(1, p.takeoff / FLY.takeoff);
+    p.y = floor + FLY.cruise * k * k;
+    p.vy = (2 * FLY.cruise * k) / FLY.takeoff;
+    p.grounded = k < 0.05;
+    if (p.takeoff >= FLY.takeoff) {
+      p.grounded = false;
+      sim.emit('takeoff', { x: p.x, z: p.z });
+    }
+  } else if (p.takeoff < FLY.takeoff) {
     p.takeoff += dt;
     p.y = floor;
     p.vy = 0;
@@ -120,7 +133,7 @@ export function updateFlight(sim, dt, input) {
     }
   }
   p.skim = !p.grounded && p.y - floor < FLY.low + 0.7;
-  const wet = !p.grounded && p.y - floor < 0.12;
+  const wet = !L.space && !p.grounded && p.y - floor < 0.12;
   if (wet && !p.wet) sim.emit('dip', { x: p.x, z: p.z, speed: Math.hypot(p.vx, p.vz) });
   p.wet = wet;
   if (!p.landing && !arena && p.z < L.rideEnd + FLY.approach && !p.loop) p.landing = true;

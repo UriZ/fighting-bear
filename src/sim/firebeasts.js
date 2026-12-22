@@ -39,7 +39,7 @@ export function updateMammoth(sim, e, dt) {
     e.attacks = 0;
     sim.emit('enrage', { id: e.id, title: 'He is furious', text: 'Jump the shock waves' });
     const a = sim.encounter?.arena ?? e;
-    for (const s of [-1, 1]) sim.spawn({ type: 'wolf', x: a.x + s * 12, z: a.z - 12 });
+    for (const s of [-1, 1]) sim.spawn({ type: 'wolf', skin: e.minions, x: a.x + s * 12, z: a.z - 12 });
   }
   e.y = approach(e.y, surfaceAt(sim.level, e.x, e.z).height, 10 * dt);
   // The shock wave runs on after he's done stamping.

@@ -24,7 +24,8 @@ export function createEnemy(sim, spec) {
   const def = ENEMY[spec.type];
   const aquatic = !LAND.includes(spec.type) && !def.flies;
   return {
-    id: sim.nextId++, type: spec.type, def, aquatic,
+    // `skin` dresses it as something else (a martian fights like a wolf); `minions` is what a boss calls up.
+    id: sim.nextId++, type: spec.type, skin: spec.skin, minions: spec.minions, def, aquatic,
     x: spec.x, z: spec.z, y: DEEP.includes(spec.type) ? DIVE.cruise : def.flies ? Math.max(sim.player.y + 4, 8) : aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
     yaw: 0, pitch: 0, hp: def.hp, maxHp: def.hp, r: def.r,
     state: START[spec.type] ?? (aquatic ? 'circle' : 'chase'), t: 0, kx: 0, kz: 0, stun: 0, hit: false, speed: 0,

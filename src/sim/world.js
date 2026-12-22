@@ -90,12 +90,14 @@ function buildOcean(level) {
   for (const o of level.bergs) berg(place(o), o.h ?? 5 + rng() * 5);
   for (let z = -16; z > level.rideEnd - 4; z -= 11 + rng() * 9)
     for (const s of [-1, 1]) {
+      // In space the lane is walled only through the asteroid belt; everywhere else it's open sky.
+      if (level.belt && (z > level.belt.from || z < level.belt.to)) continue;
       const r = 3.5 + rng() * 4;
       berg({ x: courseX(level, z) + s * (laneHalf(level, z) + r + 1.5 + rng() * 6), z, r }, 6 + rng() * 13);
     }
   blocks.forEach((b, i) => Object.assign(b, { id: i + 1, maxHp: b.hp }));
   return {
-    ...level, clock: 0, obstacles: blocks, cracks: [], holes: [],
+    ...level, clock: 0, obstacles: blocks, cracks: [], holes: [], lava: (level.lava ?? []).map((o) => ({ ...o })),
     floes: level.floes.map((f, i) => ({ ...f, id: i, strain: 0, gone: 0 })),
     spawns: level.spawns.map(place), checkpoints: level.checkpoints.map(place),
   };

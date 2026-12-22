@@ -1,7 +1,7 @@
 import { approach, clamp, lerp, turnToward } from './math.js';
 import { caveHalf } from './cave.js';
 import { HANG, SABRE } from './tuning.js';
-import { pushOut, surfaceAt } from './world.js';
+import { halfAt, pushOut, surfaceAt } from './world.js';
 
 const enter = (e, state) => {
   e.state = state;
@@ -17,7 +17,7 @@ function move(sim, e, vx, vz, dt) {
   e.x += vx * dt;
   e.z += vz * dt;
   let hit = null;
-  const half = caveHalf(L, e.z) - e.r * 0.5;
+  const half = halfAt(L, e.z) - e.r * 0.5;
   if (Math.abs(e.x) > half) {
     e.x = Math.sign(e.x) * half;
     hit = 'wall';

@@ -131,7 +131,8 @@ export class Sim {
       const c = this.check;
       this.placePlayer(c ?? L.start);
       this.spawned = c ? L.spawns.filter((s) => s.at > c.z).length : 0;
-      if (c) mount(this);
+      // Past the end of the ride he's back on his feet (on Mars, say), not put back in the rocket.
+      if (c && !(L.rideEnd && c.z < L.rideEnd)) mount(this);
       else if (L.board && !this.pickups.some((o) => o.board)) this.pickups.push({ ...L.board, id: 'board', board: true });
     } else {
       this.placePlayer(this.encounter?.checkpoint ?? L.encounters.at(-1).checkpoint);
