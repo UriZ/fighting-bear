@@ -113,4 +113,12 @@ export const level8 = {
     },
   ],
   home: { x: 0, z: -1925, r: 3.2 },
+  /** Mars isn't flat: dunes, and craters like the Moon's [x, z, radius, depth], some right across the way. */
+  relief: {
+    from: -1538, to: -1960, lift: 2.6,
+    craters: [
+      [-6, -1572, 6, 1.2], [10, -1612, 5, 1], [-1, -1690, 8.5, 1.5], [-12, -1656, 3.5, 0.7], [9, -1752, 4.5, 0.9],
+      [-7, -1810, 6.5, 1.2], [3, -1846, 10, 1.4], [12, -1880, 4, 0.8], [-10, -1902, 5, 0.9], [6, -1580, 3, 0.6],
+    ],
+  },
 };

@@ -6,6 +6,7 @@ import { FOG, Gate, NOISE, SKY, Shards, bergGeometry, createDen, createTerrain }
 import { LavaPools } from './fireworld.js';
 import { compact, shared } from './materials.js';
 import { buildWorld, landHeight } from '../sim/world.js';
+import { marsRelief } from '../sim/relief.js';
 import { laneHalf } from '../sim/sea.js';
 import { createRng } from '../sim/math.js';
 import { ROUTE } from '../levels/level8.js';
@@ -286,9 +287,10 @@ const fbm2 = (x, z) => valueNoise(x, z) * 0.5 + valueNoise(x * 2.1, z * 2.1) * 0
 
 /** The red plain: dusty orange where he walks, darker rock, and the rise of the hills on either side. */
 function createMarsGround(level) {
+  const relief = { h: 0, crater: 0, rim: 0, lift: 0 };
   const land = level.land[1];
   const zMax = land.zMax + 4, zMin = land.zMin - 60, w = 320, d = zMax - zMin;
-  const geo = new THREE.PlaneGeometry(w, d, 200, Math.round(d / 1.4));
+  const geo = new THREE.PlaneGeometry(w, d, 260, Math.round(d / 1.1));
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, 0, (zMax + zMin) / 2);
   const p = geo.attributes.position, col = [];
@@ -303,6 +305,11 @@ function createMarsGround(level) {
     p.setY(i, h);
     const n = fbm2(x * 0.07, z * 0.07), m = fbm2(x * 0.4 + 9, z * 0.4);
     out.copy(a).lerp(b, n).lerp(c, Math.max(0, m - 0.55) * 1.6).lerp(dark, Math.max(0, n - 0.62) * 1.5);
+    // Craters: dark, rocky floors and pale dust thrown up round their rims. Pale crests and shaded hollows on the dunes.
+    marsRelief(level, x, z, relief);
+    const dune = relief.h - relief.lift;
+    out.lerp(dark, relief.crater * 0.55).lerp(c, relief.rim * 0.45);
+    out.lerp(c, clamp01(dune * 0.35) * 0.4).lerp(b, clamp01(-dune * 0.4) * 0.35);
     col.push(out.r, out.g, out.b);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -329,7 +336,10 @@ function createMarsRocks(level, rng) {
     for (const s of [-1, 1]) {
       const x = s * (34 + rng() * 60), h = 8 + rng() ** 2 * 30;
       const m = new THREE.Mesh(strata(bergGeometry(rng, h * (0.8 + rng()), h, h * (0.7 + rng() * 0.6), 0.55 + rng() * 0.4), z), rng() < 0.5 ? mat : far);
-      m.position.set(x, -1, z);
+      // Down into the ground, lowest under its foot, so it never stands on a crater's slope in mid-air.
+      let low = Infinity;
+      for (const [u, v] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) low = Math.min(low, landHeight(level, x + u * h * 0.4, z + v * h * 0.4));
+      m.position.set(x, Math.min(-1, low - 1.5), z);
       m.rotation.y = rng() * 6;
       m.castShadow = true;
       g.add(m);

@@ -4,6 +4,7 @@ import { seabedHeight } from './dive.js';
 import { courseX, slopeHeight, snowHeight } from './slope.js';
 import { laneHalf, seaHeight } from './sea.js';
 import { caveFloor, caveHalf } from './cave.js';
+import { marsRelief } from './relief.js';
 
 export const FLOE_TOP = 0.55;
 export const SWIM_Y = -1.05;
@@ -32,8 +33,9 @@ export function landHeight(level, x, z) {
     const h = -3 + smoothstep(0, 1.4, edge) * 3.6 + bumps * inland + Math.min(Math.pow(side, 1.25) * 0.3, 5 + side * 0.06) * smoothstep(0, 34, edge);
     if (h > best) best = h;
   }
-  return best;
+  return level.relief ? best + marsRelief(level, x, z, RELIEF).h : best;
 }
+const RELIEF = { h: 0, crater: 0, rim: 0 };
 
 /**
  * A fresh, breakable copy of a level: cover and canyon bergs get health, floes

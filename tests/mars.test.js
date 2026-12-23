@@ -5,7 +5,7 @@ import { botInput } from '../src/sim/bot.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
 import { FLY, takeoffTime } from '../src/sim/tuning.js';
 import { LAUNCH, launchRise } from '../src/sim/fly.js';
-import { landHeight } from '../src/sim/world.js';
+import { buildWorld, landHeight, surfaceAt } from '../src/sim/world.js';
 import { trip } from '../src/view/space.js';
 import { SKINS } from '../src/view/martians.js';
 
@@ -234,5 +234,39 @@ describe('breaking things on Mars', () => {
     s.damageBlock(a, 1e4);
     expect(s.drainEvents().filter((e) => e.type === 'tankBoom')).toHaveLength(2);
     expect(s.level.obstacles.includes(b)).toBe(false);
+  });
+});
+
+describe('the lie of the land on Mars', () => {
+  const w = buildWorld(level8);
+  it('has craters and dunes: not flat', () => {
+    let lo = Infinity, hi = -Infinity;
+    for (let z = -1560; z > -1900; z -= 1) for (let x = -14; x <= 14; x += 1) {
+      const h = landHeight(w, x, z);
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
+    expect(hi - lo).toBeGreaterThan(2.5);
+    // In a crater the floor is well down, and the rim stands up round it.
+    const [x, z, r] = level8.relief.craters[2];
+    expect(landHeight(w, x, z)).toBeLessThan(landHeight(w, x + r, z) - 1.2);
+  });
+  it('is all land he can walk: no crater is deep enough to be sea, and no slope is a cliff', () => {
+    for (let z = -1490; z > -1935; z -= 0.5)
+      for (let x = -16; x <= 16; x += 0.5) {
+        expect(surfaceAt(w, x, z).kind, `${x}, ${z}`).toBe('land');
+        const h = landHeight(w, x, z);
+        expect(Math.abs(landHeight(w, x + 0.5, z) - h)).toBeLessThan(0.45);
+        expect(Math.abs(landHeight(w, x, z - 0.5) - h)).toBeLessThan(0.45);
+      }
+  });
+  it('is level where the rocket lands, under each gate, and at the den', () => {
+    const flat = (z) => {
+      const hs = [-10, -5, 0, 5, 10].map((x) => landHeight(w, x, z));
+      return Math.max(...hs) - Math.min(...hs);
+    };
+    expect(flat(-1505)).toBeLessThan(0.8);
+    for (const e of level8.encounters) expect(flat(e.gateZ), e.id).toBeLessThan(0.8);
+    expect(flat(level8.home.z)).toBeLessThan(0.8);
   });
 });
