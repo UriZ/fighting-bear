@@ -3,7 +3,7 @@
 // across the snow as he comes to them.
 import * as THREE from 'three';
 import { bergGeometry, iceMaterial } from './environment.js';
-import { snowHeight, courseX } from '../sim/slope.js';
+import { snowHeight, courseX, SURF, waveSize } from '../sim/slope.js';
 import { AVA } from '../sim/avalanche.js';
 import { createRng } from '../sim/math.js';
 
@@ -27,12 +27,15 @@ function billowGeometry(rng) {
 export class AvalancheView {
   constructor(scene, level) {
     this.level = level;
+    /** On the big wave it's white water, not snow and ice. */
+    this.surf = !!level.surf;
     const rng = createRng(31);
     this.group = new THREE.Group();
     scene.add(this.group);
     // The wall: rows of snow billows, small and fast at the front, huge and slow behind, all rolling forward.
     // Lit by the sun so each billow is round, with only a little glow in its shadows; clear of the fog, so it stays solid.
-    const snow = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, emissive: '#8fa3b8', emissiveIntensity: 0.22, fog: false });
+    const snow = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, emissive: this.surf ? '#9cc9cf' : '#8fa3b8', emissiveIntensity: this.surf ? 0.32 : 0.22, fog: false });
+    this.foam = snow;
     const shade = new THREE.MeshStandardMaterial({ color: '#e4ebf2', roughness: 1, emissive: '#6e8299', emissiveIntensity: 0.2, fog: false });
     const geos = [0, 1, 2, 3].map(() => billowGeometry(rng));
     this.billows = [];
@@ -101,7 +104,8 @@ export class AvalancheView {
     const a = view.audio;
     switch (ev.type) {
       case 'rumble':
-        hud.banner('AVALANCHE!', 'The mountain is coming down. Ride, and don\'t stop!');
+        if (this.surf) hud.banner('THE WAVE!', 'Here it comes. Ride it, and never stop!');
+        else hud.banner('AVALANCHE!', 'The mountain is coming down. Ride, and don\'t stop!');
         a.play('avalanche');
         view.shake = Math.max(view.shake, 1.2);
         this.look(3.2);
@@ -112,28 +116,37 @@ export class AvalancheView {
         return false;
       case 'serac': {
         const side = Math.random() < 0.5 ? -1 : 1;
-        const mesh = new THREE.Mesh(this.iceGeos[ev.id % 3], this.iceMat);
+        const mesh = new THREE.Mesh(this.surf ? this.billows[ev.id % 4].geometry : this.iceGeos[ev.id % 3], this.surf ? this.foam : this.iceMat);
+        if (this.surf) mesh.scale.setScalar(ev.r * 0.9);
         mesh.castShadow = true;
         this.group.parent.add(mesh);
         const ground = snowHeight(this.level, ev.x, ev.z);
-        this.falling.push({ mesh, from: V(ev.x + side * 22, ground + 26, ev.z + 6), to: V(ev.x, ground + 0.8, ev.z), t: 0, time: ev.time, spin: V(Math.random() * 6, Math.random() * 6, Math.random() * 6) });
+        // Off the wall beside the course; on the wave, thrown out from its crest.
+        const from = this.surf
+          ? V(courseX(this.level, ev.z + 10) + SURF.crest - 8, 1.75 + waveSize(this.level, ev.z + 10) + 2, ev.z + 10)
+          : V(ev.x + side * 22, ground + 26, ev.z + 6);
+        this.falling.push({ mesh, from, to: V(ev.x, ground + 0.8, ev.z), t: 0, time: ev.time, spin: V(Math.random() * 6, Math.random() * 6, Math.random() * 6) });
         view.rings.add(ev.x, ground + 0.12, ev.z, ev.r, ev.time, '#ff3a20', 'mark');
-        // It breaks off up on the wall with a crack and a burst of snow.
-        view.puffs.burst(V(ev.x + side * 22, ground + 24, ev.z + 6), 30, { color: '#f4f9fc', speed: 5, up: 1, size: 1.2, life: 1.4, gravity: 4, alpha: 0.7, grow: 1.6, spread: 3 });
-        a.play('crack');
+        view.puffs.burst(from, 30, { color: '#f4f9fc', speed: 5, up: 1, size: 1.2, life: 1.4, gravity: 4, alpha: 0.7, grow: 1.6, spread: 3 });
+        a.play(this.surf ? 'splash' : 'crack');
         return true;
       }
       case 'seracFall': {
         const y = snowHeight(this.level, ev.x, ev.z);
         view.puffs.burst(V(ev.x, y + 0.6, ev.z), 70, { color: '#f4f9fc', speed: 8, up: 6, size: 0.9, life: 1.4, gravity: 6, alpha: 0.75, grow: 1.8, spread: ev.r });
-        view.env.shards.burst(ev.x, y + 0.5, ev.z, 26, { spread: ev.r, height: 1.4, size: 0.6, speed: 9, up: 8 });
+        if (this.surf) {
+          view.puffs.burst(V(ev.x, y + 0.6, ev.z), 60, { color: '#dff6f6', speed: 11, up: 10, size: 0.5, life: 1.2, gravity: 12, alpha: 0.8, grow: 1.2, spread: ev.r });
+          a.play('splash');
+        } else {
+          view.env.shards.burst(ev.x, y + 0.5, ev.z, 26, { spread: ev.r, height: 1.4, size: 0.6, speed: 9, up: 8 });
+          a.play('shatter');
+        }
         view.shake = Math.max(view.shake, 0.9);
         a.play('slam');
-        a.play('shatter');
         return true;
       }
       case 'buried':
-        hud.trick('Buried!', 0);
+        hud.trick(this.surf ? 'Wiped out!' : 'Buried!', 0);
         view.puffs.burst(V(ev.x, snowHeight(this.level, ev.x, ev.z) + 1, ev.z), 90, { color: '#ffffff', speed: 7, up: 5, size: 1.3, life: 1.2, gravity: 3, alpha: 0.8, grow: 1.6, spread: 3 });
         view.shake = Math.max(view.shake, 1.4);
         a.play('slam');
@@ -145,7 +158,7 @@ export class AvalancheView {
         a.play('hurt');
         return true;
       case 'settle':
-        hud.banner('Made it!', 'The snow has stopped. Now find the cubs');
+        hud.banner('Made it!', this.surf ? 'The wave is spent. Now take the beach' : 'The snow has stopped. Now find the cubs');
         view.shake = Math.max(view.shake, 0.8);
         return true;
     }
@@ -188,7 +201,7 @@ export class AvalancheView {
           const x = p.x + (Math.random() - 0.5) * 36, z = z0 - Math.random() * 6;
           view.puffs.burst(V(x, snowHeight(L, x, z) + 6 + Math.random() * 10, z), 1, { color: '#eef3f8', speed: 1, size: 4 + Math.random() * 3, life: 2.2, gravity: 1.5, drag: 0, alpha: 0.12 + near * 0.16, grow: 1.5, dir: V((Math.random() - 0.5) * 3, -1, -(a.v ?? AVA.base) * 1.75) });
         }
-        if (Math.random() < 0.6) view.env.shards.burst(mid + (Math.random() - 0.5) * 40, snowHeight(L, mid, z0) + 3, z0 - 2, 2, { spread: 6, height: 2, size: 0.5, speed: 10, up: 7 });
+        if (!this.surf && Math.random() < 0.6) view.env.shards.burst(mid + (Math.random() - 0.5) * 40, snowHeight(L, mid, z0) + 3, z0 - 2, 2, { spread: 6, height: 2, size: 0.5, speed: 10, up: 7 });
         // The closer it is, the more the world shakes.
         const gap = a.z - p.z;
         view.shake = Math.max(view.shake, 0.18 + 0.75 * (1 - smoothstep(gap, 8, 45)));
@@ -197,8 +210,13 @@ export class AvalancheView {
           this.rumbleT = 1.8;
           view.audio.play('avalanche', { gain: 0.5 + 0.5 * (1 - smoothstep(gap, 8, 50)) });
         }
+        // Spray torn off the crest above him, blown back over the top.
+        if (this.surf && Math.random() < 0.7) {
+          const z = p.z - 30 + Math.random() * 50, x = courseX(L, z) + SURF.crest - 2 - Math.random() * 4, y = 1.75 + waveSize(L, z);
+          view.puffs.burst(V(x, y + 0.5, z), 3, { color: '#f2fbfb', speed: 2, up: 4, size: 1.4, life: 1.8, gravity: -0.5, drag: 0.4, alpha: 0.4, grow: 2, spread: 2, dir: V(7, 3, 2) });
+        }
         // The banks give way too: snow pouring down off the sides beside him.
-        if (Math.random() < 0.35) {
+        if (!this.surf && Math.random() < 0.35) {
           const s = Math.random() < 0.5 ? -1 : 1, z = p.z - 10 - Math.random() * 40, x = courseX(L, z) + s * (16 + Math.random() * 14);
           view.puffs.burst(V(x, snowHeight(L, x, z) + 3, z), 8, { color: '#f4f9fc', speed: 3, up: 1, size: 1.4, life: 1.6, gravity: 3, alpha: 0.6, grow: 1.6, spread: 2, dir: V(-s * 6, -2, -6) });
           if (Math.random() < 0.4) view.env.shards.burst(x, snowHeight(L, x, z) + 2, z, 6, { spread: 2, height: 1, size: 0.7, speed: 6, up: 4 });

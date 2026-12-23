@@ -38,6 +38,7 @@ import { SKINS } from './martians.js';
 import { ROCKET_TAIL, createRocket } from './rocket.js';
 import { landHeight } from '../sim/world.js';
 import { AvalancheView } from './avalanche.js';
+import { createSurf, waterHeight } from './surfworld.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a';
 const HERO = { x: 1.35, z: -117.2 };
@@ -51,7 +52,7 @@ const makeBeast = (e) => {
 };
 /** Scenery for each kind of level, and the animals to sculpt before its first fight. */
 const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
-const CAST = { avalanche: ['wolf', 'alpha'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
+const CAST = { surf: ['king'], avalanche: ['wolf', 'alpha'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 // What each animal noise becomes on Mars (null: nothing).
 const MARS_SOUNDS = { growl: ['martian'], squawk: ['charge'], screech: ['charge', 'martian'], trumpet: ['charge', 'slam'], bigcat: ['slam'], bolt: ['raygun'], whale: ['slam'], splash: null };
@@ -222,7 +223,7 @@ export class GameView {
   }
 
   envFor(level) {
-    if (!this.envs.has(level.id)) this.envs.set(level.id, (level.space ? createSpace : BUILD[level.kind] ?? createEnvironment)(this.scene, level));
+    if (!this.envs.has(level.id)) this.envs.set(level.id, (level.space ? createSpace : level.surf ? createSurf : BUILD[level.kind] ?? createEnvironment)(this.scene, level));
     return this.envs.get(level.id);
   }
   /** Change scenery. The first visit builds it, which takes a moment. */
@@ -241,6 +242,8 @@ export class GameView {
     this.plane.visible = false;
     this.plane = this.space ? this.rocket : this.seaplane;
     this.board = this.flier ? this.plane : this.jet ? this.jetski : this.snowboard;
+    // A surfboard is longer and wider than a snowboard.
+    this.snowboard.scale.set(level.surf ? 1.25 : 1, 1, level.surf ? 1.45 : 1);
     this.aviator(false);
     this.wake.list = [];
     this.bear.dive(!!this.env.deep);
@@ -255,7 +258,7 @@ export class GameView {
       this.ava.visible = true;
     }
     this.stage.resize();
-    if (fresh) this.warmUp(CAST[level.avalanche ? 'avalanche' : level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
+    if (fresh) this.warmUp(CAST[level.surf ? 'surf' : level.avalanche ? 'avalanche' : level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
   }
   placeCubs() {
     const { home } = this.level;
@@ -477,9 +480,11 @@ export class GameView {
     const over = Math.max(0, p.y - floor);
     const mid = courseX(this.world, p.z - 12);
     const ahead = rideHeight(this.world, mid, p.z - 12);
+    // On the wave: from a little down the face, so the wall of water stands up beside him.
+    const surf = this.level.surf ? 1 : 0;
     return {
-      pos: V(p.x * 0.72 + courseX(this.world, p.z + 7) * 0.28, Math.max(floor, p.y - 3) + 4.3 + over * 0.35, p.z + 7.4),
-      look: V(p.x * 0.5 + mid * 0.5 + ax * 0.5, ahead * 0.55 + p.y * 0.45 + 1.5, p.z - 10),
+      pos: V(p.x * 0.72 + courseX(this.world, p.z + 7) * 0.28 - surf * 3.5, Math.max(floor, p.y - 3) + 4.3 + over * 0.35 + surf * 0.6, p.z + 7.4 + surf),
+      look: V(p.x * 0.5 + mid * 0.5 + ax * 0.5 + surf * 3, ahead * 0.55 + p.y * 0.45 + 1.5 + surf * 1.5, p.z - 10),
     };
   }
   composeShot(sim, aim) {
@@ -565,7 +570,7 @@ export class GameView {
   }
   /** Where the water is: flat, except out at sea. */
   seaY(x, z) {
-    return this.env.sea ? seaHeight(this.world, x, z) : 0;
+    return this.env.sea ? seaHeight(this.world, x, z) : this.level.surf ? waterHeight(this.level, x, z) : 0;
   }
   /** Behind and a little above him, whatever his depth, but always below the ice. */
   composeDive(sim, p, ax, az) {
@@ -1077,6 +1082,7 @@ export class GameView {
   snowKick(p, n) {
     if (this.env.deep) return this.fizz(V(p.x, p.y + 1, p.z), n * 0.7);
     if (this.space && p.z < -1000) return this.puffs.burst(V(p.x, p.y + 0.1, p.z), n, { color: '#c27448', speed: 2.6, up: 3, size: 0.16, life: 0.9, gravity: 6, spread: 0.45 });
+    if (this.level.surf && p.z > this.level.rideEnd) return this.splash(p, Math.min(1.2, n / 34), n * 1.5);
     const wet = surfaceAt(this.world, p.x, p.z).kind === 'water';
     if (wet && this.jet && n > 12) return this.splash(p, Math.min(1.2, n / 34), n * 1.5);
     if (wet) return;
@@ -1693,7 +1699,7 @@ export class GameView {
   }
   /** Snow thrown up by the edge: a plume in hard turns, a trickle in a straight line. */
   carve(p, speed) {
-    if (this.jet) return this.spray(p, speed);
+    if (this.jet || this.level.surf) return this.spray(p, speed);
     if (!p.grounded) return;
     const k = Math.abs(p.lean);
     const at = V(p.x - Math.sin(p.heading) * 0.9, p.y + 0.1, p.z - Math.cos(p.heading) * 0.9);
@@ -1703,7 +1709,7 @@ export class GameView {
   /** Sheets of water off the bow, a rooster tail behind, and fire from the jets on a boost. */
   spray(p, speed) {
     const sx = Math.sin(p.heading), cz = Math.cos(p.heading), k = Math.min(1, speed / 20);
-    if (p.boost > 0) this.sparks.burst(V(p.x - sx * 2, p.y + 0.15, p.z - cz * 2), 4, { color: ORANGE, power: 5, speed: 3, up: 1, size: 0.16, life: 0.3, dir: V(-sx * 2, 0, -cz * 2) });
+    if (p.boost > 0 && this.jet) this.sparks.burst(V(p.x - sx * 2, p.y + 0.15, p.z - cz * 2), 4, { color: ORANGE, power: 5, speed: 3, up: 1, size: 0.16, life: 0.3, dir: V(-sx * 2, 0, -cz * 2) });
     if (!p.grounded || speed < 3) return;
     for (const s of [-1, 1]) {
       const hard = Math.max(0, p.lean * s * -1);
