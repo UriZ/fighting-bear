@@ -83,6 +83,8 @@ export const WHALE = {
   waveSpeed: 14, waveReach: 30, waveDamage: 12,
 };
 /** Lava under the ice. Open pools burn whoever steps in; cracks the mammoth stamps open cool off after `crack`. */
+/** A martian fuel tank going up: what it does to anything within `reach` metres (him only close up, and less). */
+export const TANK = { reach: 5.5, damage: 170, hurt: 10 };
 export const LAVA = { burn: 7, shove: 7, enemyDps: 45, crack: 6, crackR: 1.7 };
 /**
  * The woolly mammoth. He walks round at `ring`, then charges (`scrape` to get going, `charge` m/s for up to `rush`

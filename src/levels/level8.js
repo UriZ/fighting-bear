@@ -30,10 +30,22 @@ export const level8 = {
   ramps: [],
   arches: [],
   obstacles: [
-    // Red rocks to hide behind on Mars.
-    { x: -7, z: -1560, r: 1.7 }, { x: 8, z: -1578, r: 1.8 }, { x: 0, z: -1600, r: 1.6 },
-    { x: -9, z: -1660, r: 1.7 }, { x: 7, z: -1680, r: 1.6 }, { x: -2, z: -1700, r: 1.8 },
-    { x: 9, z: -1760, r: 1.6 }, { x: -8, z: -1772, r: 1.6 },
+    // Red rocks to hide behind on Mars, big and small. Hit one enough and it cracks, crumbles and breaks.
+    ...[
+      [-7, -1560, 1.7], [8, -1578, 1.8], [0, -1600, 1.6], [13, -1548, 1.1], [-13, -1590, 2.4], [4, -1622, 0.9],
+      [-9, -1660, 1.7], [7, -1680, 1.6], [-2, -1700, 1.8], [-14, -1688, 1.2], [12, -1738, 2.2],
+      [9, -1760, 1.6], [-8, -1772, 1.6], [3, -1803, 1.0], [-13, -1822, 2.6], [13, -1850, 1.4], [-5, -1880, 1.2], [10, -1905, 1.7],
+    ].map(([x, z, r]) => ({ x, z, r, h: 1.6 + r * 1.3, look: 'rock', hp: Math.round(60 + r * r * 40) })),
+    // The martian base, where he can reach it: glass domes, radio masts and fuel tanks that go up when broken.
+    { x: -13, z: -1640, r: 3, h: 3, look: 'dome', hp: 320 },
+    { x: 14, z: -1668, r: 2.6, h: 2.6, look: 'dome', hp: 280 },
+    { x: -13.5, z: -1728, r: 3.2, h: 3.2, look: 'dome', hp: 340 },
+    { x: 11, z: -1650, r: 0.6, h: 11, look: 'mast', hp: 120 },
+    { x: -11, z: -1708, r: 0.6, h: 13, look: 'mast', hp: 120 },
+    { x: 13, z: -1772, r: 0.6, h: 10, look: 'mast', hp: 120 },
+    { x: -9, z: -1652, r: 1.2, h: 2.6, look: 'tank', hp: 90 }, { x: -7.2, z: -1654, r: 1.2, h: 2.6, look: 'tank', hp: 90 },
+    { x: 9, z: -1712, r: 1.3, h: 2.8, look: 'tank', hp: 90 },
+    { x: -10, z: -1748, r: 1.2, h: 2.6, look: 'tank', hp: 90 },
   ],
   /** The asteroid belt: the tall ones to steer round, the low ones to climb over. Both sides are walled with rock. */
   belt: { from: ROUTE.belt[0], to: ROUTE.belt[1] },

@@ -1006,7 +1006,22 @@ export class GameView {
         this.breakIce(ev, 70, { spread: ev.r * 0.95, height: 0.4, size: 1.3, speed: 2, up: 4 });
         this.splash(ev, 2);
         break;
+      case 'blockHit': this.chipBlock(ev); break;
+      case 'tankBoom': {
+        const at = V(ev.x, ev.y + 1.6, ev.z);
+        this.explode(at, 2.2);
+        this.boom(at, 60, '#ff8a3c');
+        this.rings.add(ev.x, ev.y + 0.15, ev.z, 7, 0.55, '#ffb070');
+        this.shake = Math.max(this.shake, 1);
+        this.freeze = Math.max(this.freeze, 0.08);
+        a.play('boom');
+        break;
+      }
       case 'iceBreak': {
+        if (this.env.space && ev.look) {
+          this.breakBuilt(ev);
+          break;
+        }
         const big = ev.h > 5;
         this.breakIce(ev, big ? 90 : 45, { spread: ev.size * 0.45, height: ev.h * 0.8, size: big ? 2 : 0.8, speed: big ? 6 : 5, up: 6 });
         this.sparks.burst(V(ev.x, ev.y + ev.h * 0.4, ev.z), 30, { color: '#9fe8ff', power: 2.5, speed: 8, up: 4, size: 0.09, life: 0.7, spread: ev.size * 0.4 });
@@ -1025,12 +1040,54 @@ export class GameView {
     this.shake = Math.max(this.shake, 0.4);
     if (!ev.hits && !ev.ice) return;
     const at = V(ev.x, ev.y + 1.3, ev.z);
-    this.sparks.burst(at, 34, { color: ev.hits ? '#ffc27a' : '#9fe8ff', power: 4.5, speed: 11, up: 4, size: 0.09, life: 0.45, spread: 0.8, dir, drag: 2 });
+    this.sparks.burst(at, 34, { color: ev.hits ? '#ffc27a' : this.env.space ? '#ffb27a' : '#9fe8ff', power: 4.5, speed: 11, up: 4, size: 0.09, life: 0.45, spread: 0.8, dir, drag: 2 });
     this.sparks.burst(at, 3, { color: '#fff1d8', power: 2, speed: 0.5, size: 1.5, life: 0.14, gravity: 0 });
     if (ev.ice) this.env.shards.burst(ev.x, ev.y + 1, ev.z, 9, { spread: 0.7, height: 1, size: 0.3, speed: 5, up: 5 });
     this.freeze = Math.max(this.freeze, 0.09);
     this.shake = Math.max(this.shake, 0.95);
     if (!ev.hits) this.audio.play('hit');
+  }
+  /** A knock on a rock or a building on Mars: chips and dust, or glass and sparks. */
+  chipBlock(ev) {
+    if (!this.env.space) return;
+    const at = V(ev.x, ev.y + Math.min(ev.h, 3) * 0.6, ev.z);
+    if (ev.look === 'dome') {
+      this.sparks.burst(at, 18, { color: '#b6ffd8', power: 3, speed: 6, up: 3, size: 0.07, life: 0.5, spread: ev.r * 0.6 });
+    } else if (ev.look === 'mast' || ev.look === 'tank') {
+      this.sparks.burst(at, 22, { color: '#ffd27a', power: 4, speed: 8, up: 4, size: 0.07, life: 0.4, spread: 0.4 });
+    } else {
+      this.env.shards.burst(ev.x, ev.y + ev.h * 0.5, ev.z, 5 + Math.round((1 - ev.left) * 6), { spread: ev.r * 0.7, height: ev.h * 0.4, size: 0.22, speed: 4, up: 5 });
+      this.puffs.burst(at, 8, { color: '#c4673a', speed: 2.5, up: 2, size: 0.5, life: 0.9, gravity: 1, drag: 2, alpha: 0.45, grow: 1.6, spread: ev.r * 0.6 });
+    }
+  }
+  /** A rock or a building on Mars breaks. */
+  breakBuilt(ev) {
+    const at = V(ev.x, ev.y + ev.h * 0.4, ev.z), dust = { color: '#c4673a', speed: 4, up: 3, size: 1, life: 1.6, gravity: 0.8, drag: 1.6, alpha: 0.5, grow: 1.8, spread: ev.size * 0.5 };
+    if (ev.look === 'dome') {
+      // The glass bursts: a shower of green-white glitter, and the glow inside dies in a flash.
+      this.sparks.burst(at, 160, { color: '#c8ffe0', power: 3, speed: 9, up: 6, size: 0.1, life: 1.1, spread: ev.size * 0.45 });
+      this.sparks.burst(at, 50, { color: '#7dff4a', power: 5, speed: 6, up: 5, size: 0.12, life: 0.6, spread: ev.size * 0.3 });
+      this.sparks.burst(at, 4, { color: '#c8ffe0', power: 2.4, speed: 1, size: 3, life: 0.25, gravity: 0 });
+      this.puffs.burst(at, 16, dust);
+      this.audio.play('shatter');
+    } else if (ev.look === 'mast') {
+      // It topples in a shower of sparks.
+      for (let y = 1; y < ev.h; y += 2) this.sparks.burst(V(ev.x, ev.y + y, ev.z), 12, { color: '#ffd27a', power: 4, speed: 6, up: 2, size: 0.08, life: 0.6 });
+      this.env.shards.burst(ev.x, ev.y + 1, ev.z, 12, { spread: 0.6, height: ev.h * 0.7, size: 0.3, speed: 4, up: 3 });
+      this.puffs.burst(V(ev.x, ev.y + 0.5, ev.z), 10, dust);
+      this.audio.play('shatter');
+    } else if (ev.look === 'tank') {
+      this.env.shards.burst(ev.x, ev.y + 1, ev.z, 20, { spread: 1, height: 2, size: 0.35, speed: 9, up: 9 });
+    } else {
+      // A rock bursts into rubble and a cloud of red dust.
+      const big = ev.size > 3.5;
+      this.env.shards.burst(ev.x, ev.y + 0.3, ev.z, big ? 70 : 40, { spread: ev.size * 0.45, height: ev.h * 0.8, size: big ? 1.1 : 0.7, speed: 5, up: 6 });
+      this.puffs.burst(V(ev.x, ev.y + 0.6, ev.z), big ? 34 : 22, dust);
+      this.sparks.burst(at, 20, { color: '#ffb27a', power: 2.5, speed: 7, up: 4, size: 0.08, life: 0.5, spread: ev.size * 0.4 });
+      this.audio.play('shatter');
+    }
+    this.shake = Math.max(this.shake, 0.7);
+    this.freeze = Math.max(this.freeze, 0.05);
   }
   breakIce(ev, n, opts) {
     if (this.env.deep) this.fizz(V(ev.x, (ev.y ?? 0) + 5, ev.z), 80, { spread: 2, speed: 5, size: 0.34 });

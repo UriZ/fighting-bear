@@ -86,7 +86,8 @@ function buildSlope(level) {
 function buildOcean(level) {
   const rng = createRng(57);
   const place = (o) => ({ ...o, x: o.x + courseX(level, o.z) });
-  const blocks = level.obstacles.map((o) => ({ ...place(o), kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.4 + rng() * 1.2, hp: ICE.coverHp, y: -0.6 }));
+  // A block can bring its own height and toughness (rocks and buildings on Mars); otherwise it's a block of ice.
+  const blocks = level.obstacles.map((o) => ({ ...place(o), kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: o.h ?? 2.4 + rng() * 1.2, hp: o.hp ?? ICE.coverHp, y: -0.6 }));
   const berg = (o, h) => blocks.push({ ...o, kind: 'berg', w: o.r * 2.3, d: o.r * 2.3, h, hp: Math.round(o.r * ICE.bergHpPerMetre), y: -1 });
   for (const o of level.bergs) berg(place(o), o.h ?? 5 + rng() * 5);
   for (let z = -16; z > level.rideEnd - 4; z -= 11 + rng() * 9)

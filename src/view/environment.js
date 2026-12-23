@@ -459,10 +459,11 @@ function createBergs(level) {
 
 /** Tumbling ice chunks for everything that breaks. */
 export class Shards {
-  constructor(max = 340) {
+  /** Ice by default; `look` makes them something else (red rock on Mars). */
+  constructor(max = 340, look = { color: '#a9dbe6', roughness: 0.35, emissive: '#1d6b80', emissiveIntensity: 0.35 }) {
     this.max = max;
     this.list = [];
-    const mat = new THREE.MeshStandardMaterial({ color: '#a9dbe6', roughness: 0.35, flatShading: true, emissive: '#1d6b80', emissiveIntensity: 0.35 });
+    const mat = new THREE.MeshStandardMaterial({ flatShading: true, ...look });
     this.mesh = new THREE.InstancedMesh(bergGeometry(createRng(9), 1, 0.8, 0.8, 0.6), mat, max);
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;

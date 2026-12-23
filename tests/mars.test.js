@@ -184,3 +184,55 @@ describe('martian guns', () => {
     expect(run(s, 6).some((e) => e.type === 'bolt')).toBe(false);
   });
 });
+
+describe('breaking things on Mars', () => {
+  const onMars = () => {
+    const s = new Sim(level8, { seed: 4 });
+    s.level.spawns = [];
+    s.pickups = s.pickups.filter((o) => !o.board);
+    s.placePlayer(level8.encounters[0].checkpoint);
+    run(s, 0.2);
+    s.enemies = [];
+    s.player.invuln = 1e9;
+    return s;
+  };
+  it('has plenty of rocks and base buildings, all where he can reach them', () => {
+    const s = onMars();
+    const mars = s.level.obstacles.filter((o) => o.look);
+    expect(mars.filter((o) => o.look === 'rock').length).toBeGreaterThan(14);
+    for (const look of ['dome', 'mast', 'tank']) expect(mars.some((o) => o.look === look), look).toBe(true);
+    for (const o of mars) expect(Math.abs(o.x) - o.r, `${o.look} at ${o.z}`).toBeLessThan(level8.halfWidth);
+    // Bigger rocks take more hitting.
+    const rocks = mars.filter((o) => o.look === 'rock').sort((a, b) => a.r - b.r);
+    expect(rocks.at(-1).hp).toBeGreaterThan(rocks[0].hp * 2);
+  });
+  it('a rock clawed enough chips, then breaks', () => {
+    const s = onMars();
+    const rock = s.level.obstacles.find((o) => o.look === 'rock' && o.z < -1550 && o.z > -1570);
+    s.placePlayer({ x: rock.x, z: rock.z + rock.r + 1.2 });
+    const ev = run(s, 12, (q) => ({ ...NO_INPUT, claw: true, aimX: rock.x, aimZ: rock.z }));
+    expect(ev.some((e) => e.type === 'blockHit' && e.id === rock.id)).toBe(true);
+    expect(ev.some((e) => e.type === 'iceBreak' && e.id === rock.id && e.look === 'rock')).toBe(true);
+    expect(s.level.obstacles.includes(rock)).toBe(false);
+  });
+  it('a fuel tank blows up the martians round it, and not him from a safe distance', () => {
+    const s = onMars();
+    const tank = s.level.obstacles.find((o) => o.look === 'tank');
+    s.spawn({ type: 'wolf', skin: 'martian', x: tank.x + 2.5, z: tank.z });
+    s.player.invuln = 0;
+    s.placePlayer({ x: tank.x + 12, z: tank.z });
+    const hp = s.player.hp;
+    s.damageBlock(tank, 1e4);
+    const ev = s.drainEvents();
+    expect(ev.some((e) => e.type === 'tankBoom')).toBe(true);
+    expect(s.enemies[0].hp).toBeLessThanOrEqual(0);
+    expect(s.player.hp).toBe(hp);
+  });
+  it('a tank going up sets off the one beside it', () => {
+    const s = onMars();
+    const [a, b] = s.level.obstacles.filter((o) => o.look === 'tank' && o.z > -1660 && o.z < -1645);
+    s.damageBlock(a, 1e4);
+    expect(s.drainEvents().filter((e) => e.type === 'tankBoom')).toHaveLength(2);
+    expect(s.level.obstacles.includes(b)).toBe(false);
+  });
+});

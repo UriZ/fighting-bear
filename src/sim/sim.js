@@ -1,6 +1,6 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
 import { SWIM_Y, buildWorld, floeAt, halfAt, pushOut, rayHit, surfaceAt } from './world.js';
-import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, SUB, WEAPONS, WHALE } from './tuning.js';
+import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, SUB, TANK, WEAPONS, WHALE } from './tuning.js';
 import { diveRange, updateDepth } from './dive.js';
 import { mount, updateRide } from './ride.js';
 import { bodyDist } from './seabeasts.js';
@@ -291,10 +291,27 @@ export class Sim {
   damageBlock(block, amount, loot = true) {
     if (block.hp <= 0) return;
     block.hp -= amount;
-    if (block.hp > 0) return;
+    if (block.hp > 0) {
+      // Chips fly off it with every real knock (a beam's steady burn adds up to one now and then).
+      block.chip = (block.chip ?? 0) + amount;
+      if (block.chip >= 12) {
+        block.chip = 0;
+        this.emit('blockHit', { id: block.id, x: block.x, y: block.y ?? 0, z: block.z, r: block.r, h: block.h, look: block.look, left: block.hp / block.maxHp });
+      }
+      return;
+    }
     block.hp = 0;
     this.level.obstacles = this.level.obstacles.filter((o) => o !== block);
-    this.emit('iceBreak', { id: block.id, x: block.x, y: block.y ?? 0, z: block.z, size: block.w, h: block.h });
+    this.emit('iceBreak', { id: block.id, x: block.x, y: block.y ?? 0, z: block.z, size: block.w, h: block.h, look: block.look });
+    // A fuel tank goes up, and takes any martians near it with it.
+    if (block.look === 'tank') {
+      for (const e of this.enemies) if (Math.hypot(e.x - block.x, e.z - block.z) < TANK.reach + e.r) this.damage(e, TANK.damage);
+      const p = this.player;
+      if (Math.hypot(p.x - block.x, p.z - block.z) < TANK.reach * 0.6) this.hurtPlayer(TANK.hurt, block);
+      this.emit('tankBoom', { x: block.x, y: block.y ?? 0, z: block.z });
+      // And whatever stands close by takes the blast: the tank next to it goes up too.
+      for (const o of [...this.level.obstacles]) if (Math.hypot(o.x - block.x, o.z - block.z) < TANK.reach * 0.6 + o.r) this.damageBlock(o, TANK.damage);
+    }
     // Something was frozen inside the cover blocks.
     if (loot && block.kind === 'cover') this.fish.push({ id: this.nextId++, x: block.x, y: (block.y ?? 0) + 1.5, z: block.z, t: 0 });
   }

@@ -401,6 +401,62 @@ function createBase(level, rng) {
   return { group: g, blink, dish };
 }
 
+// ── The base, where he can smash it ──────────────────────────────────────
+/** Materials shared by the base's buildings. */
+function buildingKit() {
+  return {
+    metal: new THREE.MeshStandardMaterial({ color: '#b9c2cc', roughness: 0.3, metalness: 0.85 }),
+    dark: new THREE.MeshStandardMaterial({ color: '#3a3f48', roughness: 0.5, metalness: 0.6 }),
+    stripe: new THREE.MeshStandardMaterial({ color: '#e8b43a', roughness: 0.5, metalness: 0.2 }),
+    glow: new THREE.MeshStandardMaterial({ color: '#9dff7a', emissive: '#7dff4a', emissiveIntensity: 5 }),
+    red: new THREE.MeshStandardMaterial({ color: '#ff4a3a', emissive: '#ff2a1a', emissiveIntensity: 4 }),
+  };
+}
+/** A dome of green glass on a metal rim, a radio mast with a red light, or a striped fuel tank. */
+function createBuilding(o, kit) {
+  const g = new THREE.Group();
+  if (o.look === 'dome') {
+    const glass = new THREE.Mesh(new THREE.SphereGeometry(o.r, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#7cf2b0', emissive: '#2bdc8a', emissiveIntensity: 0.9, roughness: 0.1, transparent: true, opacity: 0.55 }));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(o.r, 0.22, 8, 36), kit.metal);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.15;
+    // Ribs over the glass, and a green glow inside.
+    for (let i = 0; i < 4; i++) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(o.r * 1.005, 0.06, 6, 30, Math.PI), kit.metal);
+      rib.rotation.y = (i / 4) * Math.PI;
+      g.add(rib);
+    }
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 0.25, o.r * 0.32, o.r * 0.7, 12), kit.glow);
+    core.position.y = o.r * 0.35;
+    g.add(glass, rim, core);
+    g.userData.glass = glass;
+  } else if (o.look === 'mast') {
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.32, o.h, 6), kit.metal);
+    mast.position.y = o.h / 2;
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.5, 8), kit.dark);
+    foot.position.y = 0.25;
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), kit.red);
+    tip.position.y = o.h + 0.2;
+    for (const y of [0.45, 0.7]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.4 - y, 0.06, 0.06), kit.metal);
+      bar.position.y = o.h * y;
+      g.add(bar);
+    }
+    g.add(mast, foot, tip);
+  } else {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 0.85, o.r * 0.85, o.h * 0.8, 16), kit.metal);
+    body.position.y = o.h * 0.45;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(o.r * 0.85, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), kit.metal);
+    cap.position.y = o.h * 0.85;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 0.87, o.r * 0.87, o.h * 0.14, 16), kit.stripe);
+    band.position.y = o.h * 0.45;
+    const light = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 0.88, o.r * 0.88, 0.08, 16), kit.glow);
+    light.position.y = o.h * 0.68;
+    g.add(body, cap, band, light);
+  }
+  return g;
+}
+
 // ── Warp streaks ──────────────────────────────────────────────────────────
 function createStreaks(rng) {
   const n = 700, pos = new Float32Array(n * 6), seeds = [];
@@ -449,9 +505,10 @@ export function createSpace(scene, source) {
   marsWorld.add(pools.group);
 
   // The asteroids and the red boulders: the sim's blocks.
-  const shards = new Shards();
+  // What breaks here is red rock.
+  const shards = new Shards(340, { color: '#a4502e', roughness: 0.95 });
   root.add(shards.mesh);
-  const asteroid = rockMaterial('#6f665e'), boulder = rockMaterial('#9c4a2a');
+  const asteroid = rockMaterial('#6f665e'), boulder = rockMaterial('#9c4a2a'), kit = buildingKit();
   const blocks = new Map(), tumbling = [];
   for (const o of level.obstacles) {
     let mesh;
@@ -459,12 +516,13 @@ export function createSpace(scene, source) {
       mesh = createAsteroid({ ...o, h: Math.min(o.h, 34) }, rng, asteroid);
       tumbling.push(mesh);
     } else {
-      mesh = new THREE.Mesh(strata(bergGeometry(rng, o.w, o.h * 0.8, o.d, 0.6), o.z), boulder);
-      mesh.position.set(o.x, Math.max(0.2, landHeight(level, o.x, o.z)) - 0.3, o.z);
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh = o.look === 'dome' || o.look === 'mast' || o.look === 'tank' ? createBuilding(o, kit) : new THREE.Mesh(strata(bergGeometry(rng, o.w, o.h * 0.8, o.d, 0.6), o.z), boulder);
+      mesh.position.set(o.x, Math.max(0.2, landHeight(level, o.x, o.z)) - (o.look === 'rock' || !o.look ? 0.3 : 0.05), o.z);
+      mesh.rotation.y = rng() * 6;
+      mesh.traverse((q) => (q.castShadow = q.receiveShadow = true));
     }
     root.add(mesh);
-    blocks.set(o.id, { mesh, x: o.x, z: o.z, shake: 0, hp: o.maxHp });
+    blocks.set(o.id, { mesh, x: o.x, z: o.z, y: mesh.position.y, shake: 0, hp: o.maxHp, maxHp: o.maxHp, look: o.look ?? 'rock', tilt: [rng() - 0.5, rng() - 0.5] });
   }
   // The rest of the belt, out of reach on either side, above and below.
   const [b0, b1] = ROUTE.belt;
@@ -515,7 +573,17 @@ export function createSpace(scene, source) {
         if (q.hp < b.hp) b.shake = 1;
         b.hp = q.hp;
         b.shake = Math.max(0, b.shake - dt * 5);
-        b.mesh.position.x = b.x + (Math.random() - 0.5) * b.shake * 0.1;
+        b.mesh.position.x = b.x + (Math.random() - 0.5) * b.shake * (b.look === 'mast' ? 0.25 : 0.1);
+        // The more it's hit, the more it crumbles: a rock wears down and leans, a building sags and lists.
+        const worn = 1 - b.hp / b.maxHp;
+        if (b.look === 'rock') {
+          b.mesh.scale.set(1 - worn * 0.22, 1 - worn * 0.4, 1 - worn * 0.22);
+          b.mesh.rotation.x = b.tilt[0] * worn * 0.5;
+          b.mesh.rotation.z = b.tilt[1] * worn * 0.5;
+        } else if (b.look === 'mast') {
+          b.mesh.rotation.x = b.tilt[0] * worn * 0.35;
+          b.mesh.rotation.z = b.tilt[1] * worn * 0.35;
+        } else if (b.mesh.userData.glass) b.mesh.userData.glass.material.opacity = 0.55 - worn * 0.25;
       }
       pools.sync(world);
       shards.update(dt, world);
