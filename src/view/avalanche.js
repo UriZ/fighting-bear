@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { NOISE, bergGeometry, iceMaterial } from './environment.js';
 import { shared } from './materials.js';
-import { SURF, alongCrest, snowHeight, courseX, crestZ, wavePoint, waveSize } from '../sim/slope.js';
+import { SURF, alongCrest, crestDist, snowHeight, courseX, crestZ, wavePoint, waveSize } from '../sim/slope.js';
 import { AVA } from '../sim/avalanche.js';
 import { createRng } from '../sim/math.js';
 
@@ -223,30 +223,22 @@ export class AvalancheView {
     if (this.surf) this.level = sim.level;
     const a = sim.avalanche, L = this.level, p = sim.player;
     const on = !!a;
-    this.group.visible = on;
+    // On the wave the break is the lip itself, and the spray: lumps of foam along it looked like popcorn.
+    this.group.visible = on && !this.surf;
     this.lookBack = Math.max(0, (this.lookBack ?? 0) - dt);
     this.lookCd = Math.max(0, (this.lookCd ?? 0) - dt);
     if (on) {
       const z0 = a.z, mid = courseX(L, z0), moving = a.on ? 1 : damp(this.still ?? 1, 0, 1, dt);
       this.still = moving;
       for (const m of this.billows) {
-        const u = m.userData;
-        let x = courseX(L, z0) + u.u, z = z0 + u.back;
-        // On the wave the break runs along the crest, slanting away ahead to his right.
-        if (this.surf) [x, z] = wavePoint(L, alongCrest(L, p.x, p.z) + u.u, SURF.lip - u.back);
+        const u = m.userData, z = z0 + u.back, x = courseX(L, z) + u.u;
         const ground = snowHeight(L, x, z);
         const boil = Math.sin(t * 1.3 * u.spin * 6 + u.ph) * 0.12;
         // White water is a low churning mass under a cloud of mist, not a cliff: flatter, and squashed down.
         const low = this.surf ? 0.35 : 1;
         m.position.set(x, ground + u.r * 0.55 * low + u.lift * low * (0.8 + 0.2 * Math.sin(t * 0.7 + u.ph)), z);
         m.scale.setScalar(u.r * (1 + boil) * (0.35 + 0.65 * moving));
-        // On the wave only the near rows: a churning band where the lip lands, not a cliff of foam over the crest.
-        if (this.surf) {
-          // As big as the wave is: it dwindles to nothing in the shallows.
-          m.scale.multiplyScalar(0.55 * clamp(waveSize(L, crestZ(L)) / 30, 0.05, 1));
-          m.scale.y *= 0.6;
-          m.visible = u.back < 12;
-        }
+
         m.rotation.x -= dt * u.spin * (a.v ?? AVA.base) * 0.5 * moving;
       }
       if (moving > 0.05) {
@@ -254,18 +246,23 @@ export class AvalancheView {
         // Few: hundreds of these stacked up hide the wall in a flat white fog.
         for (let i = 0; i < 2; i++) {
           if (Math.random() < 0.4) continue;
-          const u = (Math.random() - 0.5) * WIDE * 0.8, x = mid + u, z = z0 - 1;
+          const u = (Math.random() - 0.5) * WIDE * 0.8;
+          // (On the wave, along the slanting line where the lip comes down.)
+          const [x, z] = this.surf ? wavePoint(L, alongCrest(L, p.x, p.z) + u, SURF.lip + 1) : [mid + u, z0 - 1];
           view.puffs.burst(V(x, snowHeight(L, x, z) + 1 + Math.random() * 4, z), 1, { color: '#f2f7fb', speed: 2, up: 4, size: 2.4, life: 1.3, gravity: -0.5, drag: 0.5, alpha: 0.35, grow: 1.8, dir: V(0, 2, -(a.v ?? AVA.base) * 1.1) });
         }
         // The cloud off its top races on ahead of it, over the camera and past him.
-        const near = 1 - smoothstep(a.z - p.z, 14, 60);
+        const near = 1 - smoothstep(this.surf ? crestDist(L, p.x, p.z) - SURF.lip : a.z - p.z, 14, 60);
         for (let i = 0; i < (Math.random() < 0.25 + near * 0.6 ? 1 : 0); i++) {
-          const x = p.x + (Math.random() - 0.5) * 36, z = z0 - Math.random() * 6;
+          const [x, z] = this.surf
+            ? wavePoint(L, alongCrest(L, p.x, p.z) + (Math.random() - 0.5) * 36, SURF.lip + Math.random() * 6)
+            : [p.x + (Math.random() - 0.5) * 36, z0 - Math.random() * 6];
           view.puffs.burst(V(x, snowHeight(L, x, z) + 6 + Math.random() * 10, z), 1, { color: '#eef3f8', speed: 1, size: 4 + Math.random() * 3, life: 2.2, gravity: 1.5, drag: 0, alpha: 0.12 + near * 0.16, grow: 1.5, dir: V((Math.random() - 0.5) * 3, -1, -(a.v ?? AVA.base) * 1.75) });
         }
         if (!this.surf && Math.random() < 0.6) view.env.shards.burst(mid + (Math.random() - 0.5) * 40, snowHeight(L, mid, z0) + 3, z0 - 2, 2, { spread: 6, height: 2, size: 0.5, speed: 10, up: 7 });
         // The closer it is, the more the world shakes.
-        const gap = a.z - p.z;
+        // (On the wave, how far down the face from where the lip lands, made about as far as it used to be.)
+        const gap = this.surf ? (crestDist(L, p.x, p.z) - SURF.lip) * 2 : a.z - p.z;
         view.shake = Math.max(view.shake, 0.18 + 0.75 * (1 - smoothstep(gap, 8, 45)));
         this.rumbleT = (this.rumbleT ?? 0) - dt;
         if (this.rumbleT <= 0) {
