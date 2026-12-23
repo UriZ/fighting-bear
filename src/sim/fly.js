@@ -2,7 +2,7 @@
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { courseX, laneHalf, seaHeight } from './sea.js';
 import { landHeight } from './world.js';
-import { FLY, PLAYER, RIDE, takeoffTime } from './tuning.js';
+import { CATCH, FLY, PLAYER, RIDE, takeoffTime } from './tuning.js';
 import { bounce } from './ride.js';
 import { stowGuns } from './guns.js';
 
@@ -15,9 +15,89 @@ export const launchRise = (k) => {
   return x * x * (3 - 2 * x);
 };
 
+const smoother = (x) => {
+  const t = clamp(x, 0, 1);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+};
+/** Where the catch is at, `t` seconds in: 'in', 'drop', 'grab', 'hold' or 'done', and how far through it (0-1). */
+export function catchPhase(t) {
+  let at = t;
+  for (const [name, len] of [['in', CATCH.flyIn], ['drop', CATCH.drop], ['grab', CATCH.grab], ['hold', CATCH.hold]]) {
+    if (at < len) return { name, k: at / len };
+    at -= len;
+  }
+  return { name: 'done', k: 1 };
+}
+
+/**
+ * Coming in to land on Mars: the controls are the rocket's now. It slows to a stop over the tower as it climbs and
+ * flips upright, drops tail first with its engine burning to a stop between the tower's arms, which close on it,
+ * and then he climbs down.
+ */
+function updateCatch(sim, dt) {
+  const p = sim.player, L = sim.level, c = p.catching, C = L.catch;
+  const ground = landHeight(L, C.x, C.z);
+  c.t += dt;
+  const ph = catchPhase(c.t), k = ph.k;
+  const was = { x: p.x, y: p.y, z: p.z };
+  if (ph.name === 'in') {
+    // Slowing evenly to a stop right over the tower: it covers half what it would have at full speed.
+    p.z = c.z0 + c.vz0 * CATCH.flyIn * (k - (k * k) / 2);
+    p.x = c.x0 + (C.x - c.x0) * smoother(k);
+    p.y = c.y0 + (ground + CATCH.high - c.y0) * smoother(k);
+    c.upright = smoother((k - 0.45) / 0.55);
+  } else if (ph.name === 'drop') {
+    // A fall, then the burn that stops it dead with its tail just above where the arms will close.
+    [p.x, p.z] = [C.x, C.z];
+    p.y = ground + CATCH.high - (CATCH.high - CATCH.hang) * smoother(k);
+    c.upright = 1;
+    c.burn = k > 0.35 ? 1 : 0.3;
+  } else {
+    [p.x, p.z] = [C.x, C.z];
+    // Caught: it drops onto the arms and bobs once.
+    const dip = ph.name === 'grab' ? Math.sin(k * Math.PI) * 0.35 : 0;
+    p.y = ground + CATCH.hang - dip;
+    c.upright = 1;
+    c.burn = ph.name === 'grab' ? 0.2 * (1 - k) : 0;
+    if (ph.name === 'grab' && !c.caught && k > 0.4) {
+      c.caught = true;
+      sim.emit('caught', { x: C.x, y: p.y, z: C.z });
+    }
+  }
+  p.vx = (p.x - was.x) / dt;
+  p.vy = (p.y - was.y) / dt;
+  p.vz = (p.z - was.z) / dt;
+  p.heading = Math.PI;
+  p.yaw = p.heading;
+  p.pitch = 0;
+  p.lean += -p.lean * (1 - Math.exp(-6 * dt));
+  p.invuln = Math.max(p.invuln, 0.5);
+  p.grounded = false;
+  if (ph.name === 'done') {
+    // Down the tower's ladder, and onto Mars beside it.
+    sim.level.caughtRocket = { x: C.x, y: p.y, z: C.z };
+    Object.assign(p, { riding: false, flying: false, landing: false, catching: null, vx: 0, vy: 0, vz: 0, grounded: true });
+    p.x = C.x + C.tower - 1.6;
+    p.z = C.z - 2.6;
+    p.y = landHeight(L, p.x, p.z);
+    stowGuns(sim);
+    sim.emit('dismount', { x: p.x, z: p.z, caught: true });
+  }
+}
+
 /** One step in the air, or on the water before take-off and after landing. */
 export function updateFlight(sim, dt, input) {
   const p = sim.player, L = sim.level;
+  if (p.catching) return updateCatch(sim, dt);
+  // Over Mars, once he's close enough to the tower to slow to a stop over it, the rocket comes in to be caught.
+  if (L.catch && p.takeoff >= takeoffTime(L) && !p.loop && !(p.roll > 0) && p.z < L.catch.z - (p.vz * CATCH.flyIn) / 2 && p.z > L.catch.z) {
+    // Its speed in: just what brings it to a stop right over the tower.
+    p.catching = { t: 0, x0: p.x, y0: p.y, z0: p.z, vz0: (-2 * (p.z - L.catch.z)) / CATCH.flyIn, upright: 0, burn: 0, caught: false };
+    p.boost = 0;
+    p.landing = true;
+    sim.emit('catchStart', { x: L.catch.x, z: L.catch.z });
+    return updateCatch(sim, dt);
+  }
   const mx = clamp(input.moveX, -1, 1), up = clamp(-input.moveZ + (input.rise ?? 0), -1, 1);
   const arena = sim.active ? sim.encounter.arena : null;
   const was = p.heading, T = takeoffTime(L);
@@ -147,7 +227,7 @@ export function updateFlight(sim, dt, input) {
   const wet = !L.space && !p.grounded && p.y - floor < 0.12;
   if (wet && !p.wet) sim.emit('dip', { x: p.x, z: p.z, speed: Math.hypot(p.vx, p.vz) });
   p.wet = wet;
-  if (!p.landing && !arena && p.z < L.rideEnd + FLY.approach && !p.loop) p.landing = true;
+  if (!L.catch && !p.landing && !arena && p.z < L.rideEnd + FLY.approach && !p.loop) p.landing = true;
 
   // Pillars of ice taller than he is: he bounces off.
   for (const b of L.obstacles) {

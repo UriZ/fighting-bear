@@ -33,7 +33,7 @@ import { CUBS, TURN, facing, reunion } from '../reunion.js';
 import { TURRET_ARC } from '../sim/guns.js';
 import { BirdView, FlyfishView, PLANE_LIFT, Scarf, createHelmet, createSeaplane, spinProp } from './sky.js';
 import { GUST } from '../sim/tuning.js';
-import { MARS_FOG, createSpace } from './space.js';
+import { MARS_FOG, armHeight, createSpace } from './space.js';
 import { SKINS } from './martians.js';
 import { ROCKET_TAIL, createRocket } from './rocket.js';
 import { landHeight } from '../sim/world.js';
@@ -542,6 +542,16 @@ export class GameView {
       const r = this.plane;
       return { pos: r.localToWorld(V(1.7, 2.0, 2.6)), look: r.localToWorld(V(0, 1.0, -5)), snap: true };
     }
+    if (p.catching) {
+      // The catch: from out on the plain, low, looking up at the tower as the rocket flips, drops on its flame and is
+      // caught in the arms.
+      const C = this.world.catch, c = p.catching, ground = landHeight(this.world, C.x, C.z);
+      const k = THREE.MathUtils.smoothstep(c.t, 0, 2.2);
+      const shot = V(C.x - 24, ground + 4.5, C.z - 30), aim = V(C.x + 1, Math.max(ground + 9, p.y + 4), C.z);
+      pos.lerp(shot, k);
+      look.lerp(aim, k);
+      return { pos, look };
+    }
     if (stand > 0) {
       // Lift-off: low by the pad, looking up as the rocket climbs past, then round behind it as it tips over.
       const ground = Math.max(0.6, landHeight(this.world, p.x, p.z));
@@ -732,7 +742,7 @@ export class GameView {
         a.play('crack');
         break;
       case 'board': if (this.space) { a.play('pickup'); break; } if (this.flier) { hud.banner('Sea plane!', 'Hold on to your helmet'); this.splash(at, 0.8, 30); a.play('pickup'); break; } hud.banner('Ride!', this.jet ? 'Weave between the icebergs and hit the ramps' : 'Steer left and right. Off a jump, hold a direction to do a trick'); this.snowKick(at, 40); a.play('pickup'); break;
-      case 'dismount': if (this.space) { this.dust(at, 60); this.dropBoard = { x: p.x - 5, z: p.z + 7 }; hud.banner('Mars!', 'The cubs are past the martian base. Go get them'); break; } this.snowKick(at, 60); this.dropBoard = this.flier ? { x: p.x - 4, z: p.z + 6 } : { x: p.x + 1.6, z: p.z + 0.5 }; break;
+      case 'dismount': if (this.space) { this.dust(at, 60); this.dropBoard = this.world.caughtRocket ? { ...this.world.caughtRocket, caught: true } : { x: p.x - 5, z: p.z + 7 }; hud.banner('Mars!', 'The cubs are past the martian base. Go get them'); break; } this.snowKick(at, 60); this.dropBoard = this.flier ? { x: p.x - 4, z: p.z + 6 } : { x: p.x + 1.6, z: p.z + 0.5 }; break;
       case 'countdown': if (ev.n) { hud.banner(`${ev.n}`, ev.n === 3 ? 'Strap in. Next stop: Mars' : ev.n === 1 ? 'Main engines on' : ''); a.play('count'); if (ev.n === 1) a.play('ignite'); } else { hud.banner('LIFT-OFF!', 'Up and down to climb and dive, Space to loop the loop'); a.play('liftoff'); this.shake = Math.max(this.shake, 1.6); this.boom(V(p.x, p.y + 1, p.z), 3, '#ffb060'); } break;
       case 'takeoff': if (this.space) { a.play('swoosh'); break; } hud.banner('Up we go!', 'Up and down to climb and dive. Space to loop the loop'); this.splash(at, 1.2, 60); a.play('takeoff'); break;
       case 'splashdown': if (this.space) { this.dust(at, 120); a.play('slam'); this.shake = Math.max(this.shake, 0.8); hud.trick('Touchdown!', 0); break; } this.splash(at, 1.4, 80); a.play('splash'); this.shake = Math.max(this.shake, 0.4); break;
@@ -1007,6 +1017,16 @@ export class GameView {
         this.splash(ev, 2);
         break;
       case 'blockHit': this.chipBlock(ev); break;
+      case 'catchStart': hud.banner('Landing', 'The tower will catch you'); this.audio.play('launch'); break;
+      case 'caught': {
+        // The arms bite on the hull: a clang, sparks off the pads, and the whole tower shudders.
+        for (const s of [-1, 1]) this.sparks.burst(V(ev.x, armHeight(landHeight(this.world, ev.x, ev.z)), ev.z + s * 1), 40, { color: '#ffd27a', power: 5, speed: 9, up: 3, size: 0.09, life: 0.6, spread: 0.4 });
+        this.shake = Math.max(this.shake, 1);
+        this.freeze = Math.max(this.freeze, 0.08);
+        this.audio.play('slam');
+        hud.banner('Caught!', 'Welcome to Mars');
+        break;
+      }
       case 'tankBoom': {
         const at = V(ev.x, ev.y + 1.6, ev.z);
         this.explode(at, 2.2);
@@ -1636,7 +1656,7 @@ export class GameView {
     if (Math.random() < 0.9) this.sparks.burst(tail, 1 + Math.round(power * 3), { color: Math.random() < 0.5 ? '#ffb04a' : '#ff6a2a', power: 4, speed: 3, size: 0.14, life: 0.25, gravity: 0, spread: 0.3, dir: back.clone().multiplyScalar(12) });
     const ground = Math.max(0.3, landHeight(this.world, p.x, p.z));
     const low = tail.y - ground;
-    if (p.takeoff < takeoffTime(this.world) && low < 14) {
+    if ((p.takeoff < takeoffTime(this.world) || (p.catching?.burn ?? 0) > 0.5) && low < 14) {
       // Fire blasting out sideways from under the pad, then clouds of steam rolling after it.
       const near = 1 - low / 14;
       for (let i = 0; i < Math.round(near * 5 * power); i++) {
@@ -1664,7 +1684,7 @@ export class GameView {
     const roll = p.roll ? p.rollDir * Math.PI * 2 * THREE.MathUtils.smootherstep(p.roll, 0, 1) : 0;
     const bank = THREE.MathUtils.clamp(p.lean, -1, 1) * (p.grounded ? 0.08 : 0.75);
     // The rocket stands on its tail on the pad and tips over into level flight as it climbs.
-    const up = this.space ? this.standing(p) : 0;
+    const up = this.space ? (p.catching ? p.catching.upright : this.standing(p)) : 0;
     this.pitchV = damp(this.pitchV ?? 0, -(p.pitch ?? 0) * 0.9 * (this.space && p.takeoff < takeoffTime(this.world) ? 0.15 : 1), 8, dt);
     const base = _qa.setFromEuler(_e.set(this.pitchV + (p.flip ?? 0) - up * Math.PI / 2, p.heading, -bank + roll, 'YXZ')).clone();
     // Turn about the middle of the plane, not about its floats.
@@ -1676,7 +1696,7 @@ export class GameView {
     plane.position.copy(foot);
     plane.quaternion.copy(base);
     const T = takeoffTime(this.world);
-    const power = this.space && p.takeoff < T ? (p.takeoff < LAUNCH.lift ? 0.1 + (p.takeoff / LAUNCH.lift) * 0.4 : 1.2) : p.takeoff < T ? 0.25 + (p.takeoff / T) * 0.65 : p.landing && p.grounded ? 0.3 : p.boost > 0 ? 1 : 0.85;
+    const power = p.catching ? 0.15 + p.catching.burn * 1.35 : this.space && p.takeoff < T ? (p.takeoff < LAUNCH.lift ? 0.1 + (p.takeoff / LAUNCH.lift) * 0.4 : 1.2) : p.takeoff < T ? 0.25 + (p.takeoff / T) * 0.65 : p.landing && p.grounded ? 0.3 : p.boost > 0 ? 1 : 0.85;
     spinProp(plane, this.space && p.boost > 0 ? 1.4 : power, dt);
     this.aimTurret(sim, plane, dt);
     if (this.space) {
@@ -1937,7 +1957,13 @@ export class GameView {
       }
     if (this.dropBoard && !sim.player.riding) {
       const { x, z } = this.dropBoard;
-      if (this.space) {
+      if (this.space && this.dropBoard.caught) {
+        // Left hanging in the tower's arms, just as it was caught.
+        this.board.quaternion.setFromEuler(_e.set(-Math.PI / 2, Math.PI, 0, 'YXZ'));
+        const mid = V(x, this.dropBoard.y + PLANE_LIFT + 0.6 + ROCKET_TAIL - 1.2, z);
+        this.board.position.copy(_q.set(0, -0.6, 0).applyQuaternion(this.board.quaternion).add(mid));
+        spinProp(this.board, 0, 1 / 60);
+      } else if (this.space) {
         // Parked where it came down, standing on its fins again.
         this.board.position.set(x, Math.max(0.2, landHeight(this.world, x, z)) + ROCKET_TAIL + 0.2, z);
         this.board.rotation.set(-Math.PI / 2, 0.6, 0, 'YXZ');

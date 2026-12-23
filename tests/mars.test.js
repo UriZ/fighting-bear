@@ -3,7 +3,7 @@ import { ROUTE, level8 } from '../src/levels/level8.js';
 import { LEVELS } from '../src/levels/index.js';
 import { botInput } from '../src/sim/bot.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
-import { FLY, takeoffTime } from '../src/sim/tuning.js';
+import { CATCH, FLY, takeoffTime } from '../src/sim/tuning.js';
 import { LAUNCH, launchRise } from '../src/sim/fly.js';
 import { buildWorld, landHeight, surfaceAt } from '../src/sim/world.js';
 import { trip } from '../src/view/space.js';
@@ -268,5 +268,62 @@ describe('the lie of the land on Mars', () => {
     expect(flat(-1505)).toBeLessThan(0.8);
     for (const e of level8.encounters) expect(flat(e.gateZ), e.id).toBeLessThan(0.8);
     expect(flat(level8.home.z)).toBeLessThan(0.8);
+  });
+});
+
+describe('the catch on Mars', () => {
+  /** Flying over Mars just before the tower, the launch long done. */
+  const coming = () => {
+    const s = new Sim(level8, { seed: 2 });
+    s.level.spawns = [];
+    s.placePlayer({ x: level8.board.x, z: level8.board.z + 1 });
+    run(s, STEP);
+    const p = s.player;
+    Object.assign(p, { takeoff: 99, z: level8.catch.z + 90, y: 14, vz: -14 });
+    s.enemies = [];
+    return s;
+  };
+  it('the rocket slows to a stop over the tower, drops upright, is caught in the arms, and he climbs down', () => {
+    const s = coming(), C = level8.catch, p = s.player, ground = landHeight(s.level, C.x, C.z);
+    let maxY = 0, upright = 0, minStillY = Infinity, ev = [];
+    for (let t = 0; t < 20 && p.flying; t += STEP) {
+      s.update(STEP, NO_INPUT);
+      ev.push(...s.drainEvents());
+      if (p.catching) {
+        maxY = Math.max(maxY, p.y);
+        upright = Math.max(upright, p.catching.upright);
+        // It never goes past the tower.
+        expect(p.z).toBeGreaterThan(C.z - 0.01);
+      }
+    }
+    const types = ev.map((e) => e.type);
+    expect(types).toContain('catchStart');
+    expect(types).toContain('caught');
+    expect(types.indexOf('caught')).toBeLessThan(types.indexOf('dismount'));
+    expect(maxY - ground).toBeGreaterThan(CATCH.high - 1);
+    expect(upright).toBeCloseTo(1, 6);
+    // Down on Mars, on foot, beside the tower, and the rocket left hanging in its arms.
+    expect(p.flying).toBe(false);
+    expect(p.riding).toBe(false);
+    expect(Math.abs(p.y - landHeight(s.level, p.x, p.z))).toBeLessThan(0.05);
+    expect(s.level.caughtRocket.y - ground).toBeCloseTo(CATCH.hang, 1);
+  });
+  it('comes in smoothly: no jump in where the rocket is from one moment to the next', () => {
+    const s = coming(), p = s.player;
+    let last = null;
+    for (let t = 0; t < 14 && p.flying; t += STEP) {
+      s.update(STEP, NO_INPUT);
+      s.drainEvents();
+      if (last && p.flying) expect(Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z)).toBeLessThan(0.6);
+      last = { x: p.x, y: p.y, z: p.z };
+    }
+  });
+  it('his controls do nothing once the catch has begun', () => {
+    const s = coming(), p = s.player;
+    for (let t = 0; t < 8 && !p.catching; t += STEP) s.update(STEP, NO_INPUT);
+    const a = { x: p.x, y: p.y };
+    run(s, 1, { ...NO_INPUT, moveX: 1, moveZ: -1, jump: true, dash: true });
+    expect(p.catching).toBeTruthy();
+    expect(Math.abs(p.x - level8.catch.x)).toBeLessThan(Math.abs(a.x - level8.catch.x) + 0.01);
   });
 });

@@ -10,6 +10,10 @@ import { marsRelief } from '../sim/relief.js';
 import { laneHalf } from '../sim/sea.js';
 import { createRng } from '../sim/math.js';
 import { ROUTE } from '../levels/level8.js';
+import { CATCH } from '../sim/tuning.js';
+import { catchPhase } from '../sim/fly.js';
+import { PLANE_LIFT } from './sky.js';
+import { ROCKET_TAIL } from './rocket.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -411,6 +415,86 @@ function createBase(level, rng) {
   return { group: g, blink, dish };
 }
 
+// ── The catching tower ────────────────────────────────────────────────────
+/** Where the tower's arms close on the rocket: the hull just below his seat, with the rocket hanging caught. */
+export const armHeight = (ground) => ground + CATCH.hang + PLANE_LIFT + 0.6 + ROCKET_TAIL - 1.2 - 1.1;
+/**
+ * A lattice tower with two great arms that swing shut on the rocket as it comes down, SpaceX's "chopsticks".
+ * `close(k)`: 0 the arms wide open, 1 shut on the hull.
+ */
+function createCatchTower(level) {
+  const C = level.catch, g = new THREE.Group();
+  const ground = landHeight(level, C.x, C.z), tx = C.x + C.tower, H = 34, w = 2.6;
+  const steel = new THREE.MeshStandardMaterial({ color: '#4a4f58', roughness: 0.55, metalness: 0.7 });
+  const pale = new THREE.MeshStandardMaterial({ color: '#8d939c', roughness: 0.45, metalness: 0.75 });
+  const hazard = new THREE.MeshStandardMaterial({ color: '#f2c230', roughness: 0.5, metalness: 0.2 });
+  const red = new THREE.MeshStandardMaterial({ color: '#ff4a3a', emissive: '#ff2a1a', emissiveIntensity: 5 });
+  const white = new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffd890', emissiveIntensity: 1.1 });
+  const beam = (a, b, t, mat) => {
+    const d = b.clone().sub(a), m = new THREE.Mesh(new THREE.BoxGeometry(t, t, d.length()), mat);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.lookAt(b);
+    return m;
+  };
+  const tower = new THREE.Group();
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [(a * w) / 2, (b * w) / 2]);
+  for (const [x, z] of corners) tower.add(beam(V(x, 0, z), V(x, H, z), 0.32, steel));
+  // Cross bracing up every face, and a floor at each level.
+  for (let y = 0; y < H - 0.1; y += 3.4)
+    for (let i = 0; i < 4; i++) {
+      const [x0, z0] = corners[i], [x1, z1] = corners[(i + 1) % 4];
+      tower.add(beam(V(x0, y, z0), V(x1, y + 3.4, z1), 0.12, steel), beam(V(x1, y, z1), V(x0, y + 3.4, z0), 0.12, steel), beam(V(x0, y, z0), V(x1, y, z1), 0.16, steel));
+    }
+  // A footing, and red lights winking at the top.
+  const foot = new THREE.Mesh(new THREE.BoxGeometry(w + 2.2, 0.8, w + 2.2), new THREE.MeshStandardMaterial({ color: '#6a6e74', roughness: 0.9 }));
+  foot.position.y = 0.1;
+  tower.add(foot);
+  const blink = [];
+  for (const [x, z] of corners) {
+    const l = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), red);
+    l.position.set(x, H + 0.2, z);
+    tower.add(l);
+    blink.push(l);
+  }
+  tower.position.set(tx, ground - 0.3, C.z);
+  g.add(tower);
+
+  // The carriage that holds the arms, round the tower at their height.
+  const ay = armHeight(ground);
+  const carriage = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 1.6, w + 0.8), pale);
+  carriage.position.set(tx, ay, C.z);
+  g.add(carriage);
+  // The two arms: long trusses hinged on the tower's face, with yellow pads to cradle the hull.
+  const hingeX = tx - w / 2 - 0.3, L = hingeX - C.x + 2.6, gap = 1.12;
+  const arms = [-1, 1].map((s) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(hingeX, ay, C.z + s * gap);
+    const arm = new THREE.Group();
+    for (const y of [-0.45, 0.45]) arm.add(beam(V(0, y, 0), V(-L, y * 0.6, 0), 0.22, pale));
+    for (let x = 0; x < L - 0.6; x += 0.9) arm.add(beam(V(-x, -0.45, 0), V(-x - 0.9, 0.45 * 0.6, 0), 0.08, pale));
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.9, 0.22), hazard);
+    pad.position.set(-(hingeX - C.x), 0, -s * 0.16);
+    arm.add(pad);
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(L * 0.8, 0.06, 0.06), white);
+    lamp.position.set(-L * 0.45, 0.62, 0);
+    arm.add(lamp);
+    pivot.add(arm);
+    g.add(pivot);
+    return { pivot, s };
+  });
+  const open = 0.75;
+  let shut = 0;
+  return {
+    group: g, blink, top: ground + H,
+    close(k) {
+      shut = k;
+      // Each swings out away from the rocket to open (a turn about y moves an arm's tip toward its own side).
+      for (const { pivot, s } of arms) pivot.rotation.y = s * open * (1 - k);
+    },
+    get shut() { return shut; },
+  };
+}
+
 // ── The base, where he can smash it ──────────────────────────────────────
 /** Materials shared by the base's buildings. */
 function buildingKit() {
@@ -510,6 +594,11 @@ export function createSpace(scene, source) {
   const marsGround = createMarsGround(level), marsRocks = createMarsRocks(level, rng), base = createBase(level, rng);
   const marsWorld = new THREE.Group();
   marsWorld.add(marsGround, marsRocks, base.group);
+  const tower = level.catch ? createCatchTower(level) : null;
+  if (tower) {
+    tower.close(0);
+    marsWorld.add(tower.group);
+  }
   root.add(ice, pad, marsWorld);
   const pools = new LavaPools(level);
   marsWorld.add(pools.group);
@@ -598,7 +687,16 @@ export function createSpace(scene, source) {
       pools.sync(world);
       shards.update(dt, world);
     },
-    syncSim() {},
+    tower,
+    /** The tower's arms: open until the rocket drops between them, then they swing shut on it and stay shut. */
+    syncSim(sim, dt) {
+      if (!tower) return;
+      const c = sim.player.catching, ph = c ? catchPhase(c.t) : null;
+      const want = sim.level.caughtRocket ? 1 : ph?.name === 'grab' ? Math.min(1, ph.k / 0.55) : ph && ph.name !== 'in' && ph.name !== 'drop' ? 1 : 0;
+      tower.close(want);
+      const on = Math.sin(shared.uTime.value * 3) > 0;
+      for (const l of tower.blink) l.visible = on;
+    },
     beacon: den.userData.beacon,
     setPixelScale() {},
     update(dt, focus, camera) {

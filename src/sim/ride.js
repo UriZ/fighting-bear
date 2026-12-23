@@ -18,7 +18,7 @@ export function mount(sim, fresh = false) {
   const p = sim.player;
   Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0 });
   if (sim.level.sky) {
-    Object.assign(p, { flying: true, takeoff: fresh ? 0 : takeoffTime(sim.level), loop: 0, roll: 0, pitch: 0, landing: false, vx: 0, vy: 0, vz: fresh ? (sim.level.space ? 0 : -6) : -FLY.speed });
+    Object.assign(p, { flying: true, takeoff: fresh ? 0 : takeoffTime(sim.level), loop: 0, roll: 0, pitch: 0, landing: false, catching: null, vx: 0, vy: 0, vz: fresh ? (sim.level.space ? 0 : -6) : -FLY.speed });
     if (!fresh) Object.assign(p, { grounded: false, y: FLY.cruise });
     armGuns(sim);
   }

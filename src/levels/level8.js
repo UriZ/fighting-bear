@@ -25,6 +25,8 @@ export const level8 = {
   lava: [],
   bend: { size: 10, length: 110, from: -80, to: -1300 },
   board: { x: 0, z: ROUTE.launch, ride: 'plane' },
+  /** The tower on Mars that catches the rocket in its arms: where the rocket hangs, and the tower `tower` m to its side. */
+  catch: { x: 0, z: -1500, tower: 4.6 },
   rideEnd: ROUTE.land - 30,
   pipes: [],
   ramps: [],

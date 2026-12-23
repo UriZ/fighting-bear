@@ -70,6 +70,12 @@ export const FLY = {
   speed: 14, boost: 21, steer: 9, turn: 1.4, climb: 6, low: 1.1, cruise: 7, top: 22, takeoff: 2.2, launch: 8,
   loop: 1.6, loopR: 4, loopPoints: 200, roll: 0.9, rollPoints: 50, rollSide: 5, approach: 60, edge: 10,
 };
+/**
+ * Landing on Mars the SpaceX way: the rocket flies in and slows over the tower as it climbs to `high` and flips
+ * upright (`flyIn` s), drops tail first and burns to a stop (`drop` s) with its tail `hang` m above the ground, the
+ * tower's arms close on it (`grab` s), and he climbs down after `hold` s. Heights are above the ground at the tower.
+ */
+export const CATCH = { flyIn: 4.2, drop: 3.8, grab: 0.7, hold: 1.6, high: 30, hang: 6.5 };
 /** How long getting into the air takes: a run along the water, or for a rocket the countdown and the climb. */
 export const takeoffTime = (L) => (L.space ? FLY.launch : FLY.takeoff);
 /** The Thunder Eagle's wing beat: a ring of wind he can climb over or dive under. */
