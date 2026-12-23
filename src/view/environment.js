@@ -256,32 +256,54 @@ function createSlope(level) {
   return group;
 }
 
+/**
+ * A kicker's block: its top follows the snow under it all the way across (a wide one spans the whole valley, which
+ * is higher at its sides), with walls down into the snow at its sides and a face at its lip.
+ */
+export function rampGeometry(level, r) {
+  const mid = courseX(level, r.z) + r.x, N = 12, M = Math.max(2, Math.ceil(r.w / 0.8)), pos = [], idx = [];
+  const at = (x, t) => {
+    const z = r.z - Math.min(t, 0.9999) * r.len, inner = Math.min(Math.max(x, mid - r.w / 2 + 0.01), mid + r.w / 2 - 0.01);
+    return [x, snowHeight(level, x, z) + rampLift(level, inner, z) + 0.02, r.z - t * r.len];
+  };
+  const C = M + 3; // a row: the bottom of the left wall, M + 1 across the top, the bottom of the right wall
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, row = [];
+    for (let j = 0; j <= M; j++) row.push(at(mid - r.w / 2 + (j / M) * r.w, t));
+    const foot = (p, s) => [p[0] + s * 0.35, Math.min(p[1], snowHeight(level, p[0] + s * 0.35, p[2])) - 1, p[2]];
+    pos.push(...foot(row[0], -1), ...row.flat(), ...foot(row[M], 1));
+  }
+  for (let i = 0; i < N; i++)
+    for (let j = 0; j < C - 1; j++) {
+      const a = i * C + j, b = a + C;
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  // The face at the lip, down into the snow (or the crack) below it.
+  const base = pos.length / 3, last = N * C;
+  for (let j = 0; j < C; j++) {
+    const k = (last + j) * 3;
+    pos.push(pos[k], Math.min(pos[k + 1], snowHeight(level, pos[k], pos[k + 2])) - r.h - 1, pos[k + 2]);
+  }
+  for (let j = 0; j < C - 1; j++) idx.push(last + j, last + j + 1, base + j, last + j + 1, base + j + 1, base + j);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** Kickers, built from the sim's own ramp curve, with chevrons that run up them. */
 function createRamps(level) {
   const g = new THREE.Group();
   const ice = iceMaterial({ flat: true, snowLine: 0.97 });
   const arrow = glow('#ff9a3c', 1.5), edge = glow('#5fe0ff', 1.6);
   for (const r of level.ramps) {
-    const mid = courseX(level, r.z) + r.x, N = 10, pos = [], idx = [];
+    const mid = courseX(level, r.z) + r.x;
     const top = (x, t) => {
       const z = r.z - Math.min(t, 0.9999) * r.len;
       return [x, snowHeight(level, x, z) + rampLift(level, Math.abs(x - mid) > r.w / 2 - 0.01 ? mid + Math.sign(x - mid) * (r.w / 2 - 0.01) : x, z) + 0.02, r.z - t * r.len];
     };
-    for (let i = 0; i <= N; i++)
-      for (const s of [-1, 1]) {
-        const p = top(mid + (s * r.w) / 2, i / N);
-        pos.push(...p, p[0] + s * 0.35, p[1] - r.h - 1, p[2]);
-      }
-    for (let i = 0; i < N; i++) {
-      const a = i * 4, b = a + 4;
-      idx.push(a, a + 2, b, a + 2, b + 2, b, a, b, a + 1, b, b + 1, a + 1, a + 2, a + 3, b + 2, b + 2, a + 3, b + 3);
-    }
-    const e = N * 4;
-    idx.push(e, e + 2, e + 1, e + 2, e + 3, e + 1);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
+    const geo = rampGeometry(level, r);
     g.add(new THREE.Mesh(geo, ice));
     const strip = (pts, m) => {
       const q = new THREE.BufferGeometry();
@@ -294,7 +316,12 @@ function createRamps(level) {
     const up = ([x, y, z]) => [x, y + 0.05, z];
     for (const t of [0.25, 0.5, 0.75])
       for (const s of [-1, 1]) strip([up(top(mid, t + 0.1)), up(top(mid, t + 0.17)), up(top(mid + s * r.w * 0.3, t - 0.03)), up(top(mid + s * r.w * 0.3, t + 0.04))], arrow);
-    strip([up(top(mid - r.w / 2, 0.97)), up(top(mid - r.w / 2, 1)), up(top(mid + r.w / 2, 0.97)), up(top(mid + r.w / 2, 1))], edge);
+    // The glowing line along the lip, in short pieces so it follows the snow across.
+    const K = Math.max(1, Math.ceil(r.w / 2));
+    for (let k = 0; k < K; k++) {
+      const x0 = mid - r.w / 2 + (k / K) * r.w, x1 = mid - r.w / 2 + ((k + 1) / K) * r.w;
+      strip([up(top(x0, 0.97)), up(top(x0, 1)), up(top(x1, 0.97)), up(top(x1, 1))], edge);
+    }
   }
   return compact(g);
 }
