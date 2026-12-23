@@ -146,6 +146,17 @@ function updateWolf(sim, e, dt) {
       }
     }
     walk(sim, e, dx * d.speed + e.kx, dz * d.speed + e.kz, dt);
+    // A martian with a ray gun takes pot shots at him while it waits its turn to leap.
+    if (d.gun) {
+      e.gunT = (e.gunT ?? d.gun * (0.4 + sim.rng())) - dt;
+      if (e.gunT <= 0) {
+        e.gunT = d.gun * (0.7 + 0.6 * sim.rng());
+        if (dist > 3.5 && dist < 26) {
+          sim.shoot(e);
+          e.fired = (e.fired ?? 0) + 1;
+        }
+      }
+    }
     const attackers = sim.enemies.filter((o) => !(o.frozen > 0) && (o.state === 'windup' || o.state === 'lunge')).length;
     if (e.t > e.wait && dist < 8.5 && attackers < (d.attackers ?? MAX_WOLF_ATTACKERS)) {
       enter(e, 'windup');

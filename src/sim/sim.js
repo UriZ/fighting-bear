@@ -636,9 +636,11 @@ export class Sim {
       id: this.nextId++, x: e.x + Math.sin(a) * 1.2, y, z: e.z + Math.cos(a) * 1.2,
       // From one racing boat to another, so to speak.
       vx: Math.sin(a) * s + (p.riding ? p.vx : 0), vy: ((p.y + 1.2 - y) / dist) * s, vz: Math.cos(a) * s + (p.riding ? p.vz : 0), t: 0, damage: e.def.boltDamage,
+      // A martian's ray gun: the view draws it green.
+      ray: !!e.skin, from: e.id,
     };
     this.bolts.push(b);
-    this.emit('bolt', { x: b.x, y: b.y, z: b.z });
+    this.emit('bolt', { x: b.x, y: b.y, z: b.z, ray: b.ray, id: e.id });
   }
 
   /** A lump of ice the whale blew into the sky, on its way down. */
@@ -676,7 +678,7 @@ export class Sim {
       const near = Math.hypot(b.x - p.x, b.z - p.z) < p.radius + 0.3 && b.y > p.y - 0.1 && b.y < p.y + 2.7;
       if (near && this.hurtPlayer(b.damage, { x: b.x - b.vx, z: b.z - b.vz })) b.dead = true;
       if (blocked || b.y < surfaceAt(this.level, b.x, b.z).height) b.dead = true;
-      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow });
+      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray });
     }
     this.bolts = this.bolts.filter((b) => !b.dead && b.t < 2.5);
   }

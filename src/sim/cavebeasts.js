@@ -84,7 +84,8 @@ export function updateSeal(sim, e, dt) {
     e.yaw = turnToward(e.yaw, to, 4 * dt);
     if (e.t > e.shots * d.shotGap) {
       e.shots++;
-      sim.lob(e);
+      if (d.raygun) sim.shoot(e);
+      else sim.lob(e);
     }
     if (e.shots >= d.shots) enter(e, 'recover');
   } else if (e.state === 'slide') {

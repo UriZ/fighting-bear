@@ -29,7 +29,7 @@ export function updateBelt(sim, dt, press) {
   for (const b of sim.bolts)
     if (!b.dead && Math.hypot(b.x - p.x, b.z - p.z) < w.r) {
       b.dead = true;
-      sim.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow });
+      sim.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray });
     }
   if (w.r >= BELT.radius) sim.pulse = null;
 }

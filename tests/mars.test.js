@@ -131,3 +131,56 @@ describe('To Mars', () => {
     expect(s.phase).toBe('won');
   }, 60000);
 });
+
+describe('martian guns', () => {
+  /** On Mars on foot, with one martian of `skin` a little way off and nothing else about. */
+  const facing = (type, skin, d = 12) => {
+    const s = new Sim(level8, { seed: 4 });
+    s.level.spawns = [];
+    // He flew here: the rocket isn't waiting on the pad any more.
+    s.pickups = s.pickups.filter((o) => !o.board);
+    const { x, z } = level8.encounters[0].checkpoint;
+    s.placePlayer({ x, z });
+    run(s, 0.2);
+    s.enemies = [];
+    s.spawn({ type, skin, x, z: z - d });
+    s.player.invuln = 1e9;
+    return s;
+  };
+  it('a martian takes ray-gun shots at him while it circles, and they are ray bolts, not snowballs', () => {
+    const s = facing('wolf', 'martian');
+    const ev = run(s, 6);
+    const shots = ev.filter((e) => e.type === 'bolt');
+    expect(shots.length).toBeGreaterThan(1);
+    expect(shots.every((e) => e.ray)).toBe(true);
+    expect(ev.some((e) => e.type === 'throw')).toBe(false);
+  });
+  it('a zapper fires its ray gun: fast and straight, no snowballs', () => {
+    const s = facing('hooded', 'zapper', 14);
+    let seen = null;
+    for (let t = 0; t < 8 && !seen; t += STEP) {
+      s.update(STEP, NO_INPUT);
+      s.drainEvents();
+      seen = s.bolts[0];
+    }
+    expect(seen).toBeTruthy();
+    expect(seen.snow).toBeFalsy();
+    expect(seen.ray).toBe(true);
+    expect(Math.hypot(seen.vx, seen.vz)).toBeGreaterThan(25);
+  });
+  it('the ray gun hurts', () => {
+    const s = facing('wolf', 'martian', 14);
+    s.player.invuln = 0;
+    // Keep the martian circling, never leaping, so only its gun can hurt him.
+    for (let t = 0; t < 8 && s.player.hp === 100; t += STEP) {
+      s.enemies[0].wait = 1e9;
+      s.update(STEP, NO_INPUT);
+      s.drainEvents();
+    }
+    expect(s.player.hp).toBeLessThan(100);
+  });
+  it('the wolves back home have no guns', () => {
+    const s = facing('wolf', undefined);
+    expect(run(s, 6).some((e) => e.type === 'bolt')).toBe(false);
+  });
+});

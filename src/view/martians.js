@@ -2,9 +2,9 @@
 // takes that animal's moves, `e.state` and all, and shows them its own way:
 //   drone (a gull)    a chrome eye on whirring rotors
 //   saucer (an eagle) a flying saucer, a martian at the controls under the glass, and a tractor beam
-//   martian (a wolf)  a little green man in a silver suit and a goldfish-bowl helmet
+//   martian (a wolf)  a little green man in a silver suit and a goldfish-bowl helmet, with a ray gun
 //   zapper (a seal)   a martian in a red cape with a ray gun
-//   brute (an alpha)  a big four-armed martian
+//   brute (an alpha)  a big four-armed martian with a ray gun
 //   tripod (the mammoth) a war machine on three long legs with a heat-ray eye
 import * as THREE from 'three';
 import { Kit, box, cyl, hardMaterial, orb, ring } from './arctic.js';
@@ -162,9 +162,9 @@ class Walker extends Machine {
         k.add(0, cyl(0.06, 0.04, 0.3, 14), CHROME, [0, 0.04, 0.12], [H, 0, 0]);
         for (let i = 0; i < 3; i++) k.add(0, ring(0.06, 0.016, 14, 4), RED, [0, 0.04, 0.05 + i * 0.07]);
         for (const a of [0, 2.1, 4.2]) k.add(0, box(0.01, 0.07, 0.12), RED, [Math.sin(a) * 0.07, 0.04 + Math.cos(a) * 0.07, -0.01], [0, 0, -a]);
-        k.add(0, orb(0.035, 10), GLOW('#ff3aa0'), [0, 0.04, 0.29]);
+        k.add(0, orb(0.035, 10), GLOW('#7dff4a'), [0, 0.04, 0.29]);
       }));
-      this.muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), additive('#ff5ab8', 0));
+      this.muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), additive('#8dff5a', 0));
       this.muzzle.position.set(0, 0.04, 0.32);
       g.add(this.muzzle);
     }
@@ -210,9 +210,13 @@ class Walker extends Machine {
     this.run = damp(this.run, Math.min(1, (e.speed ?? 0) / 6), 8, dt);
     this.crouch = damp(this.crouch, st === 'windup' || still ? 1 : 0, 10, dt);
     this.pounce = damp(this.pounce, st === 'lunge' || st === 'slide' ? 1 : 0, 16, dt);
-    this.aim = damp(this.aim, this.gun && (st === 'windup' || st === 'spit') ? 1 : 0, 12, dt);
+    // Gun up to shoot: a zapper's volley, or a martian's pot shot as it circles (its gun comes up just before).
+    const potShot = st === 'chase' && (e.gunT ?? 9) < 0.45;
+    this.aim = damp(this.aim, this.gun && (st === 'windup' || st === 'spit' || potShot) ? 1 : 0, 12, dt);
     this.zap = Math.max(0, this.zap - dt * 5);
-    if (st === 'spit' && e.t < 0.05) this.zap = 1;
+    if ((st === 'spit' && e.t < 0.05) || (e.fired ?? 0) !== (this.fired ?? 0)) this.zap = 1;
+    this.fired = e.fired ?? 0;
+    if (this.zap === 1) this.aim = 1;
     this.ph += dt * (2 + this.run * 11);
     const r = this.run * (1 - this.pounce), c = this.crouch * (1 - this.aim * 0.6), po = this.pounce, ph = this.ph;
     // Bob and lean into the run; crouch to spring; dive with arms out to grab.
@@ -248,7 +252,7 @@ class Walker extends Machine {
 }
 export class MartianView extends Walker {
   constructor() {
-    super({ s: 1.05 });
+    super({ s: 1.05, gun: true });
   }
 }
 export class ZapperView extends Walker {
@@ -258,7 +262,7 @@ export class ZapperView extends Walker {
 }
 export class BruteView extends Walker {
   constructor() {
-    super({ s: 1.75, arms: 4, skin: { c: '#59b8a0', m: 0, r: 0.5 }, suit: PURPLE, eye: '#ffb03a' });
+    super({ s: 1.75, arms: 4, gun: true, skin: { c: '#59b8a0', m: 0, r: 0.5 }, suit: PURPLE, eye: '#ffb03a' });
   }
 }
 

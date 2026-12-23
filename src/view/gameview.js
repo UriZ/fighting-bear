@@ -40,7 +40,7 @@ import { landHeight } from '../sim/world.js';
 import { AvalancheView } from './avalanche.js';
 import { createSurf, waterHeight } from './surfworld.js';
 
-const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a';
+const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a', RAY = '#5dff3a';
 const HERO = { x: 1.35, z: -117.2 };
 const damp = THREE.MathUtils.damp;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -132,7 +132,9 @@ export class GameView {
     this.beamL = new Beam(MAGENTA, 2);
     this.beamE = new Beam(RED, 2.3);
     this.boltBeams = Array.from({ length: 18 }, () => new Beam(RED, 0.6));
-    for (const b of [this.beamR, this.beamL, this.beamE, ...this.boltBeams]) scene.add(b.mesh);
+    // The martians' ray guns shoot green.
+    this.rayBeams = Array.from({ length: 18 }, () => new Beam(RAY, 1.2));
+    for (const b of [this.beamR, this.beamL, this.beamE, ...this.boltBeams, ...this.rayBeams]) scene.add(b.mesh);
     this.rounds = Array.from({ length: 7 }, () => Object.assign(new Beam(ORANGE, 0.55), { t: 9, a: V(), b: V() }));
     this.beamF = new Beam(FROSTY, 2.4);
     // Machine gun tracers: short hot streaks that fly out to where they hit.
@@ -143,7 +145,7 @@ export class GameView {
     }
     for (const b of [...this.rounds, this.beamF]) scene.add(b.mesh);
     // Every shot is hot except the freeze ray.
-    for (const b of [this.beamR, this.beamL, this.beamE, ...this.boltBeams, ...this.rounds]) b.mesh.layers.enable(HEAT);
+    for (const b of [this.beamR, this.beamL, this.beamE, ...this.boltBeams, ...this.rayBeams, ...this.rounds]) b.mesh.layers.enable(HEAT);
     this.snowballs = Array.from({ length: 8 }, () => {
       const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 1), new THREE.MeshStandardMaterial({ color: '#f4faff', roughness: 0.9, emissive: '#86b8d8', emissiveIntensity: 0.35 }));
       m.visible = false;
@@ -861,13 +863,13 @@ export class GameView {
       case 'hurt': this.bear.trigger('hurt'); this.hurt = 1; this.shake = 0.6; a.play('hurt'); break;
       case 'windup': if (ev.kind === 'mammoth') { a.play(ev.quick ? 'growl' : 'trumpet', { gain: 0.7 }); break; } if (ev.kind === 'gull') { a.play('squawk'); break; } if (ev.kind === 'eagle') { a.play('screech'); break; } if (ev.kind === 'roc') { a.play('thunderbird'); break; } a.play(ev.kind === 'whale' ? 'whale' : ['shark', 'raider', 'hunter', 'storm'].includes(ev.kind) ? 'charge' : 'growl'); break;
       case 'lunge': this.snowKick(V(ev.x, surfaceAt(this.world, ev.x, ev.z).height, ev.z), 14); break;
-      case 'bolt': if (this.env.deep) this.fizz(V(ev.x, ev.y, ev.z), 6); this.sparks.burst(ev, 8, { color: RED, power: 5, speed: 4, size: 0.1, life: 0.25 }); a.play('bolt'); break;
+      case 'bolt': if (this.env.deep) this.fizz(V(ev.x, ev.y, ev.z), 6); this.sparks.burst(ev, ev.ray ? 12 : 8, { color: ev.ray ? RAY : RED, power: ev.ray ? 7 : 5, speed: 4, size: 0.1, life: 0.25 }); a.play('bolt'); break;
       case 'boltHit':
         if (ev.snow) {
           this.puffs.burst(ev, 12, { color: '#f1f7fb', speed: 3, up: 2, size: 0.2, life: 0.5, gravity: 6 });
           break;
         }
-        this.sparks.burst(ev, 16, { color: '#ff7a3a', power: 4, speed: 6, size: 0.08, life: 0.4 }); break;
+        this.sparks.burst(ev, 16, { color: ev.ray ? RAY : '#ff7a3a', power: ev.ray ? 6 : 4, speed: 6, size: 0.08, life: 0.4 }); break;
       case 'charge': a.play('charge'); break;
       case 'rush': this.shake = Math.max(this.shake, 0.6); a.play('slam'); break;
       case 'trumpet': {
@@ -1374,7 +1376,7 @@ export class GameView {
         this.puffs.burst(V(roc.wx + Math.cos(a) * roc.wave, roc.wy + (Math.random() - 0.5) * 2, roc.wz + Math.sin(a) * roc.wave), 3, { color: '#eef7fc', speed: 2, size: 0.6, life: 0.5, gravity: 0, alpha: 0.4, grow: 1.4 });
       }
     }
-    const balls = sim.bolts.filter((o) => o.snow), bolts = sim.bolts.filter((o) => !o.snow);
+    const balls = sim.bolts.filter((o) => o.snow), bolts = sim.bolts.filter((o) => !o.snow && !o.ray), rays = sim.bolts.filter((o) => o.ray);
     this.snowballs.forEach((m, i) => {
       m.visible = !!balls[i];
       if (balls[i]) m.position.copy(balls[i]);
@@ -1383,6 +1385,13 @@ export class GameView {
       const o = bolts[i];
       if (!o) return b.hide();
       b.set(V(o.x - o.vx * 0.075, o.y - o.vy * 0.075, o.z - o.vz * 0.075), V(o.x, o.y, o.z), cam, 1.3);
+    });
+    this.rayBeams.forEach((b, i) => {
+      const o = rays[i];
+      if (!o) return b.hide();
+      // A long streak, so you see it coming.
+      const k = Math.min(0.13, o.t);
+      b.set(V(o.x - o.vx * k, o.y - o.vy * k, o.z - o.vz * k), V(o.x, o.y, o.z), cam, 2);
     });
     this.dying = this.dying.filter((d) => {
       d.t += dt;
