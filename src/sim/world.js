@@ -68,7 +68,8 @@ function buildSlope(level) {
   const rng = createRng(33);
   const place = (o) => ({ ...o, x: o.x + courseX(level, o.z) });
   const blocks = level.obstacles.map((o) => ({ ...place(o), kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 3 + rng() * 1.4, hp: ICE.coverHp }));
-  for (let z = 30; z > level.home.z - 30; z -= 15 + rng() * 9)
+  // No banks on the big wave: open water either side.
+  for (let z = 30; z > (level.surf ? 1e9 : level.home.z - 30); z -= 15 + rng() * 9)
     for (const s of [-1, 1]) {
       const w = 7 + rng() * 9;
       const r = w * 0.42;

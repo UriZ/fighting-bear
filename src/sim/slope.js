@@ -30,8 +30,31 @@ function profileHeight(pts, z) {
   return h0 * (2 * t3 - 3 * t2 + 1) + slope(i) * w * (t3 - 2 * t2 + t) + h1 * (3 * t2 - 2 * t3) + slope(i + 1) * w * (t3 - t2);
 }
 
+/**
+ * The giant wave, for a level with `surf`: a face across the course that rises from the trough on the left
+ * (`trough`, across from the middle of the course) to the crest on the right (`crest`, `height` tall), and drops
+ * away behind it. It builds up after the start (`from`) and runs out on the beach (`to`).
+ */
+export const SURF = { height: 30, trough: -32, crest: 46, back: 11 };
+/** How tall the wave is at `z`, 0 to SURF.height. */
+export function waveSize(level, z) {
+  const w = level.surf;
+  return SURF.height * smoothstep(w.from, w.from - 90, z) * smoothstep(w.to, w.to + 220, z);
+}
+/** 0 in the trough to 1 at the crest, for `u` across from the middle of the course. */
+export function faceShape(u) {
+  if (u > SURF.crest) return Math.exp(-(((u - SURF.crest) / SURF.back) ** 2));
+  return clamp((u - SURF.trough) / (SURF.crest - SURF.trough), 0, 1) ** 2.2;
+}
+function surfHeight(level, x, z) {
+  const u = x - courseX(level, z), k = faceShape(u);
+  // Long ripples running down the face.
+  return profileHeight(level.profile, z) + waveSize(level, z) * k + 0.25 * Math.sin(z * 0.3 + u * 0.05) * k;
+}
+
 /** Snow height without ramps: what the terrain mesh shows. */
 export function snowHeight(level, x, z) {
+  if (level.surf) return surfHeight(level, x, z);
   const u = Math.abs(x - courseX(level, z));
   const k = pipeAt(level, z);
   const side = Math.max(0, u - 15);

@@ -121,7 +121,10 @@ export function updateRide(sim, dt, input) {
     p.invuln = Math.max(p.invuln, 0.35);
     sim.emit('dash');
   }
-  const top = p.boost > 0 ? RIDE.boostSpeed : mz < -0.3 ? RIDE.tuck : mz > 0.3 ? RIDE.brake : RIDE.cruise;
+  const base = p.boost > 0 ? RIDE.boostSpeed : mz < -0.3 ? RIDE.tuck : mz > 0.3 ? RIDE.brake : RIDE.cruise;
+  // On the wave: higher up the face is steeper, and faster.
+  const surf = L.surf ? RIDE.surfDrop * clamp((u + 8) / 22, 0, 1) : 0;
+  const top = base + surf;
 
   if (arena) steerFree(p, dt, mx, mz);
   else if (p.grounded) {
