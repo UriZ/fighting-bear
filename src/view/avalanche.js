@@ -2,7 +2,8 @@
 // spilling forward over him, blocks of ice tumbling down off the walls onto the course, and cracks that tear open
 // across the snow as he comes to them.
 import * as THREE from 'three';
-import { bergGeometry, iceMaterial } from './environment.js';
+import { NOISE, bergGeometry, iceMaterial } from './environment.js';
+import { shared } from './materials.js';
 import { snowHeight, courseX, SURF, waveSize } from '../sim/slope.js';
 import { AVA } from '../sim/avalanche.js';
 import { createRng } from '../sim/math.js';
@@ -10,6 +11,51 @@ import { createRng } from '../sim/math.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const { damp, clamp, smoothstep } = THREE.MathUtils;
 const WIDE = 130;
+
+/**
+ * White water: a churning mass of foam, not cotton wool. Its surface boils (pushed in and out by moving noise),
+ * it is bubbly, with blue-grey hollows where it is torn open, and teal where the light comes through its edges.
+ */
+function whiteWater(shade) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...shared, uShade: { value: shade } },
+    vertexShader: /* glsl */ `
+      ${NOISE}
+      uniform float uTime;
+      varying vec3 vW; varying vec3 vN; varying float vBoil;
+      void main() {
+        vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz;
+        float b = noise(position.xy * 3.0 + vec2(uTime * 1.1, position.z * 2.0)) * 0.6 + noise(position.yz * 7.0 - uTime * 1.7) * 0.4;
+        vBoil = b;
+        vec3 p = position * (1.0 + (b - 0.5) * 0.22);
+        vec4 w = modelMatrix * vec4(p, 1.0);
+        vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      ${NOISE}
+      uniform float uTime, uShade;
+      varying vec3 vW; varying vec3 vN; varying float vBoil;
+      void main() {
+        vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
+        vec3 SUN = normalize(vec3(0.62, 0.3, -0.72));
+        float bub = noise(vW.xy * 1.3 + vec2(vW.z * 0.7, uTime * 0.8)) * 0.55 + noise(vW.yz * 3.4 - uTime * 0.6) * 0.45;
+        // Torn hollows, darker and bluer, where the boil dips.
+        float hollow = 1.0 - smoothstep(0.3, 0.52, vBoil * 0.5 + bub * 0.5);
+        // Sheets of water pouring down its front, streaked by their fall.
+        float pour = smoothstep(0.55, 0.85, noise(vec2(vW.x * 0.35 + vW.z * 0.2, vW.y * 2.2 + uTime * 3.0)));
+        float lit = 0.5 + 0.5 * max(dot(N, SUN), 0.0);
+        vec3 c = vec3(0.98, 1.0, 1.0) * lit;
+        c = mix(c, vec3(0.3, 0.5, 0.56), hollow * 0.8);
+        c = mix(c, vec3(0.55, 0.78, 0.8), pour * 0.35 * (1.0 - hollow));
+        // Thin edges glow teal with the sun behind them; tiny dark bubbles over everything.
+        float rim = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 2.5);
+        c += vec3(0.1, 0.45, 0.4) * rim * 0.5;
+        c *= 0.9 + 0.1 * smoothstep(0.3, 0.6, noise(vW.xz * 9.0 + vW.y * 3.0));
+        gl_FragColor = vec4(c * uShade, 1.0);
+      }`,
+  });
+}
 
 /** A lumpy ball of snow. */
 function billowGeometry(rng) {
@@ -34,9 +80,9 @@ export class AvalancheView {
     scene.add(this.group);
     // The wall: rows of snow billows, small and fast at the front, huge and slow behind, all rolling forward.
     // Lit by the sun so each billow is round, with only a little glow in its shadows; clear of the fog, so it stays solid.
-    const snow = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, emissive: this.surf ? '#9cc9cf' : '#8fa3b8', emissiveIntensity: this.surf ? 0.32 : 0.22, fog: false });
+    const snow = this.surf ? whiteWater(1) : new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, emissive: '#8fa3b8', emissiveIntensity: 0.22, fog: false });
     this.foam = snow;
-    const shade = new THREE.MeshStandardMaterial({ color: '#e4ebf2', roughness: 1, emissive: '#6e8299', emissiveIntensity: 0.2, fog: false });
+    const shade = this.surf ? whiteWater(0.9) : new THREE.MeshStandardMaterial({ color: '#e4ebf2', roughness: 1, emissive: '#6e8299', emissiveIntensity: 0.2, fog: false });
     const geos = [0, 1, 2, 3].map(() => billowGeometry(rng));
     this.billows = [];
     for (const [row, n, r0, r1, back, lift] of [[0, 40, 3, 5.5, 0, 0], [1, 30, 6, 10, 8, 5], [2, 22, 10, 16, 20, 15], [3, 16, 15, 24, 36, 28]]) {
@@ -183,8 +229,11 @@ export class AvalancheView {
         const u = m.userData, z = z0 + u.back, x = courseX(L, z) + u.u;
         const ground = snowHeight(L, x, z);
         const boil = Math.sin(t * 1.3 * u.spin * 6 + u.ph) * 0.12;
-        m.position.set(x, ground + u.r * 0.55 + u.lift * (0.8 + 0.2 * Math.sin(t * 0.7 + u.ph)), z);
+        // White water is a low churning mass under a cloud of mist, not a cliff: flatter, and squashed down.
+        const low = this.surf ? 0.35 : 1;
+        m.position.set(x, ground + u.r * 0.55 * low + u.lift * low * (0.8 + 0.2 * Math.sin(t * 0.7 + u.ph)), z);
         m.scale.setScalar(u.r * (1 + boil) * (0.35 + 0.65 * moving));
+        if (this.surf) m.scale.y *= 0.6;
         m.rotation.x -= dt * u.spin * (a.v ?? AVA.base) * 0.5 * moving;
       }
       if (moving > 0.05) {
@@ -209,6 +258,13 @@ export class AvalancheView {
         if (this.rumbleT <= 0) {
           this.rumbleT = 1.8;
           view.audio.play('avalanche', { gain: 0.5 + 0.5 * (1 - smoothstep(gap, 8, 50)) });
+        }
+        // Where the lip lands: an explosion of white water and mist, thrown higher than the wave, right behind him.
+        if (this.surf && gap < 70) {
+          for (let i = 0; i < 2; i++) {
+            const x = courseX(L, z0) + (Math.random() - 0.3) * 46, z = z0 + Math.random() * 5;
+            view.puffs.burst(V(x, 1.75 + Math.random() * 3, z), 1, { color: '#f4fbfc', speed: 3, up: 6, size: 3 + Math.random() * 2.5, life: 2.4, gravity: 2.2, drag: 0.6, alpha: 0.32, grow: 2.6, dir: V((Math.random() - 0.5) * 6, 13 + Math.random() * 9, -(a.v ?? AVA.base) * 0.6) });
+          }
         }
         // Spray torn off the crest above him, blown back over the top.
         if (this.surf && Math.random() < 0.7) {

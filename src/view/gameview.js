@@ -20,7 +20,7 @@ import { glow, shared } from './materials.js';
 import { HEAT, createShades } from './shades.js';
 import { FLOE_TOP, SWIM_Y, surfaceAt } from '../sim/world.js';
 import { DIVE, ENEMY, FIND, MAMMOTH, STORM } from '../sim/tuning.js';
-import { PenguinView, WalrusView, createGun, createSnowboard } from './arctic.js';
+import { PenguinView, WalrusView, createGun, createSnowboard, createSurfboard } from './arctic.js';
 import { createRng } from '../sim/math.js';
 import { courseX, rideHeight, seaHeight } from '../sim/sea.js';
 import { BELT, FLY, WEAPONS, takeoffTime } from '../sim/tuning.js';
@@ -158,12 +158,14 @@ export class GameView {
     this.shells = new Map();
     this.pickupViews = new Map();
     this.snowboard = this.board = createSnowboard();
+    this.surfboard = createSurfboard();
     this.jetski = createJetski();
     this.jetski.visible = false;
     this.seaplane = this.plane = createSeaplane();
     this.rocket = createRocket();
     this.plane.visible = this.rocket.visible = false;
-    scene.add(this.snowboard, this.jetski, this.plane, this.rocket);
+    scene.add(this.snowboard, this.surfboard, this.jetski, this.plane, this.rocket);
+    this.surfboard.visible = false;
     // Flying kit, worn from the moment he finds the plane.
     this.helmet = this.bear.rig.attach('head', createHelmet(), [0, 0, 0]);
     this.scarf = new Scarf();
@@ -241,9 +243,7 @@ export class GameView {
     this.space = !!level.space;
     this.plane.visible = false;
     this.plane = this.space ? this.rocket : this.seaplane;
-    this.board = this.flier ? this.plane : this.jet ? this.jetski : this.snowboard;
-    // A surfboard is longer and wider than a snowboard.
-    this.snowboard.scale.set(level.surf ? 1.25 : 1, 1, level.surf ? 1.45 : 1);
+    this.board = this.flier ? this.plane : this.jet ? this.jetski : level.surf ? this.surfboard : this.snowboard;
     this.aviator(false);
     this.wake.list = [];
     this.bear.dive(!!this.env.deep);

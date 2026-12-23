@@ -6,7 +6,8 @@ import { botInput } from '../src/sim/bot.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
 import { SURF, courseX, faceShape, slopeHeight, waveSize } from '../src/sim/slope.js';
 import { buildWorld } from '../src/sim/world.js';
-import { Lip, throwAt, waterHeight } from '../src/view/surfworld.js';
+import { Lip, TRAIL_LIFE, Trail, throwAt, waterHeight } from '../src/view/surfworld.js';
+import { SURFBOARD, surfHalfWidth } from '../src/view/arctic.js';
 
 const run = (s, sec, input = {}) => {
   for (let t = 0; t < sec - 1e-9; t += STEP) {
@@ -90,4 +91,62 @@ describe('Big Wave', () => {
       expect(s.phase, `seed ${seed}`).toBe('won');
     }
   }, 60000);
+});
+
+describe('the surfboard', () => {
+  it('is a long gun: pointed at the nose, a narrow pin at the tail, widest just ahead of the middle', () => {
+    const { tail, nose, wide } = SURFBOARD;
+    expect(nose - tail).toBeGreaterThan(2.6);
+    expect(surfHalfWidth(nose)).toBe(0);
+    expect(surfHalfWidth(nose - 0.1)).toBeLessThan(wide * 0.45);
+    expect(surfHalfWidth(tail + 0.05)).toBeLessThan(wide * 0.4);
+    let best = tail;
+    for (let z = tail; z <= nose; z += 0.01) if (surfHalfWidth(z) > surfHalfWidth(best)) best = z;
+    expect(surfHalfWidth(best)).toBeCloseTo(wide, 2);
+    expect(best).toBeGreaterThan(tail + (nose - tail) * 0.4);
+    expect(best).toBeLessThan(tail + (nose - tail) * 0.55);
+    // No wiggles in the outline: it only widens to the widest point, then only narrows.
+    for (let z = tail; z < nose - 0.01; z += 0.01) {
+      const d = surfHalfWidth(z + 0.01) - surfHalfWidth(z);
+      if (z + 0.01 < best) expect(d).toBeGreaterThanOrEqual(-1e-9);
+      else if (z > best) expect(d).toBeLessThanOrEqual(1e-9);
+    }
+  });
+});
+
+describe('the foam trail', () => {
+  const level = buildWorld(level10);
+  const rider = (z) => ({ x: courseX(level, z), z, vx: 0, vz: -30, riding: true, grounded: true, flying: false, airT: 0 });
+  const ride = (trail, p, sec) => {
+    for (let t = 0; t < sec; t += STEP) { p.z += p.vz * STEP; p.x = courseX(level, p.z); trail.update(p, STEP); }
+  };
+  it('is laid on the water behind him, spreads as it ages, and fades out', () => {
+    const trail = new Trail(level), p = rider(-300);
+    ride(trail, p, 1.5);
+    expect(trail.pts.length).toBeGreaterThan(40);
+    const pos = trail.mesh.geometry.attributes.position.array;
+    expect(pos.every(Number.isFinite)).toBe(true);
+    // Its newest point sits on the water at the board.
+    const last = trail.pts.at(-1);
+    expect(Math.abs(last.z - p.z)).toBeLessThan(1.5);
+    const i = trail.pts.length - 1, y = pos[i * 6 + 1];
+    expect(y).toBeCloseTo(waterHeight(level, pos[i * 6], pos[i * 6 + 2]) + 0.06, 3);
+    // Older is wider.
+    const width = (k) => Math.hypot(pos[k * 6] - pos[k * 6 + 3], pos[k * 6 + 2] - pos[k * 6 + 5]);
+    expect(width(0)).toBeGreaterThan(width(i) * 1.5);
+    // Stop laying it and it is gone once its life is up.
+    p.riding = false;
+    ride(trail, p, TRAIL_LIFE + 0.1);
+    expect(trail.pts.length).toBe(0);
+  });
+  it('is cut by a real jump, but not by a hop off the chop', () => {
+    const trail = new Trail(level), p = rider(-300);
+    ride(trail, p, 0.5);
+    Object.assign(p, { grounded: false, airT: 0.1 });
+    ride(trail, p, 0.1);
+    expect(trail.pts.some((q) => q.end)).toBe(false);
+    p.airT = 0.5;
+    ride(trail, p, 0.1);
+    expect(trail.pts.at(-1).end).toBe(true);
+  });
 });

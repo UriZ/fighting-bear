@@ -809,6 +809,134 @@ export function createSnowboard() {
   return g;
 }
 
+/** A big-wave gun, 2.9 m from pin tail to pointed nose, along Z with the nose at +Z and the deck at y = 0. */
+export const SURFBOARD = { tail: -1.35, nose: 1.55, wide: 0.31, thick: 0.075 };
+/** Half its width at `z`: widest just ahead of the middle, drawn in to a sharp nose and a narrow pin tail. */
+export function surfHalfWidth(z) {
+  const s = (z - SURFBOARD.tail) / (SURFBOARD.nose - SURFBOARD.tail);
+  if (s <= 0 || s >= 1) return 0;
+  const tail = Math.sin(Math.min(1, s / 0.46) * H) ** 0.75, nose = Math.sqrt(Math.max(0, 1 - ((s - 0.46) / 0.54) ** 2.4));
+  return SURFBOARD.wide * (s < 0.46 ? 0.22 + 0.78 * tail : nose);
+}
+/** How far the board curves up: a little at the tail, a lot at the nose. */
+const surfRocker = (z) => {
+  const s = (z - SURFBOARD.tail) / (SURFBOARD.nose - SURFBOARD.tail);
+  return Math.max(0, s - 0.7) ** 2 * 1.9 + Math.max(0, 0.18 - s) ** 2 * 1.6;
+};
+
+/** Sunset resin on the deck, a wooden stringer down the middle, teal rails, and a black grip pad at the tail. */
+function surfTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 1024;
+  const x = c.getContext('2d');
+  // V runs tail (bottom) to nose (top); U runs round the section: deck in the left half, bottom in the right.
+  const deck = x.createLinearGradient(0, 1024, 0, 0);
+  deck.addColorStop(0, '#ff5a2a');
+  deck.addColorStop(0.35, '#ffb347');
+  deck.addColorStop(0.62, '#fff4dc');
+  deck.addColorStop(1, '#fff9ee');
+  x.fillStyle = deck;
+  x.fillRect(0, 0, 128, 1024);
+  const bottom = x.createLinearGradient(0, 1024, 0, 0);
+  bottom.addColorStop(0, '#0b4f6c');
+  bottom.addColorStop(0.5, '#14a3b8');
+  bottom.addColorStop(1, '#e9fbff');
+  x.fillStyle = bottom;
+  x.fillRect(128, 0, 128, 1024);
+  // Rails: a teal band where deck turns into bottom.
+  x.fillStyle = '#0e8fa3';
+  for (const u of [0, 116, 128, 244]) x.fillRect(u, 0, 12, 1024);
+  // Pinstripes inside the rails.
+  x.fillStyle = '#1b1b2a';
+  for (const u of [16, 108]) x.fillRect(u, 60, 3, 900);
+  // The stringer: a thin strip of wood down the middle of deck and bottom.
+  for (const u of [62, 190]) {
+    x.fillStyle = '#9a6a3a';
+    x.fillRect(u, 0, 4, 1024);
+    x.fillStyle = '#c99a5e';
+    x.fillRect(u + 1, 0, 1, 1024);
+  }
+  // A claw mark logo on the deck, under where he stands.
+  x.strokeStyle = '#ff129c';
+  x.lineWidth = 7;
+  x.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    x.beginPath();
+    x.moveTo(40 + i * 18, 560);
+    x.quadraticCurveTo(54 + i * 18, 600, 46 + i * 18, 650);
+    x.stroke();
+  }
+  // The grip pad: black, grooved, with a kicked-up tail block.
+  x.fillStyle = '#16181f';
+  x.fillRect(12, 900, 104, 110);
+  x.fillStyle = '#2a2e3a';
+  for (let v = 906; v < 1006; v += 9) x.fillRect(14, v, 100, 3);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+export function createSurfboard() {
+  const { hull, trim } = once('surfboard', () => {
+    const N = 64, M = 20, { tail, nose, thick } = SURFBOARD;
+    const pos = [], uv = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      const s = i / N, z = tail + (nose - tail) * s, w = surfHalfWidth(z), y0 = surfRocker(z);
+      // Thickest under his feet, thin at both ends; a domed deck and a near-flat bottom with soft rails.
+      const th = thick * Math.sin(Math.PI * Math.min(1, Math.max(0, s))) ** 0.6;
+      for (let j = 0; j <= M; j++) {
+        const a = (j / M) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        const up = sa >= 0;
+        const x = w * Math.sign(ca) * Math.abs(ca) ** (up ? 0.8 : 0.55);
+        const y = up ? th * sa ** 0.9 : -th * 0.3 * (-sa) ** 1.4;
+        pos.push(x, y0 + y, z);
+        // Deck in the left half of the texture, bottom in the right; the middle of each is the stringer.
+        uv.push((up ? 0.25 : 0.75) - ca * 0.24, s);
+      }
+    }
+    const W = M + 1;
+    for (let i = 0; i < N; i++)
+      for (let j = 0; j < M; j++) {
+        const a = i * W + j;
+        idx.push(a, a + 1, a + W, a + 1, a + W + 1, a + W);
+      }
+    const hull = surface(pos, idx);
+    hull.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+
+    // Three fins under the tail, the middle one biggest, the side ones toed in; and the leash, tail to back foot.
+    const k = new Kit();
+    const finShape = (h, l) => {
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0);
+      sh.lineTo(l, 0);
+      sh.quadraticCurveTo(l * 0.55, -h * 0.35, -l * 0.25, -h);
+      sh.quadraticCurveTo(0.02, -h * 0.4, 0, 0);
+      return new THREE.ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1 });
+    };
+    const FIN = { c: '#0b3d52', m: 0.1, r: 0.25 };
+    const fy = (z) => surfRocker(z) - thick * 0.3 * Math.sin(Math.PI * ((z - tail) / (nose - tail))) ** 0.6 * 0.3;
+    k.add(0, finShape(0.15, 0.13), FIN, [-0.006, fy(-1.1) + 0.01, -1.2], [0, -H, 0]);
+    k.pair('', finShape(0.12, 0.11), FIN, [0.16, fy(-0.95) + 0.01, -1.04], [0, -H - 0.08, 0.12]);
+    // The leash plug, and a coiled cord out to his back ankle.
+    k.add(0, new THREE.CylinderGeometry(0.018, 0.018, 0.02, 10), { c: '#111', r: 0.6 }, [0, fy(-1.22) + thick * 0.6, -1.22]);
+    const pts = [];
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40, a = t * Math.PI * 14;
+      pts.push(V(0.04 + t * 0.12 + Math.cos(a) * 0.011, 0.02 + surfRocker(-1.22 + t * 0.78) + Math.sin(t * Math.PI) * 0.035 + Math.sin(a) * 0.011 + SURFBOARD.thick * Math.min(1, t * 4), -1.22 + t * 0.78));
+    }
+    k.add(0, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.008, 5), { c: '#ffb703', r: 0.5 });
+    return { hull, trim: k.build() };
+  });
+  const { g } = prop(trim, { hot: 1, core: 1, frost: 0.1 });
+  const top = new THREE.Mesh(hull, once('surfMat', () => new THREE.MeshPhysicalMaterial({ map: surfTexture(), roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.2 })));
+  top.castShadow = top.receiveShadow = true;
+  g.add(top);
+  g.userData.feet = { front: V(0, 0.07, 0.42), back: V(0, 0.07, -0.42) };
+  return g;
+}
+
 /** Grip, trigger guard and fore grip shared by both guns, sized for a paw. */
 const handles = (k, fore) => {
   k.add(0, box(0.1, 0.26, 0.13), DARK, [0, -0.1, -0.02], [0.28, 0, 0]);

@@ -59,6 +59,11 @@ const WATER = /* glsl */ `
     vec3 body = mix(vec3(0.005, 0.05, 0.07), vec3(0.02, 0.22, 0.26), smoothstep(0.0, 0.5, face));
     float through = pow(max(dot(-V, SUN), 0.0) * 0.6 + 0.4, 2.0);
     body += vec3(0.12, 0.72, 0.6) * pow(face, 2.2) * through * (0.55 + 0.45 * r0);
+    // The top of the face, thin as glass with the sun behind it: an emerald glow.
+    body += vec3(0.18, 0.95, 0.72) * smoothstep(0.62, 0.94, face) * through * 0.45;
+    // Long lines of water being drawn up the face, darker and lighter, racing upward.
+    float draw = noise(vec2(vW.z * 0.55 + r0 * 0.6, vW.y * 0.07 - uTime * 0.9));
+    body *= 0.82 + 0.36 * smoothstep(0.3, 0.8, draw) * smoothstep(0.1, 0.35, face) * (1.0 - smoothstep(0.7, 1.0, face));
     if (back) body *= 0.45;
     vec3 c = mix(body, skyColor(R, uTime, false), F * 0.8);
     // Foam: lacing streaked down the face, a band along the crest, churn in the trough, and white water behind the break.
@@ -67,9 +72,15 @@ const WATER = /* glsl */ `
     float trough = smoothstep(0.06, 0.0, face) * smoothstep(0.45, 0.7, fbm(vW.xz * 0.3 + uTime * 0.05)) * 0.6;
     float broken = smoothstep(uBreak - 6.0, uBreak + 6.0, vW.z) * (0.75 + 0.25 * noise(vW.xz * 0.6 + uTime * 0.8));
     float foam = clamp(lace + crest + trough + broken + vFoam, 0.0, 1.0);
+    // Foam is bubbles: pocked with holes where it's thin, and solid only where it's thick.
+    float bub = noise(vW.xz * 3.1 + vec2(vW.y * 2.0, uTime * 0.6)) * 0.6 + noise(vW.xz * 7.3 - uTime * 0.4) * 0.4;
+    foam *= mix(0.6, 1.0, smoothstep(0.25, 0.6, bub + foam * 0.5));
     c = mix(c, vec3(0.93, 0.97, 0.98) * (back ? 0.6 : 1.0), foam);
     float glint = max(dot(R, SUN), 0.0);
     c += (pow(glint, 280.0) * 2.4 + pow(glint, 28.0) * 0.18) * vec3(1.0, 0.92, 0.75) * (1.0 - foam);
+    // Glitter: sun caught on tiny facets of the chop.
+    float spark = smoothstep(0.9, 0.98, noise(vW.xz * 13.0 + vec2(uTime * 1.7, -uTime * 1.3)));
+    c += spark * pow(glint, 14.0) * 1.2 * vec3(1.0, 0.95, 0.82) * (1.0 - foam) * exp(-dist * 0.03);
     return mix(c, uFog, 1.0 - exp(-pow(dist * ${f(DENSITY)}, 2.0)));
   }`;
 const waterMaterial = (uniforms) =>
@@ -224,6 +235,79 @@ export class Lip {
   }
 }
 
+/** The white line his board cuts in the face: laid down under him, spreading and breaking up as it fades. */
+export const TRAIL = 120, TRAIL_LIFE = 3.2;
+export class Trail {
+  constructor(level) {
+    this.level = level;
+    this.pts = [];
+    this.gap = 0;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(TRAIL * 2 * 3), 3));
+    geo.setAttribute('aAge', new THREE.Float32BufferAttribute(new Float32Array(TRAIL * 2), 1));
+    geo.setAttribute('aSide', new THREE.Float32BufferAttribute(new Float32Array(TRAIL * 2), 1));
+    const idx = [];
+    for (let i = 0; i < TRAIL - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    geo.setIndex(idx);
+    this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, fog: false,
+      uniforms: { ...shared, uFog: { value: FOG } },
+      vertexShader: /* glsl */ `
+        attribute float aAge; attribute float aSide; varying float vAge; varying float vSide; varying vec3 vW;
+        void main() { vAge = aAge; vSide = aSide; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: /* glsl */ `
+        varying float vAge; varying float vSide; varying vec3 vW; uniform float uTime; uniform vec3 uFog;
+        ${NOISE}
+        void main() {
+          float k = clamp(vAge / ${f(TRAIL_LIFE)}, 0.0, 1.0);
+          // Dense white at the board; lacy, with holes opening up, as it spreads.
+          float lace = noise(vW.xz * 2.4 + vec2(0.0, uTime * 0.3)) * 0.55 + noise(vW.xz * 6.5 - uTime * 0.2) * 0.45;
+          // A bright seam down the middle where the rail cut, and froth either side of it.
+          float seam = (1.0 - smoothstep(0.0, 0.22 + k * 0.3, abs(vSide))) * (1.0 - k) * 0.6;
+          float edge = 1.0 - smoothstep(0.45, 1.0, abs(vSide));
+          float a = max(seam, edge * pow(max(1.0 - k, 0.0), 1.3) * smoothstep(0.42 + k * 0.2, 0.62 + k * 0.2, lace + (1.0 - k) * 0.12));
+          if (a < 0.01) discard;
+          float dist = length(cameraPosition - vW);
+          vec3 c = mix(vec3(0.95, 0.99, 1.0), uFog, 1.0 - exp(-pow(dist * ${f(DENSITY)}, 2.0)));
+          gl_FragColor = vec4(c, a * 0.9);
+        }`,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
+  }
+  update(p, dt) {
+    for (const q of this.pts) q.age += dt;
+    while (this.pts.length && this.pts[0].age > TRAIL_LIFE) this.pts.shift();
+    this.gap -= dt;
+    // Only a real jump cuts the line, not a hop off the chop.
+    const on = p.riding && !p.flying && (p.grounded || (p.airT ?? 0) < 0.2);
+    if (on && this.gap <= 0) {
+      this.gap = 1 / 40;
+      const v = Math.hypot(p.vx, p.vz) || 1;
+      this.pts.push({ x: p.x, z: p.z, sx: -p.vz / v, sz: p.vx / v, age: 0 });
+      if (this.pts.length > TRAIL) this.pts.shift();
+    }
+    // A cut where he left the water: start a fresh line when he lands.
+    if (!on && this.pts.length) this.pts.at(-1).end = true;
+    const g = this.mesh.geometry, pos = g.attributes.position.array, age = g.attributes.aAge.array, side = g.attributes.aSide.array;
+    const n = this.pts.length;
+    for (let i = 0; i < TRAIL; i++) {
+      const q = this.pts[Math.min(i, n - 1)];
+      for (const s of [0, 1]) {
+        const o = i * 2 + s;
+        if (!q || i >= n) { pos[o * 3] = pos[o * 3 + 1] = pos[o * 3 + 2] = 0; age[o] = 99; continue; }
+        const w = (0.35 + q.age * 0.9) * (s ? 1 : -1), x = q.x + q.sx * w, z = q.z + q.sz * w;
+        pos[o * 3] = x;
+        pos[o * 3 + 1] = waterHeight(this.level, x, z) + 0.06;
+        pos[o * 3 + 2] = z;
+        age[o] = q.end && i < n - 1 ? 99 : q.age;
+        side[o] = s ? 1 : -1;
+      }
+    }
+    g.attributes.position.needsUpdate = g.attributes.aAge.needsUpdate = g.attributes.aSide.needsUpdate = true;
+  }
+}
+
 /** Sand from the water's edge to the den, and a headland with a lighthouse on it. */
 function createBeach(level) {
   const g = new THREE.Group();
@@ -279,9 +363,9 @@ export function createSurf(scene, source) {
   const root = new THREE.Group();
   scene.add(root);
   const uniforms = { ...shared, uBreak: { value: 1e4 }, uFog: { value: FOG } };
-  const dome = createDome(), face = new Face(level, uniforms), lip = new Lip(level, uniforms), shards = new Shards();
+  const dome = createDome(), face = new Face(level, uniforms), lip = new Lip(level, uniforms), shards = new Shards(), trail = new Trail(level);
   const look = { flat: true, snowLine: 0.4 }, ice = iceMaterial(look), rng = createRng(29);
-  root.add(dome, face.mesh, lip.mesh, shards.mesh, createBeach(level));
+  root.add(dome, face.mesh, lip.mesh, trail.mesh, shards.mesh, createBeach(level));
   // The ice floe he starts on, rocking on the swell before the wave comes.
   const floe = new THREE.Mesh(bergGeometry(rng, 18, 1.4, 26, 0.92), ice);
   floe.position.set(0, SEA - 1.3, 2);
@@ -332,8 +416,9 @@ export function createSurf(scene, source) {
       shards.update(dt, world);
     },
     /** Where it's breaking, from the sim's avalanche, which is what the break is. */
-    syncSim(sim) {
+    syncSim(sim, dt = 1 / 60) {
       const a = sim.avalanche;
+      trail.update(sim.player, dt);
       uniforms.uBreak.value = a ? a.z : 1e4;
       if (a && waveSize(level, a.z) > 2) lip.place(a.z);
       else lip.mesh.visible = false;
