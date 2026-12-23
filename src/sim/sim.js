@@ -333,8 +333,9 @@ export class Sim {
   openHole(x, z, r) {
     const L = this.level;
     L.cracks = L.cracks.filter((c) => Math.hypot(c.x - x, c.z - z) > r);
-    // Over a lava river it's lava that comes up through the hole, not water.
-    if (riverAt(L, x, z)) {
+    // On the fire plain there's lava under all the ice (it shows in veins everywhere, and in rivers): lava comes up
+    // through the hole, not water.
+    if (L.fire || riverAt(L, x, z)) {
       openCrack(this, x, z, r + 0.3);
       return;
     }

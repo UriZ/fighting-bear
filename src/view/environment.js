@@ -155,8 +155,9 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
         vec3 top = mix(vec3(0.42, 0.57, 0.76), vec3(0.8, 0.87, 0.94), smoothstep(0.25, 0.6, n1 * 0.65 + n2 * 0.35));
         diffuseColor.rgb = mix(side, top, snow) * ${tint.toFixed(2)};
         ${ground ? `
+        vec2 ck = vec2(0.0);
         if (far < 45.0 && wn.y > 0.3) {
-          vec2 ck = cracks(vW.xz);
+          ck = cracks(vW.xz);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.86, 0.95), ck.y * 0.6);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.01, 0.09, 0.16), ck.x);
         }
@@ -192,6 +193,7 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
         outgoingLight += (1.0 - snow) * ice * (0.1 + 0.28 * thru);
         outgoingLight += spark * pow(0.5 + 0.5 * sin(uTime * 2.5 + hashS(floor(vW.xz * 42.0 + 911.0)) * 900.0), 6.0) * 1.3;
         ${lava ? 'outgoingLight += vec3(1.0, 0.3, 0.05) * (pow(max(lg.x, 0.0), 5.0) * (1.7 + 0.5 * sin(uTime * 1.4 + vW.x * 0.3 + vW.z * 0.2)) + lg.y * lg.y * 0.6);' : ''}
+        ${lava && ground ? '// Cracks in the ice show the lava under it, glowing, not dark water.\n        outgoingLight += vec3(1.0, 0.32, 0.04) * (ck.x * (1.6 + 0.4 * sin(uTime * 3.0 + vW.x + vW.z)) + ck.y * 0.25);' : ''}
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `ice${flat}${snowLine}${tint}${ground}${lava}`;

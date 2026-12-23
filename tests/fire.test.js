@@ -120,10 +120,19 @@ describe('breaking through the ice', () => {
     expect(s.player.swimming).toBe(false);
     expect(s.player.hp).toBeLessThan(100);
   });
-  it('opens on water away from the rivers, as anywhere else', () => {
+  it('opens on lava away from the rivers too: there is lava under all the ice here', () => {
     const s = plain();
     expect(riverAt(s.level, 0, -88)).toBeNull();
     s.openHole(0, -88, 1.6);
+    expect(s.level.holes).toHaveLength(0);
+    expect(lavaAt(s.level, 0, -88)).not.toBeNull();
+  });
+  it('still opens on water on the other ice levels', () => {
+    const level = LEVELS[0];
+    expect(level.fire).toBeFalsy();
+    const s = new Sim(level, { seed: 1 });
+    const { x, z } = level.start;
+    s.openHole(x, z - 6, 1.6);
     expect(s.level.holes).toHaveLength(1);
   });
 });
