@@ -64,14 +64,27 @@ export function snowHeight(level, x, z) {
   return profileHeight(level.profile, z) + (open * (1 - k) + pipe * k) + rugged - Math.max(0, u - 45) * 0.28;
 }
 
-/** Height a ramp adds at a point: a kicker that curves up and ends in mid-air. */
+/** On the wave a boil is a mound of water, not a box: how far past its edge it slopes away, at the sides and behind its top. */
+export const BOIL_SIDE = 3.5, BOIL_BACK = 6;
+/**
+ * Height a ramp adds at a point: a kicker that curves up and ends in mid-air. On the wave it is a boil: the same
+ * kicker up the middle, but its sides slope away, and behind its crest the water drops away at once (so he still
+ * flies) and curves down smoothly into the face, as water would.
+ */
 export function rampLift(level, x, z) {
+  const side = level.surf ? BOIL_SIDE : 0, back = level.surf ? BOIL_BACK : 0;
   let lift = 0;
   for (const r of level.ramps) {
-    const t = (r.z - z) / r.len;
-    if (t <= 0 || t > 1 || Math.abs(x - courseX(level, r.z) - r.x) > r.w / 2) continue;
-    lift = Math.max(lift, r.h * (0.35 * t + 0.65 * t * t));
+    const d = r.z - z, out = Math.abs(x - courseX(level, r.z) - r.x) - r.w / 2;
+    if (d <= 0 || d > r.len + back || out > side) continue;
+    const t = d / r.len;
+    const up = t <= 1 ? r.h * (0.35 * t + 0.65 * t * t) : r.h * (1 - (d - r.len) / back) ** 2;
+    lift = Math.max(lift, out <= 0 ? up : up * (0.5 + 0.5 * Math.cos((Math.PI * out) / side)));
   }
   return lift;
+}
+/** Whether going from `z0` to `z` took him over the crest of a ramp: where he leaves it, even when the water behind slopes. */
+export function overCrest(level, x, z0, z) {
+  return level.ramps.some((r) => z0 >= r.z - r.len && z < r.z - r.len && Math.abs(x - courseX(level, r.z) - r.x) <= r.w / 2);
 }
 export const slopeHeight = (level, x, z) => snowHeight(level, x, z) + rampLift(level, x, z);

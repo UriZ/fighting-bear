@@ -1,5 +1,5 @@
 import { approach, clamp } from './math.js';
-import { PIPE, courseX, pipeAt } from './slope.js';
+import { PIPE, courseX, overCrest, pipeAt } from './slope.js';
 import { laneHalf, rideHeight } from './sea.js';
 import { JET, PLAYER, RIDE } from './tuning.js';
 import { turnToward } from './math.js';
@@ -206,11 +206,13 @@ export function updateRide(sim, dt, input) {
   const ground = rideHeight(L, p.x, p.z);
   const gap = p.y - ground;
   const lip = pipe > 0.5 && Math.abs(p.x - courseX(L, p.z)) > PIPE.lip - 0.25 && Math.abs(p.vx - drift) > 4;
-  if (p.grounded && (gap > 0.35 || lip)) {
+  const crest = p.grounded && p.vy > 0 && overCrest(L, p.x, p.z - p.vz * dt, p.z);
+  if (p.grounded && (gap > 0.35 || lip || crest)) {
     if (lip) {
       p.vy = Math.max(p.vy, RIDE.lipPop);
       p.y = Math.max(p.y, ground);
     }
+    if (crest) p.y = Math.max(p.y, ground);
     takeOff(sim, p);
   } else if (p.grounded || gap <= 0) {
     if (!p.grounded) land(sim, p);

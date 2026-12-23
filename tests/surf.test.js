@@ -4,7 +4,7 @@ import { level10 } from '../src/levels/level10.js';
 import { LEVELS } from '../src/levels/index.js';
 import { botInput } from '../src/sim/bot.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
-import { SURF, courseX, faceShape, slopeHeight, waveSize } from '../src/sim/slope.js';
+import { BOIL_BACK, BOIL_SIDE, SURF, courseX, faceShape, rampLift, slopeHeight, waveSize } from '../src/sim/slope.js';
 import { buildWorld } from '../src/sim/world.js';
 import { Lip, TRAIL_LIFE, Trail, throwAt, waterHeight } from '../src/view/surfworld.js';
 import { SURFBOARD, surfHalfWidth } from '../src/view/arctic.js';
@@ -148,5 +148,39 @@ describe('the foam trail', () => {
     p.airT = 0.5;
     ride(trail, p, 0.1);
     expect(trail.pts.at(-1).end).toBe(true);
+  });
+});
+
+describe('the boils', () => {
+  it('are a kicker up the middle, but round mounds of water with no walls round them', () => {
+    for (const r of level10.ramps) {
+      const cx = courseX(level10, r.z) + r.x;
+      // Up the middle, the same kicker as ever, so he still gets his air.
+      for (let d = 0.5; d <= r.len; d += 0.5) {
+        const t = d / r.len;
+        for (const dx of [-r.w / 2 + 0.1, 0, r.w / 2 - 0.1]) expect(rampLift(level10, cx + dx, r.z - d)).toBeCloseTo(r.h * (0.35 * t + 0.65 * t * t), 6);
+      }
+      // Everywhere round it, no step bigger than a slope: no cliffs at the sides or behind the top.
+      for (let d = -2; d < r.len + BOIL_BACK + 2; d += 0.1)
+        for (let dx = -r.w / 2 - BOIL_SIDE - 1; dx < r.w / 2 + BOIL_SIDE + 1; dx += 0.1) {
+          const h = rampLift(level10, cx + dx, r.z - d);
+          expect(Math.abs(rampLift(level10, cx + dx + 0.1, r.z - d) - h)).toBeLessThan(0.15);
+          expect(Math.abs(rampLift(level10, cx + dx, r.z - d - 0.1) - h)).toBeLessThan(0.15);
+        }
+      // And it is gone again a little way past it.
+      expect(rampLift(level10, cx, r.z - r.len - BOIL_BACK - 0.5)).toBe(0);
+      expect(rampLift(level10, cx + r.w / 2 + BOIL_SIDE + 0.5, r.z - r.len / 2)).toBe(0);
+    }
+  });
+
+  it('still throw him into the air at speed', () => {
+    const s = new Sim(level10, { seed: 3, weapons: ['laser'] });
+    let best = 0;
+    for (let i = 0; i < 60 * 120 && s.player.z > level10.ramps[2].z - 30 && s.phase === 'playing'; i++) {
+      s.update(STEP, botInput(s));
+      s.drainEvents();
+      if (!s.player.grounded) best = Math.max(best, s.player.airT);
+    }
+    expect(best).toBeGreaterThan(0.8);
   });
 });

@@ -167,8 +167,9 @@ class Face {
         pos[i * 3 + 1] = y;
         pos[i * 3 + 2] = wz;
         face[i] = (y - SEA) / SURF.height;
-        // A ring of white round each boil.
-        foam[i] = clamp(rampLift(L, x, wz) * 0.25, 0, 0.6) * (size > 1 ? 1 : 0);
+        // A little white water churning on the crest of each boil.
+        const top = rampLift(L, x, wz) / 2.6;
+        foam[i] = clamp(top ** 4 * 0.45, 0, 0.45) * (size > 1 ? 1 : 0);
         i++;
       }
     }
