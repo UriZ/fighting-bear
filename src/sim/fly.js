@@ -167,7 +167,7 @@ export function updateFlight(sim, dt, input) {
     p.takeoff += dt;
     for (const [at, n] of LAUNCH.count) if (before <= at && p.takeoff > at) sim.emit('countdown', { n, x: p.x, z: p.z });
     const k = Math.min(1, p.takeoff / T), rise = launchRise(k);
-    const y = floor + LAUNCH.height * rise * rise;
+    const y = floor + LAUNCH.height * rise ** 1.4;
     p.vy = (y - p.y) / dt;
     p.y = y;
     p.grounded = rise <= 0;

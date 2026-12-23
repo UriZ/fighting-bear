@@ -1634,7 +1634,7 @@ export class GameView {
   standing(p) {
     const T = takeoffTime(this.world);
     if (p.landing || !(p.takeoff < T)) return 0;
-    return 1 - THREE.MathUtils.smootherstep(launchRise(p.takeoff / T), 0.35, 1);
+    return 1 - THREE.MathUtils.smootherstep(launchRise(p.takeoff / T), 0.55, 1);
   }
   /** Through the Martian air: the nose glows white-hot and sparks stream off it. */
   reentry(rocket, k) {

@@ -67,7 +67,7 @@ export const JET = { speed: 17, idle: 6, accel: 30, boost: 27, turn: 4.2, bump: 
  * `turn` is how fast he banks round in the open sky, `takeoff` how long the run along the water lasts.
  */
 export const FLY = {
-  speed: 14, boost: 21, steer: 9, turn: 1.4, climb: 6, low: 1.1, cruise: 7, top: 22, takeoff: 2.2, launch: 8,
+  speed: 14, boost: 21, steer: 9, turn: 1.4, climb: 6, low: 1.1, cruise: 7, top: 22, takeoff: 2.2, launch: 9.5,
   loop: 1.6, loopR: 4, loopPoints: 200, roll: 0.9, rollPoints: 50, rollSide: 5, approach: 60, edge: 10,
 };
 /**

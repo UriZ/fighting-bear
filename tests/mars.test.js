@@ -44,7 +44,7 @@ describe('To Mars', () => {
     // Still on the pad through the countdown.
     expect(s.player.y).toBeCloseTo(ground, 5);
     expect(Math.hypot(s.player.x - x0, s.player.z - z0)).toBeLessThan(1);
-    const lift = run(s, 1.2);
+    const lift = run(s, 1.6);
     expect(lift.some((e) => e.type === 'countdown' && e.n === 0)).toBe(true);
     // Going up much faster than along.
     const up = s.player.y - ground, along = Math.abs(s.player.z - z0);
