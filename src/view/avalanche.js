@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { NOISE, bergGeometry, iceMaterial } from './environment.js';
 import { shared } from './materials.js';
-import { snowHeight, courseX, SURF, waveSize } from '../sim/slope.js';
+import { SURF, alongCrest, snowHeight, courseX, crestZ, wavePoint, waveSize } from '../sim/slope.js';
 import { AVA } from '../sim/avalanche.js';
 import { createRng } from '../sim/math.js';
 
@@ -163,13 +163,15 @@ export class AvalancheView {
       case 'serac': {
         const side = Math.random() < 0.5 ? -1 : 1;
         const mesh = new THREE.Mesh(this.surf ? this.billows[ev.id % 4].geometry : this.iceGeos[ev.id % 3], this.surf ? this.foam : this.iceMat);
-        if (this.surf) mesh.scale.setScalar(ev.r * 0.9);
+        if (this.surf) mesh.scale.setScalar(ev.r * 0.9 * clamp(waveSize(sim.level, crestZ(sim.level)) / 30, 0.3, 1));
         mesh.castShadow = true;
         this.group.parent.add(mesh);
         const ground = snowHeight(this.level, ev.x, ev.z);
         // Off the wall beside the course; on the wave, thrown out from its crest.
+        // On the wave it's thrown off the crest off to his right, clear of the camera behind him.
+        const [fx, fz] = this.surf ? wavePoint(sim.level, alongCrest(sim.level, ev.x, ev.z) + 24, -1) : [0, 0];
         const from = this.surf
-          ? V(courseX(this.level, ev.z + 10) + SURF.crest - 8, 1.75 + waveSize(this.level, ev.z + 10) + 2, ev.z + 10)
+          ? V(fx, 1.75 + waveSize(sim.level, crestZ(sim.level)) + 2, fz)
           : V(ev.x + side * 22, ground + 26, ev.z + 6);
         this.falling.push({ mesh, from, to: V(ev.x, ground + 0.8, ev.z), t: 0, time: ev.time, spin: V(Math.random() * 6, Math.random() * 6, Math.random() * 6) });
         view.rings.add(ev.x, ground + 0.12, ev.z, ev.r, ev.time, '#ff3a20', 'mark');
@@ -217,6 +219,8 @@ export class AvalancheView {
   }
   /** Each frame: roll the wall down after him, bring the ice down, open the cracks ahead. */
   update(sim, view, dt, t) {
+    // On the wave the water moves: go by the sim's own copy of the level, which knows where the wave is.
+    if (this.surf) this.level = sim.level;
     const a = sim.avalanche, L = this.level, p = sim.player;
     const on = !!a;
     this.group.visible = on;
@@ -226,14 +230,23 @@ export class AvalancheView {
       const z0 = a.z, mid = courseX(L, z0), moving = a.on ? 1 : damp(this.still ?? 1, 0, 1, dt);
       this.still = moving;
       for (const m of this.billows) {
-        const u = m.userData, z = z0 + u.back, x = courseX(L, z) + u.u;
+        const u = m.userData;
+        let x = courseX(L, z0) + u.u, z = z0 + u.back;
+        // On the wave the break runs along the crest, slanting away ahead to his right.
+        if (this.surf) [x, z] = wavePoint(L, alongCrest(L, p.x, p.z) + u.u, SURF.lip - u.back);
         const ground = snowHeight(L, x, z);
         const boil = Math.sin(t * 1.3 * u.spin * 6 + u.ph) * 0.12;
         // White water is a low churning mass under a cloud of mist, not a cliff: flatter, and squashed down.
         const low = this.surf ? 0.35 : 1;
         m.position.set(x, ground + u.r * 0.55 * low + u.lift * low * (0.8 + 0.2 * Math.sin(t * 0.7 + u.ph)), z);
         m.scale.setScalar(u.r * (1 + boil) * (0.35 + 0.65 * moving));
-        if (this.surf) m.scale.y *= 0.6;
+        // On the wave only the near rows: a churning band where the lip lands, not a cliff of foam over the crest.
+        if (this.surf) {
+          // As big as the wave is: it dwindles to nothing in the shallows.
+          m.scale.multiplyScalar(0.55 * clamp(waveSize(L, crestZ(L)) / 30, 0.05, 1));
+          m.scale.y *= 0.6;
+          m.visible = u.back < 12;
+        }
         m.rotation.x -= dt * u.spin * (a.v ?? AVA.base) * 0.5 * moving;
       }
       if (moving > 0.05) {
@@ -262,14 +275,15 @@ export class AvalancheView {
         // Where the lip lands: an explosion of white water and mist, thrown higher than the wave, right behind him.
         if (this.surf && gap < 70) {
           for (let i = 0; i < 2; i++) {
-            const x = courseX(L, z0) + (Math.random() - 0.3) * 46, z = z0 + Math.random() * 5;
-            view.puffs.burst(V(x, 1.75 + Math.random() * 3, z), 1, { color: '#f4fbfc', speed: 3, up: 6, size: 3 + Math.random() * 2.5, life: 2.4, gravity: 2.2, drag: 0.6, alpha: 0.32, grow: 2.6, dir: V((Math.random() - 0.5) * 6, 13 + Math.random() * 9, -(a.v ?? AVA.base) * 0.6) });
+            const [x, z] = wavePoint(L, alongCrest(L, p.x, p.z) + (Math.random() - 0.5) * 60, SURF.lip - Math.random() * 5);
+            view.puffs.burst(V(x, snowHeight(L, x, z) + Math.random() * 3, z), 1, { color: '#f4fbfc', speed: 3, up: 6, size: 3 + Math.random() * 2.5, life: 2.4, gravity: 2.2, drag: 0.6, alpha: 0.32, grow: 2.6, dir: V((Math.random() - 0.5) * 6, 13 + Math.random() * 9, -(a.v ?? AVA.base) * 0.6) });
           }
         }
         // Spray torn off the crest above him, blown back over the top.
         if (this.surf && Math.random() < 0.7) {
-          const z = p.z - 30 + Math.random() * 50, x = courseX(L, z) + SURF.crest - 2 - Math.random() * 4, y = 1.75 + waveSize(L, z);
-          view.puffs.burst(V(x, y + 0.5, z), 3, { color: '#f2fbfb', speed: 2, up: 4, size: 1.4, life: 1.8, gravity: -0.5, drag: 0.4, alpha: 0.4, grow: 2, spread: 2, dir: V(7, 3, 2) });
+          // (Spray torn off the crest above him, blown back over the top by the wind off the beach.)
+          const [x, z] = wavePoint(L, alongCrest(L, p.x, p.z) + (Math.random() - 0.3) * 80, -1), y = 1.75 + waveSize(L, crestZ(L));
+          view.puffs.burst(V(x, y + 0.5, z), 3, { color: '#f2fbfb', speed: 2, up: 4, size: 1.4, life: 1.8, gravity: -0.5, drag: 0.4, alpha: 0.4, grow: 2, spread: 2, dir: V(0, 4, 8) });
         }
         // The banks give way too: snow pouring down off the sides beside him.
         if (!this.surf && Math.random() < 0.35) {

@@ -1,5 +1,5 @@
 import { approach, clamp } from './math.js';
-import { PIPE, courseX, overCrest, pipeAt } from './slope.js';
+import { PIPE, SURF, SURF_ALONG, courseX, crestDist, faceSteep, overCrest, pipeAt } from './slope.js';
 import { laneHalf, rideHeight } from './sea.js';
 import { JET, PLAYER, RIDE } from './tuning.js';
 import { turnToward } from './math.js';
@@ -123,14 +123,19 @@ export function updateRide(sim, dt, input) {
   }
   const base = p.boost > 0 ? RIDE.boostSpeed : mz < -0.3 ? RIDE.tuck : mz > 0.3 ? RIDE.brake : RIDE.cruise;
   // On the wave: higher up the face is steeper, and faster.
-  const surf = L.surf ? RIDE.surfDrop * clamp((u + 8) / 22, 0, 1) : 0;
-  const top = base + surf;
+  // On the wave: the steeper the water under him, the faster he drops down it, so he rides where the drop keeps
+  // pace with the wave rolling in. Tuck and he runs on down to the flat; brake and the wave carries him up to its lip.
+  const wave = L.surf && sim.avalanche?.on;
+  const top = wave
+    ? (SURF.speed + RIDE.surfDrop * 2 * (faceSteep(crestDist(L, p.x, p.z)) - SURF.ride) + (p.boost > 0 ? 8 : mz < -0.3 ? 4 : mz > 0.3 ? -5 : 0)) * SURF_ALONG
+    : base;
 
   if (arena) steerFree(p, dt, mx, mz);
   else if (p.grounded) {
     const grip = pipe > 0.5 ? (Math.abs(mx) > 0.2 ? 3.4 : 0.35) : 5;
     p.vx += (drift + mx * RIDE.steer - p.vx) * (1 - Math.exp(-grip * dt));
-    if (-p.vz < top) p.vz -= (p.boost > 0 ? 24 : RIDE.push) * dt;
+    if (wave) p.vz = approach(p.vz, -top, 9 * dt);
+    else if (-p.vz < top) p.vz -= (p.boost > 0 ? 24 : RIDE.push) * dt;
     else p.vz = approach(p.vz, -top, (mz > 0.3 ? 16 : 6) * dt);
   }
   if (p.grounded) {
@@ -207,25 +212,40 @@ export function updateRide(sim, dt, input) {
   const gap = p.y - ground;
   const lip = pipe > 0.5 && Math.abs(p.x - courseX(L, p.z)) > PIPE.lip - 0.25 && Math.abs(p.vx - drift) > 4;
   const crest = p.grounded && p.vy > 0 && overCrest(L, p.x, p.z - p.vz * dt, p.z);
+  if (!p.grounded || !wave) p.groundY = null;
   if (p.grounded && (gap > 0.35 || lip || crest)) {
     if (lip) {
       p.vy = Math.max(p.vy, RIDE.lipPop);
       p.y = Math.max(p.y, ground);
     }
     if (crest) p.y = Math.max(p.y, ground);
+    // A boil on the wave bursts up under him and throws him high.
+    if (crest && wave) p.vy = Math.max(p.vy, RIDE.pop);
     takeOff(sim, p);
   } else if (p.grounded || gap <= 0) {
     if (!p.grounded) land(sim, p);
-    p.y = gap < -1.2 ? p.y + 14 * dt : ground; // ease up the side of a ramp
+    // Ease up the side of a ramp; but the wave just carries him up with it.
+    p.y = gap < -1.2 && !wave ? p.y + 14 * dt : ground;
+    if (wave && gap < 0) p.vy = Math.max(p.vy, 0);
     // Lose only the speed that points into the snow.
     const e = 0.25;
     const hx = clamp((rideHeight(L, p.x + e, p.z) - rideHeight(L, p.x - e, p.z)) / (2 * e), -1.6, 1.6);
     const hz = clamp((rideHeight(L, p.x, p.z) - rideHeight(L, p.x, p.z + 2 * e)) / (-2 * e), -1.2, 1.2);
     const n = 1 / Math.sqrt(1 + hx * hx + hz * hz);
     const into = (-hx * p.vx + p.vy - hz * p.vz) * n;
-    p.vx += hx * n * into;
+    // (On the wave the water moves under him: how fast he goes is the wave's business, see `top`, and it pulls him
+    // down the face, not along it.)
+    if (!wave) {
+      p.vx += hx * n * into;
+      p.vz += hz * n * into;
+    } else p.vx -= hx * 6 * dt;
     p.vy -= n * into;
-    p.vz += hz * n * into;
+    // On the wave the water itself rises and falls under him: he goes up and down as fast as it does, which is
+    // what throws him off the top of a boil.
+    if (wave) {
+      p.vy = p.groundY == null ? 0 : clamp((ground - p.groundY) / dt, -30, 30);
+      p.groundY = ground;
+    }
     p.tiltX = hx;
     p.tiltZ = hz;
   }

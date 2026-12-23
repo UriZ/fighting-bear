@@ -31,25 +31,45 @@ function profileHeight(pts, z) {
 }
 
 /**
- * The giant wave, for a level with `surf`: a face across the course that rises from the trough on the left
- * (`trough`, across from the middle of the course) to the crest on the right (`crest`, `height` tall), and drops
- * away behind it. It builds up after the start (`from`) and runs out on the beach (`to`).
+ * The giant wave, for a level with `surf`: a swell rolling in to the beach with him riding down its front. Its
+ * crest runs straight across the sea, as far as you can see, at `angle` to the course: away to his right and on
+ * ahead of him, so that the way he goes is down and across the face, as a surfer rides. In front of the crest the
+ * face falls away, steep at the top and flattening out into the trough `face` ahead of it; behind it the back slopes
+ * off over `back`. The lip pitches out from the crest and crashes down `lip` ahead of it. It rolls in at `speed`.
+ * He rides it where the drop pulls him down the face just as fast as the wave lifts him back up: `ride` of the way
+ * between the flat (0) and the top (1) in steepness. Distances here are square to the crest.
  */
-export const SURF = { height: 30, trough: -32, crest: 46, back: 11 };
-/** How tall the wave is at `z`, 0 to SURF.height. */
-export function waveSize(level, z) {
+export const SURF = { height: 30, face: 60, back: 26, lip: 10, speed: 16, ride: 0.6, angle: 0.6 };
+const COS = Math.cos(SURF.angle), SIN = Math.sin(SURF.angle);
+/** How far along the course the wave gets for a metre it rolls in. */
+export const SURF_ALONG = 1 / COS;
+/**
+ * Where the crest is: the `z` where it crosses the middle of the sea (x = 0). The sim keeps `level.crest` as the wave
+ * rolls in; before that it's out to sea behind the start.
+ */
+export const crestZ = (level) => level.crest ?? level.surf.from + 40;
+/** How far ahead of the crest (x, z) is, square to it: 0 on the crest, the face in front, the back behind (< 0). */
+export const crestDist = (level, x, z) => (crestZ(level) - z) * COS - x * SIN;
+/** How far along the crest (x, z) is, to the right and ahead, from where it crosses the middle of the sea. */
+export const alongCrest = (level, x, z) => x * COS - (z - crestZ(level)) * SIN;
+/** A point `d` ahead of the crest and `w` along it (to the right and ahead), as [x, z]. */
+export const wavePoint = (level, w, d) => [w * COS - d * SIN, crestZ(level) - w * SIN - d * COS];
+/** How tall the wave is with its crest at `c`, 0 to SURF.height: it builds after the start and runs out on the beach. */
+export function waveSize(level, c) {
   const w = level.surf;
-  return SURF.height * smoothstep(w.from, w.from - 90, z) * smoothstep(w.to, w.to + 220, z);
+  return SURF.height * smoothstep(w.from, w.from - 90, c) * smoothstep(w.to, w.to + 220, c);
 }
-/** 0 in the trough to 1 at the crest, for `u` across from the middle of the course. */
-export function faceShape(u) {
-  if (u > SURF.crest) return Math.exp(-(((u - SURF.crest) / SURF.back) ** 2));
-  return clamp((u - SURF.trough) / (SURF.crest - SURF.trough), 0, 1) ** 2.2;
+/** 0 on the flat to 1 at the crest, `d` ahead of the crest (behind it, `d` < 0). */
+export function faceShape(d) {
+  if (d < 0) return Math.exp(-((d / SURF.back) ** 2));
+  return Math.max(0, 1 - d / SURF.face) ** 2.2;
 }
+/** How steep the face is `d` ahead of the crest: 1 at the top, 0 on the flat. */
+export const faceSteep = (d) => (d < 0 ? 1 : Math.max(0, 1 - d / SURF.face) ** 1.2);
 function surfHeight(level, x, z) {
-  const u = x - courseX(level, z), k = faceShape(u);
-  // Long ripples running down the face.
-  return profileHeight(level.profile, z) + waveSize(level, z) * k + 0.25 * Math.sin(z * 0.3 + u * 0.05) * k;
+  const k = faceShape(crestDist(level, x, z));
+  // Chop across the face.
+  return profileHeight(level.profile, z) + waveSize(level, crestZ(level)) * k + 0.25 * Math.sin(z * 0.3 + x * 0.05) * k;
 }
 
 /** Snow height without ramps: what the terrain mesh shows. */

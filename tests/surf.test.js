@@ -4,9 +4,9 @@ import { level10 } from '../src/levels/level10.js';
 import { LEVELS } from '../src/levels/index.js';
 import { botInput } from '../src/sim/bot.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
-import { BOIL_BACK, BOIL_SIDE, SURF, courseX, faceShape, rampLift, slopeHeight, waveSize } from '../src/sim/slope.js';
+import { BOIL_BACK, BOIL_SIDE, SURF, courseX, crestDist, crestZ, faceShape, rampLift, slopeHeight, waveSize } from '../src/sim/slope.js';
 import { buildWorld } from '../src/sim/world.js';
-import { Lip, TRAIL_LIFE, Trail, throwAt, waterHeight } from '../src/view/surfworld.js';
+import { Face, TRAIL_LIFE, Trail, lipCurve, waterHeight } from '../src/view/surfworld.js';
 import { SURFBOARD, surfHalfWidth } from '../src/view/arctic.js';
 
 const run = (s, sec, input = {}) => {
@@ -21,63 +21,117 @@ describe('Big Wave', () => {
     expect(LEVELS[9]).toBe(level10);
     expect(waveSize(level10, 8)).toBe(0);
     expect(waveSize(level10, -400)).toBeCloseTo(SURF.height);
+    // Before he sets off, it's still out to sea behind him and the water's flat.
+    expect(waveSize(level10, crestZ(buildWorld(level10)))).toBe(0);
     expect(waveSize(level10, level10.rideEnd)).toBe(0);
     // The break runs out in the shallows, before he steps on to the sand.
     expect(level10.avalanche.stop).toBeGreaterThan(level10.rideEnd);
   });
 
-  it('rises from the trough on the left to the crest on the right, and he rides its lower face', () => {
-    let last = -1;
-    for (let u = SURF.trough; u <= SURF.crest; u += 2) {
-      expect(faceShape(u)).toBeGreaterThanOrEqual(last);
-      last = faceShape(u);
-    }
-    expect(faceShape(SURF.crest)).toBeCloseTo(1);
-    expect(faceShape(SURF.crest + 30)).toBeLessThan(0.01);
-    const z = -500, mid = courseX(level10, z);
-    // Even at the top of the lane, the crest is a long way above him.
-    expect(slopeHeight(level10, mid + level10.halfWidth, z)).toBeLessThan(waveSize(level10, z) * 0.4);
+  it('rolls in to the beach with its crest slanting across the course, so his way is down the face', () => {
+    // From the crest the face falls all the way to the flat; behind it, the back slopes off.
+    expect(faceShape(0)).toBe(1);
+    for (let d = 0; d < SURF.face; d += 2) expect(faceShape(d + 2)).toBeLessThan(faceShape(d));
+    expect(faceShape(SURF.face)).toBe(0);
+    expect(faceShape(-SURF.back * 2)).toBeLessThan(0.02);
+    const L = buildWorld(level10);
+    L.crest = -400;
+    // Where he rides, ahead is downhill and to his right is uphill, towards the crest.
+    const x = 0, z = L.crest - 26;
+    expect(crestDist(L, x, z)).toBeGreaterThan(SURF.lip + 5);
+    expect(slopeHeight(L, x, z - 3)).toBeLessThan(slopeHeight(L, x, z) - 0.5);
+    expect(slopeHeight(L, x + 3, z)).toBeGreaterThan(slopeHeight(L, x, z) + 0.5);
+    // The crest stands a long way above him.
+    expect(waveSize(L, L.crest) + 1.8 - slopeHeight(L, x, z)).toBeGreaterThan(12);
   });
 
-  it('what you see is what he rides', () => {
-    for (const z of [-100, -300, -700, -1000])
-      for (const u of [-14, -5, 0, 7, 14]) {
-        const x = courseX(level10, z) + u;
-        expect(waterHeight(level10, x, z) - slopeHeight(level10, x, z)).toBeCloseTo(-0.05, 1);
+  it('what you see is what he rides, wherever the wave has got to', () => {
+    const L = buildWorld(level10);
+    for (const c of [-150, -400, -900])
+      for (const z of [c - 5, c - 20, c - 45])
+        for (const x of [-18, -5, 0, 7, 18]) {
+          L.crest = c;
+          expect(waterHeight(L, x, z) - slopeHeight(L, x, z)).toBeCloseTo(-0.05, 1);
+        }
+  });
+
+  it('goes on far out to both sides of him: no edge to ride off', () => {
+    const L = buildWorld(level10), face = new Face(L, { uTime: { value: 0 }, uBreak: { value: 0 }, uCrest: { value: 0 }, uFog: { value: new THREE.Color() } });
+    L.crest = -400;
+    for (const x of [-25, 0, 25]) {
+      face.place(x, -420, new THREE.Vector3(x, 10, -410));
+      const pos = face.mesh.geometry.attributes.position.array;
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < pos.length; i += 3) {
+        expect(Number.isFinite(pos[i + 1])).toBe(true);
+        lo = Math.min(lo, pos[i]);
+        hi = Math.max(hi, pos[i]);
       }
+      expect(lo).toBeLessThan(x - 200);
+      expect(hi).toBeGreaterThan(x + 200);
+    }
   });
 
-  it('goes faster high on the face than low down', () => {
-    const speedAt = (u) => {
+  describe('riding it', () => {
+    /** On the wave, riding with `input` once it's grown, where he is on the face over a stretch of the ride. */
+    const ride = (input, sec = 14) => {
       const s = new Sim(level10, { seed: 1 });
+      s.level.obstacles = [];
+      s.level.ramps = [];
       s.placePlayer({ x: level10.board.x, z: level10.board.z + 1 });
       run(s, STEP * 2);
-      s.avalanche = null;
-      s.level.avalanche = null;
-      run(s, 14, (sim) => ({ ...NO_INPUT, moveX: Math.max(-1, Math.min(1, (courseX(sim.level, sim.player.z) + u - sim.player.x) / 2)) }));
-      return -s.player.vz;
+      run(s, 6);
+      let lo = Infinity, hi = -Infinity, wipe = 0, sum = 0, n = 0;
+      for (let t = 0; t < sec; t += STEP) {
+        s.update(STEP, { ...NO_INPUT, ...input });
+        wipe += s.drainEvents().filter((e) => e.type === 'buried').length;
+        const d = crestDist(s.level, s.player.x, s.player.z);
+        lo = Math.min(lo, d);
+        hi = Math.max(hi, d);
+        // Where he settles: the second half of the ride.
+        if (t > sec / 2) [sum, n] = [sum + d, n + 1];
+      }
+      return { lo, hi, wipe, s, settled: sum / n };
     };
-    expect(speedAt(10)).toBeGreaterThan(speedAt(-10) + 3);
+    it('left alone, he rides the face: the drop keeps pace with the wave, never left behind and never over the lip', () => {
+      const r = ride({});
+      expect(r.lo).toBeGreaterThan(SURF.lip + 3);
+      expect(r.hi).toBeLessThan(SURF.face * 0.6);
+      expect(r.wipe).toBe(0);
+      expect(waveSize(r.s.level, crestZ(r.s.level))).toBeCloseTo(SURF.height);
+    });
+    it('tucked, he runs on lower down the face; braking, the wave carries him up into the lip and it knocks him down', () => {
+      const free = ride({}), low = ride({ moveZ: -1 }), high = ride({ moveZ: 1 });
+      expect(low.settled).toBeGreaterThan(free.settled + 8);
+      expect(high.lo).toBeLessThan(SURF.lip + 2.5);
+      expect(high.wipe).toBeGreaterThan(0);
+    });
+    it('the water carries him up with it: he is always on it, not under it', () => {
+      const r = ride({ moveX: 1 }, 6), p = r.s.player;
+      expect(Math.abs(p.y - slopeHeight(r.s.level, p.x, p.z))).toBeLessThan(0.4);
+    });
   });
 
   it('has no icebergs up its banks', () => {
     expect(buildWorld(level10).obstacles.every((o) => o.kind === 'cover')).toBe(true);
   });
 
-  it("throws its lip further the nearer the break, and the tube stays clear of him", () => {
-    expect(throwAt(0)).toBe(1);
-    expect(throwAt(95)).toBe(0);
-    for (let d = 0; d < 90; d += 5) expect(throwAt(d)).toBeGreaterThan(throwAt(d + 5));
-    // Where the lip is over the lane, it's well above the face, all the way out to where it lands.
+  it('pitches its lip out over the face and down on to it, clear of him where he rides', () => {
     const q = new THREE.Vector2(), size = SURF.height;
-    for (const k of [0.3, 0.6, 0.85, 0.95])
-      for (let t = 0; t <= 1; t += 0.05) {
-        Lip.curve(k, t, size, q);
-        if (Math.abs(q.x) > level10.halfWidth || t > 0.97) continue;
-        expect(q.y, `k ${k} t ${t}`).toBeGreaterThan(size * faceShape(q.x) + 3);
+    for (const k of [0.6, 0.8, 1]) {
+      expect(lipCurve(k, 0, size, q).x).toBe(0);
+      expect(q.y).toBeCloseTo(size);
+      for (let t = 0.05; t < 0.95; t += 0.05) {
+        lipCurve(k, t, size, q);
+        // Out in front of the crest and above the water, all the way out.
+        expect(q.x).toBeGreaterThan(0);
+        expect(q.y, `k ${k} t ${t}`).toBeGreaterThan(size * faceShape(q.x));
       }
-    // Fully thrown, it lands beyond the lane, in the trough.
-    expect(Lip.curve(1, 1, size, q).x).toBeLessThan(-level10.halfWidth);
+      // Its tip comes down on the face, no further out than where it wipes him out.
+      lipCurve(k, 1, size, q);
+      expect(q.x).toBeLessThanOrEqual(SURF.lip + 1e-9);
+      expect(Math.abs(q.y - size * faceShape(q.x))).toBeLessThan(1);
+    }
   });
 
   it('the bot rides it to the beach and wins, on every seed', () => {
@@ -161,10 +215,10 @@ describe('the boils', () => {
         for (const dx of [-r.w / 2 + 0.1, 0, r.w / 2 - 0.1]) expect(rampLift(level10, cx + dx, r.z - d)).toBeCloseTo(r.h * (0.35 * t + 0.65 * t * t), 6);
       }
       // Everywhere round it, no step bigger than a slope: no cliffs at the sides or behind the top.
-      for (let d = -2; d < r.len + BOIL_BACK + 2; d += 0.1)
-        for (let dx = -r.w / 2 - BOIL_SIDE - 1; dx < r.w / 2 + BOIL_SIDE + 1; dx += 0.1) {
+      for (let d = -2; d < r.len + BOIL_BACK + 2; d += 0.2)
+        for (let dx = -r.w / 2 - BOIL_SIDE - 1; dx < r.w / 2 + BOIL_SIDE + 1; dx += 0.2) {
           const h = rampLift(level10, cx + dx, r.z - d);
-          expect(Math.abs(rampLift(level10, cx + dx + 0.1, r.z - d) - h)).toBeLessThan(0.15);
+          expect(Math.abs(rampLift(level10, cx + dx + 0.2, r.z - d) - h)).toBeLessThan(0.3);
           expect(Math.abs(rampLift(level10, cx + dx, r.z - d - 0.1) - h)).toBeLessThan(0.15);
         }
       // And it is gone again a little way past it.

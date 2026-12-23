@@ -1,7 +1,7 @@
 // The avalanche: a wall of snow coming down the mountain behind him, ice crashing down onto the course ahead,
 // and the slope splitting open in cracks he has to jump. Only on a level with `avalanche` set.
 import { clamp } from './math.js';
-import { courseX } from './slope.js';
+import { SURF, SURF_ALONG, courseX, crestDist, waveSize } from './slope.js';
 import { laneHalf } from './sea.js';
 import { RIDE } from './tuning.js';
 
@@ -16,8 +16,19 @@ export const AVA = {
   seracEvery: 2.3, seracTime: 1.5, seracR: 2.6, seracDamage: 9, crackDamage: 18,
 };
 
+/** How far ahead of the crest he starts on the wave: about where he'll ride it. */
+export const WAVE_START = 24;
 /** Wake the mountain: the wall starts up behind him. */
 export function startAvalanche(sim, behind = AVA.gap + 16) {
+  // On the wave, `z` is where the lip comes crashing down, with the crest `SURF.lip` behind it, and he starts on
+  // the face where he'll ride it.
+  const L = sim.level;
+  if (L.surf) {
+    // The crest where it puts him `WAVE_START` down its face.
+    L.crest = sim.player.z;
+    L.crest += (WAVE_START - crestDist(L, sim.player.x, sim.player.z)) * SURF_ALONG;
+    behind = L.crest - SURF.lip * SURF_ALONG - sim.player.z;
+  }
   sim.avalanche = { z: sim.player.z + behind, v: AVA.base, on: true, hitT: 0, seracT: AVA.seracEvery, done: false };
   sim.seracs = [];
   sim.emit('rumble', { z: sim.avalanche.z });
@@ -31,7 +42,8 @@ export function updateAvalanche(sim, dt) {
   updateSeracs(sim, dt);
   if (!a?.on) return;
   const stop = L.avalanche.stop;
-  if (p.riding) {
+  if (L.surf) a.v = SURF.speed * SURF_ALONG;
+  else if (p.riding) {
     // Settle `gap` behind him; never slower than `base`, so stopping is never safe.
     const d = a.z - p.z;
     a.v = Math.max(AVA.base, -p.vz + (d - AVA.gap) * AVA.pull);
@@ -39,6 +51,7 @@ export function updateAvalanche(sim, dt) {
   // It runs out on the flat at the bottom.
   if (a.z < stop + 60) a.v *= clamp((a.z - stop) / 60, 0.1, 1);
   a.z -= a.v * dt;
+  if (L.surf) L.crest = a.z + SURF.lip * SURF_ALONG;
   if (a.z <= stop + 0.5 && !a.done) {
     a.done = true;
     a.on = false;
@@ -47,11 +60,15 @@ export function updateAvalanche(sim, dt) {
   }
   // Caught: tumbled forward in the snow.
   a.hitT = Math.max(0, a.hitT - dt);
-  if (a.z - p.z < AVA.reach && a.hitT <= 0 && sim.phase === 'playing') {
+  // (A wave only breaks once it's grown big.)
+  const caught = L.surf ? crestDist(L, p.x, p.z) < SURF.lip + AVA.reach && waveSize(L, L.crest) > 8 : a.z - p.z < AVA.reach;
+  if (caught && a.hitT <= 0 && sim.phase === 'playing') {
     a.hitT = AVA.every;
     p.invuln = 0;
     sim.hurtPlayer(AVA.damage, { x: p.x, z: a.z + 5 });
     if (p.riding) p.vz = Math.min(p.vz, -RIDE.boostSpeed);
+    // The lip knocks him down the face, which is off to his left.
+    if (p.riding && L.surf) p.vx = Math.min(p.vx, -9);
     sim.emit('buried', { x: p.x, z: p.z });
   }
   // Ice breaking off the walls ahead, aimed at where he'll be.

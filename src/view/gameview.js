@@ -23,6 +23,7 @@ import { DIVE, ENEMY, FIND, MAMMOTH, STORM } from '../sim/tuning.js';
 import { PenguinView, WalrusView, createGun, createSnowboard, createSurfboard } from './arctic.js';
 import { createRng } from '../sim/math.js';
 import { courseX, rideHeight, seaHeight } from '../sim/sea.js';
+import { SURF, crestDist } from '../sim/slope.js';
 import { BELT, FLY, WEAPONS, takeoffTime } from '../sim/tuning.js';
 import { LAUNCH, launchRise } from '../sim/fly.js';
 import { framing } from './framing.js';
@@ -482,11 +483,25 @@ export class GameView {
     const over = Math.max(0, p.y - floor);
     const mid = courseX(this.world, p.z - 12);
     const ahead = rideHeight(this.world, mid, p.z - 12);
-    // On the wave: from a little down the face, so the wall of water stands up beside him.
-    const surf = this.level.surf ? 1 : 0;
+    if (this.level.surf) {
+      // On the wave: behind him and a little down the face, looking on ahead past him, the face falling away on the
+      // left and the wall of water standing up on the right. Never in the water: the face behind him rises.
+      let cx = p.x - 6, cz = p.z + 8.5;
+      // Never up under the lip: as far down the face as it takes to be clear of where it lands.
+      const under = SURF.lip + 3 - crestDist(this.world, cx, cz);
+      if (under > 0) {
+        cx -= Math.sin(SURF.angle) * under;
+        cz -= Math.cos(SURF.angle) * under;
+      }
+      const behind = rideHeight(this.world, cx, cz);
+      return {
+        pos: V(cx, Math.max(p.y + 3 + over * 0.35, behind + 2.2), cz),
+        look: V(p.x + ax * 0.5 + 4, p.y + 3 + over * 0.4, p.z - 12),
+      };
+    }
     return {
-      pos: V(p.x * 0.72 + courseX(this.world, p.z + 7) * 0.28 - surf * 3.5, Math.max(floor, p.y - 3) + 4.3 + over * 0.35 + surf * 0.6, p.z + 7.4 + surf),
-      look: V(p.x * 0.5 + mid * 0.5 + ax * 0.5 + surf * 3, ahead * 0.55 + p.y * 0.45 + 1.5 + surf * 1.5, p.z - 10),
+      pos: V(p.x * 0.72 + courseX(this.world, p.z + 7) * 0.28, Math.max(floor, p.y - 3) + 4.3 + over * 0.35, p.z + 7.4),
+      look: V(p.x * 0.5 + mid * 0.5 + ax * 0.5, ahead * 0.55 + p.y * 0.45 + 1.5, p.z - 10),
     };
   }
   composeShot(sim, aim) {
@@ -582,7 +597,7 @@ export class GameView {
   }
   /** Where the water is: flat, except out at sea. */
   seaY(x, z) {
-    return this.env.sea ? seaHeight(this.world, x, z) : this.level.surf ? waterHeight(this.level, x, z) : 0;
+    return this.env.sea ? seaHeight(this.world, x, z) : this.level.surf ? waterHeight(this.world, x, z) : 0;
   }
   /** Behind and a little above him, whatever his depth, but always below the ice. */
   composeDive(sim, p, ax, az) {

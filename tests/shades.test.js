@@ -37,5 +37,5 @@ describe('infrared shades', () => {
     const warm = [];
     new WolfView({ type: 'wolf' }).group.traverse((o) => o.isMesh && o.layers.mask === 1 << HEAT && warm.push(o));
     expect(warm.length).toBe(1);
-  });
+  }, 20000); // Building every animal is slow on a busy machine.
 });

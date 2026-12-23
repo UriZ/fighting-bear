@@ -1,7 +1,7 @@
-// Big Wave: a wave as tall as a building, ridden along its face. It builds under him after the start, breaks
-// behind him all the way (the same chase as the avalanche: slow down and it buries him), throws lumps of its lip
-// on to the face ahead, and runs up on to a beach where the Walrus King waits. `x` is across the face from the
-// middle of the course: the trough is to the left, the crest high on the right.
+// Big Wave: a wave as tall as a building rolling in to the beach, ridden down and across its face as a surfer rides
+// one. It builds under him after the start, its crest slanting away to his right and on ahead; the lip crashes down
+// behind him all the way (slow down and it catches him), throws lumps of white water on to the face ahead, and the
+// wave runs out in the shallows before a beach where the Walrus King waits. The shape of the wave is in sim/slope.js.
 
 /** Boils on the face that throw him into the air: where the prizes hang. */
 const boils = [-200, -360, -520, -690, -860];
@@ -13,7 +13,7 @@ export const level10 = {
   intro: ['Big Wave', 'Ride the giant wave all the way to the beach'],
   start: { x: 0, z: 8 },
   maxZ: 14,
-  halfWidth: 14,
+  halfWidth: 18,
   land: [],
   floes: [],
   // Sea level, then the beach.

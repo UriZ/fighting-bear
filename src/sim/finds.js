@@ -84,6 +84,8 @@ export function updateFinds(sim, dt) {
       }
     } else if (o.air) {
       if (p.z < o.z - 7) nextSpot(sim, o);
+      // Over the wave it hangs the same height above the water as the wave rolls under it.
+      else if (sim.level.surf && o.air) o.y = surfaceAt(sim.level, o.x, o.z).height + FIND.airUp;
     } else if (o.fly) {
       const k = 1 - Math.exp(-7 * dt);
       o.x += p.vx * dt + (p.x - o.x) * k;
