@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { level9 } from '../src/levels/level9.js';
 import { LEVELS } from '../src/levels/index.js';
 import { botInput } from '../src/sim/bot.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
 import { AVA, crackAt } from '../src/sim/avalanche.js';
 import { courseX, rampLift, slopeHeight } from '../src/sim/slope.js';
+import { COATS } from '../src/view/beasts.js';
 
 const run = (s, sec, input = {}) => {
   const ev = [];
@@ -113,4 +115,17 @@ describe('Avalanche!', () => {
       expect(s.phase, `seed ${seed}`).toBe('won');
     }
   }, 60000);
+});
+
+describe('the pack at the bottom', () => {
+  it('is all white wolves, dressed in a coat that is really white', () => {
+    const pack = level9.encounters.flatMap((e) => e.waves.flat());
+    expect(pack.length).toBeGreaterThan(4);
+    for (const e of pack) expect(e.skin).toBe('white');
+    const light = (c) => new THREE.Color(c).getHSL({}).l;
+    for (const part of ['body', 'light', 'back']) expect(light(COATS.white[part])).toBeGreaterThan(light(COATS.grey[part]) + 0.35);
+    // Dressed differently, but the same wolf to fight.
+    const s = new Sim(level9, { seed: 1 });
+    expect(s.spawn({ type: 'wolf', skin: 'white', x: 0, z: 0 }).def).toEqual(s.spawn({ type: 'wolf', x: 0, z: 0 }).def);
+  });
 });

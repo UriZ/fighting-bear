@@ -31,8 +31,13 @@ const WOLF_BONES = [
     ];
   }),
 ];
-const G1 = '#3b4152', G2 = '#1e212c', G3 = '#7c8496';
-const wolfShapes = [
+/** Coats: `body`, `dark` (ears, muzzle, mane, tail tip), `light` (throat, belly, feet) and `back`, the saddle along the spine. */
+export const COATS = {
+  grey: { body: '#3b4152', dark: '#1e212c', light: '#7c8496', back: '#12141c' },
+  // White, for the snow: shaded cool and creamy so he's still a shape against it, not a hole in it.
+  white: { body: '#dfe6ee', dark: '#aebccb', light: '#fbfdff', back: '#c3cedb' },
+};
+const wolfShapes = ({ body: G1, dark: G2, light: G3 }) => [
   ball('hips', [0, 0.86, -0.48], [0.19, 0.2, 0.26], { color: G1 }),
   limb('spine', [0, 0.86, -0.35], [0, 0.86, 0.15], 0.17, 0.22, { color: G1 }),
   ball('chest', [0, 0.84, 0.28], [0.22, 0.3, 0.32], { color: G1 }),
@@ -58,19 +63,20 @@ const wolfShapes = [
 ];
 
 export class WolfView {
-  constructor({ scale, alpha }) {
-    const geo = once('wolf', () => sculpt(wolfShapes, WOLF_BONES, {
+  constructor({ scale, alpha, coat = 'grey' }) {
+    const c = COATS[coat];
+    const geo = once(`wolf-${coat}`, () => sculpt(wolfShapes(c), WOLF_BONES, {
       cell: 0.023, blend: 0.1, soft: 0.04,
       paint: (p, out) => {
-        if (p.y < 0.72 && p.y > 0.5 && Math.abs(p.x) < 0.12) out.color.lerp(new THREE.Color(G3), 0.6);
-        if (p.y > 0.98 && p.z < 0.6) out.color.lerp(new THREE.Color('#12141c'), 0.6);
+        if (p.y < 0.72 && p.y > 0.5 && Math.abs(p.x) < 0.12) out.color.lerp(new THREE.Color(c.light), 0.6);
+        if (p.y > 0.98 && p.z < 0.6) out.color.lerp(new THREE.Color(c.back), 0.6);
       },
     }));
     const rig = (this.rig = new Rig(WOLF_BONES));
     this.group = new THREE.Group();
     rig.group.scale.setScalar(scale);
     this.group.add(rig.group);
-    const fur = furMaterials({ shells: 7, length: 0.085, density: 2.1, rim: alpha ? '#ff6a5a' : '#79c8ff', rimPower: alpha ? 0.3 : 0.6, root: 0.35, droop: 0.5 });
+    const fur = furMaterials({ shells: 7, length: 0.085, density: 2.1, rim: alpha ? '#ff6a5a' : '#79c8ff', rimPower: alpha ? 0.3 : 0.6, root: coat === 'white' ? 0.62 : 0.35, droop: 0.5 });
     this.uniforms = fur.uniforms;
     fur.layers.forEach((m, i) => rig.skin(geo, m, { cast: i === 0, order: i, warm: i === 0 }));
     for (const s of ['L', 'R']) {
@@ -387,5 +393,5 @@ export class OrcaView extends SwimmerView {
 export function createBeast(e) {
   if (['orca', 'raider', 'hunter'].includes(e.type)) return new OrcaView({ boss: e.type === 'orca' });
   if (e.type === 'shark') return new SharkView();
-  return new WolfView({ scale: e.def.scale, alpha: e.type === 'alpha' });
+  return new WolfView({ scale: e.def.scale, alpha: e.type === 'alpha', coat: e.skin });
 }

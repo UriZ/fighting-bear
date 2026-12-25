@@ -1,6 +1,6 @@
 // Avalanche!: the steepest run yet, with the whole mountain coming down behind him. Ice crashes onto the course,
 // the snow splits open in cracks to jump (each has a kicker before it), and at the bottom, where the snow runs
-// out, the last of the wolves wait. Every `x` is measured from the middle of the winding course.
+// out, a pack of white wolves waits. Every `x` is measured from the middle of the winding course.
 
 /** A crack right after a kicker as wide as the course: `z` is where the kicker starts. */
 const KICK = { len: 11, h: 3.3, w: 32 };
@@ -51,16 +51,16 @@ export const level9 = {
   encounters: [
     {
       id: 'pack',
-      title: 'The Last Pack',
-      objective: 'Beat the wolves',
+      title: 'The White Pack',
+      objective: 'Beat the white wolves',
       triggerZ: -1266,
       backZ: -1258,
       gateZ: -1318,
       checkpoint: { x: 0, z: -1260 },
       arena: { x: 0, z: -1290, r: 15 },
       waves: [
-        [{ type: 'wolf', x: -6, z: -1300 }, { type: 'wolf', x: 6, z: -1302 }, { type: 'wolf', x: 0, z: -1308 }],
-        [{ type: 'alpha', x: 0, z: -1308 }, { type: 'wolf', x: -7, z: -1300 }, { type: 'wolf', x: 7, z: -1300 }],
+        [{ type: 'wolf', skin: 'white', x: -6, z: -1300 }, { type: 'wolf', skin: 'white', x: 6, z: -1302 }, { type: 'wolf', skin: 'white', x: 0, z: -1308 }],
+        [{ type: 'alpha', skin: 'white', x: 0, z: -1308 }, { type: 'wolf', skin: 'white', x: -7, z: -1300 }, { type: 'wolf', skin: 'white', x: 7, z: -1300 }],
       ],
     },
   ],
