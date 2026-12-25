@@ -60,8 +60,8 @@ export function updateAvalanche(sim, dt) {
   }
   // Caught: tumbled forward in the snow.
   a.hitT = Math.max(0, a.hitT - dt);
-  // (A wave only breaks once it's grown big.)
-  const caught = L.surf ? crestDist(L, p.x, p.z) < SURF.lip + AVA.reach && waveSize(L, L.crest) > 8 : a.z - p.z < AVA.reach;
+  // (A wave only breaks once it's grown big, and steep enough for him to get away down it.)
+  const caught = L.surf ? crestDist(L, p.x, p.z) < SURF.lip + AVA.reach && waveSize(L, L.crest) > SURF.breaks : a.z - p.z < AVA.reach;
   if (caught && a.hitT <= 0 && sim.phase === 'playing') {
     a.hitT = AVA.every;
     p.invuln = 0;

@@ -32,14 +32,14 @@ function profileHeight(pts, z) {
 
 /**
  * The giant wave, for a level with `surf`: a swell rolling in to the beach with him riding down its front. Its
- * crest runs straight across the sea, as far as you can see, at `angle` to the course: away to his right and on
+ * crest runs across the sea, as far as you can see, at `angle` to the course: away to his right and on
  * ahead of him, so that the way he goes is down and across the face, as a surfer rides. In front of the crest the
  * face falls away, steep at the top and flattening out into the trough `face` ahead of it; behind it the back slopes
  * off over `back`. The lip pitches out from the crest and crashes down `lip` ahead of it. It rolls in at `speed`.
  * He rides it where the drop pulls him down the face just as fast as the wave lifts him back up: `ride` of the way
- * between the flat (0) and the top (1) in steepness. Distances here are square to the crest.
+ * between the flat (0) and the top (1) in steepness. It doesn't break until it's `breaks` tall. Distances here are square to the crest where it's straight (see BOWL for how it bends).
  */
-export const SURF = { height: 30, face: 60, back: 26, lip: 10, speed: 16, ride: 0.6, angle: 0.6 };
+export const SURF = { height: 30, face: 60, back: 26, lip: 10, speed: 16, ride: 0.6, angle: 0.6, breaks: 18 };
 const COS = Math.cos(SURF.angle), SIN = Math.sin(SURF.angle);
 /** How far along the course the wave gets for a metre it rolls in. */
 export const SURF_ALONG = 1 / COS;
@@ -48,12 +48,49 @@ export const SURF_ALONG = 1 / COS;
  * rolls in; before that it's out to sea behind the start.
  */
 export const crestZ = (level) => level.crest ?? level.surf.from + 40;
-/** How far ahead of the crest (x, z) is, square to it: 0 on the crest, the face in front, the back behind (< 0). */
-export const crestDist = (level, x, z) => (crestZ(level) - z) * COS - x * SIN;
+/**
+ * The wave closes in. Its crest is only straight where he rides (`flat` either side of `mid`); away to his right
+ * and left it bends round and reaches out in front of him, like the ends of a horseshoe, `right` and `left` metres
+ * ahead of the straight line at the most, over the next `turn` metres of crest. It starts out nearly straight and
+ * draws in as he nears the beach, opening and closing again on the way every `pulse` metres or so, with smaller
+ * kinks running along it all the time.
+ */
+export const BOWL = { mid: 16, flat: 20, turn: 110, right: 96, left: 70, pulse: 190, kink: 5, shoulder: 0.3 };
+/** How far the wave has closed in with its crest at `c`: 0 a straight line, 1 the ends right round him. */
+export function closing(level, c) {
+  const { from, to } = level.surf, q = clamp((from - c) / (from - to), 0, 1);
+  return smoothstep(0, 0.1, q) * (0.45 + 0.55 * q) * (0.8 - 0.2 * Math.cos(((c - from) / BOWL.pulse) * Math.PI * 2));
+}
+/** The crest's own bend: how far ahead of the straight line it is, `w` along it. */
+const bowl = { level: null, c: 0, mid: 0, k: 0 };
+export function crestBend(level, w) {
+  const c = crestZ(level);
+  // The same for every point of the wave, and there are thousands a frame.
+  if (bowl.level !== level || bowl.c !== c) Object.assign(bowl, { level, c, mid: BOWL.mid + courseX(level, c - 28) * COS, k: closing(level, c) });
+  const v = w - bowl.mid, out = Math.abs(v) - BOWL.flat;
+  if (out <= 0) return 0;
+  const { k } = bowl, t = Math.min(1, out / BOWL.turn);
+  return k * ((v > 0 ? BOWL.right : BOWL.left) * t * t * (3 - 2 * t) + BOWL.kink * Math.min(1, out / 30) ** 2 * Math.sin(w * 0.06 + c * 0.035));
+}
 /** How far along the crest (x, z) is, to the right and ahead, from where it crosses the middle of the sea. */
 export const alongCrest = (level, x, z) => x * COS - (z - crestZ(level)) * SIN;
+/** How far ahead of the crest (x, z) is, the way the wave is rolling: 0 on the crest, the face in front, the back behind (< 0). */
+export const crestDist = (level, x, z) => (crestZ(level) - z) * COS - x * SIN - crestBend(level, alongCrest(level, x, z));
 /** A point `d` ahead of the crest and `w` along it (to the right and ahead), as [x, z]. */
-export const wavePoint = (level, w, d) => [w * COS - d * SIN, crestZ(level) - w * SIN - d * COS];
+export function wavePoint(level, w, d) {
+  const s = d + crestBend(level, w);
+  return [w * COS - s * SIN, crestZ(level) - w * SIN - s * COS];
+}
+/**
+ * How tall the wave stands `w` along its crest, against where he rides (1): it heaves up taller where it bends round
+ * him, and past that its shoulders slope down to `BOWL.shoulder` of the height, as the ends of a wave do.
+ */
+export function crestRise(level, w) {
+  const out = Math.abs(w - BOWL.mid) - BOWL.flat - 10;
+  if (out <= 0) return 1;
+  const heave = smoothstep(0, 60, out) * (0.08 + 0.09 * Math.sin(w * 0.031 - crestZ(level) * 0.012));
+  return (1 + heave) * (1 - (1 - BOWL.shoulder) * smoothstep(55, 210, out));
+}
 /** How tall the wave is with its crest at `c`, 0 to SURF.height: it builds after the start and runs out on the beach. */
 export function waveSize(level, c) {
   const w = level.surf;
@@ -69,7 +106,7 @@ export const faceSteep = (d) => (d < 0 ? 1 : Math.max(0, 1 - d / SURF.face) ** 1
 function surfHeight(level, x, z) {
   const k = faceShape(crestDist(level, x, z));
   // Chop across the face.
-  return profileHeight(level.profile, z) + waveSize(level, crestZ(level)) * k + 0.25 * Math.sin(z * 0.3 + x * 0.05) * k;
+  return profileHeight(level.profile, z) + waveSize(level, crestZ(level)) * crestRise(level, alongCrest(level, x, z)) * k + 0.25 * Math.sin(z * 0.3 + x * 0.05) * k;
 }
 
 /** Snow height without ramps: what the terrain mesh shows. */
@@ -95,8 +132,10 @@ export function rampLift(level, x, z) {
   const side = level.surf ? BOIL_SIDE : 0, back = level.surf ? BOIL_BACK : 0;
   let lift = 0;
   for (const r of level.ramps) {
-    const d = r.z - z, out = Math.abs(x - courseX(level, r.z) - r.x) - r.w / 2;
-    if (d <= 0 || d > r.len + back || out > side) continue;
+    const d = r.z - z;
+    if (d <= 0 || d > r.len + back) continue;
+    const out = Math.abs(x - courseX(level, r.z) - r.x) - r.w / 2;
+    if (out > side) continue;
     const t = d / r.len;
     const up = t <= 1 ? r.h * (0.35 * t + 0.65 * t * t) : r.h * (1 - (d - r.len) / back) ** 2;
     lift = Math.max(lift, out <= 0 ? up : up * (0.5 + 0.5 * Math.cos((Math.PI * out) / side)));

@@ -1,18 +1,18 @@
-// Big Wave: a wall of water as tall as a building, lit from behind so its upper face glows green-blue like glass,
-// with streaks of foam running down it, spray feathering off its crest, and its lip curling over and crashing down
+// Big Wave: a wall of clear, icy water as tall as a building, lit from behind so its upper face glows like glass,
+// bending in round him at both ends, with thin webs of foam on it, spray feathering off its crest, and its lip curling over and crashing down
 // behind him in an explosion of white water. Built from the sim's own wave (`snowHeight`), so what he rides is
 // what you see.
 import * as THREE from 'three';
 import { createRng } from '../sim/math.js';
-import { SURF, alongCrest, crestDist, crestZ, faceShape, rampLift, wavePoint, waveSize } from '../sim/slope.js';
+import { SURF, alongCrest, crestDist, crestRise, crestZ, faceShape, rampLift, wavePoint, waveSize } from '../sim/slope.js';
 import { buildWorld } from '../sim/world.js';
 import { Gate, NOISE, Shards, bergGeometry, createDen, iceMaterial, syncBlocks } from './environment.js';
 import { compact, shared } from './materials.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
-const FOG = new THREE.Color('#a9bfcc');
-const DENSITY = 0.0042;
+const FOG = new THREE.Color('#a4c8de');
+const DENSITY = 0.0028;
 /** Low, and behind the wave: the light comes through its face. */
 const SUN = V(0.72, 0.3, 0.62).normalize();
 const SEA = 1.75;
@@ -22,67 +22,101 @@ const SKY = /* glsl */ `
   const vec3 SUN = vec3(${f(SUN.x)}, ${f(SUN.y)}, ${f(SUN.z)});
   vec3 skyColor(vec3 d, float t, bool rich) {
     float h = max(d.y, 0.0), s = max(dot(d, SUN), 0.0);
-    vec3 c = mix(vec3(0.78, 0.84, 0.86), vec3(0.42, 0.62, 0.82), smoothstep(0.0, 0.25, h));
-    c = mix(c, vec3(0.16, 0.36, 0.66), smoothstep(0.2, 0.9, h));
-    c += vec3(1.0, 0.86, 0.6) * pow(s, 8.0) * 0.5 + vec3(1.0, 0.95, 0.8) * pow(s, 120.0) * 0.8;
+    vec3 c = mix(vec3(0.64, 0.80, 0.90), vec3(0.27, 0.54, 0.82), smoothstep(0.0, 0.22, h));
+    c = mix(c, vec3(0.06, 0.23, 0.56), smoothstep(0.2, 0.9, h));
+    c += vec3(0.9, 0.86, 0.72) * pow(s, 10.0) * 0.2 + vec3(1.0, 0.95, 0.82) * pow(s, 260.0) * 0.6;
     if (rich) {
       // Towering clouds, bright on top.
       vec2 p = d.xz / (d.y + 0.1);
       float n = fbm(p * vec2(0.45, 0.8) + t * 0.004) * 0.7 + fbm(p * 1.9 - t * 0.003) * 0.3;
-      float m = smoothstep(0.52, 0.75, n) * smoothstep(0.0, 0.08, h);
+      float m = smoothstep(0.6, 0.8, n) * smoothstep(0.0, 0.08, h);
       c = mix(c, mix(vec3(0.62, 0.68, 0.76), vec3(1.05, 1.02, 0.97), smoothstep(0.6, 0.85, n) * (0.5 + 0.5 * s)), m * 0.8);
     }
-    c += vec3(1.0, 0.95, 0.8) * smoothstep(0.9986, 0.9992, s) * 4.0;
+    c += vec3(1.0, 0.95, 0.8) * smoothstep(0.9994, 0.9998, s) * 4.0;
     return c;
   }`;
 
-/** The look of water, shared by the face and the lip. `vFace` is how far up the wave, 0 to 1; `vFoam` extra foam. */
+/**
+ * The look of water, shared by the face, the lip and the flat sea: clear, freezing water, like glass you can see
+ * into. What makes it look like water and not paint is that its colour isn't painted on: light comes through the
+ * wave from behind, and the more water it has come through the bluer it gets (red goes first, then green). So the
+ * thin top is almost colourless ice, and it deepens to blue-green down the face.
+ * `vFace` is how far up the wave, 0 to 1; `vFoam` extra foam; `vAhead` how far ahead of the crest.
+ */
 const WATER = /* glsl */ `
-  varying vec3 vW; varying vec3 vN; varying float vFace; varying float vFoam;
-  uniform float uTime, uBreak, uCrest; uniform vec3 uFog;
+  varying vec3 vW; varying vec3 vN; varying float vFace; varying float vFoam; varying float vAhead;
+  uniform float uTime, uBreak; uniform vec3 uFog;
   ${NOISE} ${SKY}
+  const vec3 ALONG = vec3(${f(Math.cos(SURF.angle))}, 0.0, ${f(-Math.sin(SURF.angle))});
+  const vec3 ACROSS = vec3(${f(Math.sin(SURF.angle))}, 0.0, ${f(Math.cos(SURF.angle))});
+  /** The surface's own ripples: long swells, chop, and wind ripples on top, each running its own way. */
+  float ripple(vec2 p, float fine) {
+    return fbm(p * 0.34 + uTime * vec2(0.05, 0.03)) * 1.5
+      + noise(p * vec2(0.9, 0.55) + uTime * vec2(-0.5, 0.35)) * 0.32
+      + (noise(p * vec2(2.3, 1.7) + uTime * vec2(0.9, 0.6)) * 0.1 + noise(p * 5.1 + uTime * vec2(-1.1, 1.3)) * 0.035) * fine;
+  }
+  /** Bright webs of light, as on the bottom of a pool: where two moving nets of ridges cross. */
+  float caustic(vec2 p) {
+    vec2 q = p + (fbm(p * 0.6 + uTime * 0.05) - 0.5) * 2.4;
+    float a = 1.0 - abs(noise(q + uTime * 0.35) * 2.0 - 1.0), b = 1.0 - abs(noise(q * 1.37 + 7.0 - uTime * 0.28) * 2.0 - 1.0);
+    return pow(clamp(min(a, b) * 1.08, 0.0, 1.0), 7.0);
+  }
   vec3 water(bool back) {
     vec3 V = normalize(cameraPosition - vW);
     float dist = length(cameraPosition - vW);
-    // Ripples: fine chop, and long lines running up the face as the wave draws the water up it.
-    vec2 p = vec2(vW.x * 0.45 + vW.y * 0.2, vW.z * 0.45);
-    float e = 0.15 + dist * 0.003;
-    float r0 = fbm(p + vec2(uTime * 0.22, uTime * 0.13)) + noise(vec2(vW.z * 1.7, vW.y * 0.9 - uTime * 1.6)) * 0.35;
-    float rx = fbm(p + vec2(e, 0.0) + vec2(uTime * 0.22, uTime * 0.13)) + noise(vec2(vW.z * 1.7, (vW.y + e) * 0.9 - uTime * 1.6)) * 0.35;
-    float rz = fbm(p + vec2(0.0, e) + vec2(uTime * 0.22, uTime * 0.13)) + noise(vec2((vW.z + e) * 1.7, vW.y * 0.9 - uTime * 1.6)) * 0.35;
-    vec3 N = normalize(normalize(vN) + vec3(r0 - rx, 0.0, r0 - rz) * (1.4 / e) * 0.12 * exp(-dist * 0.006));
+    // Along the crest, and up the face, so nothing is stretched where it's steep.
+    vec2 p = vec2(dot(vW, ALONG), dot(vW, ACROSS) + vW.y);
+    float e = 0.12 + dist * 0.004, fine = exp(-dist * 0.03);
+    float r0 = ripple(p, fine), ra = ripple(p + vec2(e, 0.0), fine), rb = ripple(p + vec2(0.0, e), fine);
+    vec3 N0 = normalize(vN), B = normalize(cross(ALONG, N0));
+    if (dot(B, ACROSS) < 0.0) B = -B;
+    vec3 N = normalize(N0 - (ALONG * (ra - r0) + B * (rb - r0)) / e * 0.42 * exp(-dist * 0.007));
     if (back) N = -N;
+    float nv = max(dot(N, V), 0.0);
+    float F = 0.02 + 0.98 * pow(clamp(1.0 - nv, 0.0, 1.0), 5.0);
     vec3 R = reflect(-V, N); R.y = abs(R.y);
-    float F = 0.03 + 0.97 * pow(clamp(1.0 - max(dot(N, V), 0.0), 0.0, 1.0), 5.0);
+    vec3 T = refract(-V, N, 0.75);
     float face = clamp(vFace, 0.0, 1.0);
-    // Deep green-black low down, turquoise higher up, and glowing where it's thin and the sun is behind it.
-    vec3 body = mix(vec3(0.005, 0.05, 0.07), vec3(0.02, 0.22, 0.26), smoothstep(0.0, 0.5, face));
-    float through = pow(max(dot(-V, SUN), 0.0) * 0.6 + 0.4, 2.0);
-    body += vec3(0.12, 0.72, 0.6) * pow(face, 2.2) * through * (0.55 + 0.45 * r0);
-    // The top of the face, thin as glass with the sun behind it: an emerald glow.
-    body += vec3(0.18, 0.95, 0.72) * smoothstep(0.62, 0.94, face) * through * 0.45;
-    // Long lines of water being drawn up the face, darker and lighter, racing upward.
-    float draw = noise(vec2(vW.z * 0.55 + r0 * 0.6, vW.y * 0.07 - uTime * 0.9));
-    body *= 0.82 + 0.36 * smoothstep(0.3, 0.8, draw) * smoothstep(0.1, 0.35, face) * (1.0 - smoothstep(0.7, 1.0, face));
-    if (back) body *= 0.45;
-    vec3 c = mix(body, skyColor(R, uTime, false), F * 0.6);
-    // Foam: lacing streaked down the face, a band along the crest, churn in the trough, and white water behind the break.
-    float lace = smoothstep(0.6, 0.78, fbm(vec2(vW.z * 0.12, vW.y * 0.32 + uTime * 0.25) + r0 * 0.4)) * smoothstep(0.08, 0.3, face) * 0.35;
-    float crest = smoothstep(0.86, 0.98, face + noise(vW.xz * 0.8 + uTime) * 0.08) * 0.85;
-    float trough = smoothstep(0.06, 0.0, face) * smoothstep(0.62, 0.82, fbm(vW.xz * 0.3 + uTime * 0.05)) * 0.3;
-    // Behind the crest, once it's breaking, the back of the wave is all white water; under the lip it stays glass.
-    float ahead = (uCrest - vW.z) * ${f(Math.cos(SURF.angle))} - vW.x * ${f(Math.sin(SURF.angle))};
-    float broken = uBreak * smoothstep(2.0, -6.0, ahead) * (0.75 + 0.25 * noise(vW.xz * 0.6 + uTime * 0.8));
-    float foam = clamp(lace + crest + trough + broken + vFoam, 0.0, 1.0);
+    // How many metres of water the light from behind has come through at this height: none at the crest.
+    float thick = ${f(SURF.face)} * (1.0 - pow(max(face, 0.0), ${f(1 / 2.2)})) + ${f(SURF.back)} * sqrt(-log(clamp(face, 0.02, 0.999)));
+    // Drawn up the face in long folds, thicker and thinner, racing upward: bright and dark lines of clear water.
+    float fold = noise(vec2(p.x * 0.34 + r0 * 0.5, p.y * 0.045 - uTime * 0.35)) * 0.65 + noise(vec2(p.x * 1.1 + r0 * 0.4, p.y * 0.09 - uTime * 0.6)) * 0.35;
+    thick = min(thick, 90.0) * mix(1.0, 0.35 + 1.3 * smoothstep(0.2, 0.8, fold), smoothstep(0.03, 0.3, face)) * (0.8 + 0.28 * r0);
+    vec3 pass = exp(-thick * vec3(0.115, 0.036, 0.025));
+    float sunward = max(dot(T, SUN), 0.0);
+    vec3 behind = vec3(0.62, 0.86, 0.94) * (0.75 + 0.5 * pow(sunward, 3.0)) + vec3(1.0, 0.93, 0.78) * pow(sunward, 10.0) * 0.9;
+    // The water's own blue, lit from above: what you see where nothing comes through.
+    vec3 deep = mix(vec3(0.004, 0.06, 0.105), vec3(0.012, 0.19, 0.24), smoothstep(0.0, 0.7, face));
+    vec3 body = behind * pass + deep * (1.0 - pass);
+    // Looking down into it: webs of light and pale ice hanging in the water, sliding past slower the deeper they are.
+    float near = exp(-dist * 0.022);
+    vec3 in1 = vW + T * 1.3, in2 = vW + T * 4.5;
+    vec2 q1 = vec2(dot(in1, ALONG), dot(in1, ACROSS) + in1.y), q2 = vec2(dot(in2, ALONG), dot(in2, ACROSS) + in2.y);
+    float web = caustic(q1 * 0.42) * 0.55 + caustic(q2 * 0.2 + 3.0) * 0.6;
+    body += vec3(0.35, 0.85, 0.9) * web * (0.2 + 0.35 * face) * near;
+    float ice = smoothstep(0.62, 0.8, fbm(q2 * 0.22 + 11.0) + noise(q2 * 1.1) * 0.12);
+    body = mix(body, vec3(0.36, 0.74, 0.82) * (0.7 + 0.5 * noise(q2 * 0.9 + 4.0)), ice * 0.4 * near);
+    float bubbles = smoothstep(0.86, 0.97, noise(q1 * 6.0 + vec2(0.0, -uTime * 0.5))) * smoothstep(0.45, 0.7, noise(q1 * 0.5));
+    body += vec3(0.6, 0.85, 0.9) * bubbles * 0.35 * exp(-dist * 0.07);
+    if (back) body *= 0.7;
+    vec3 c = mix(body, skyColor(R, uTime, true), F * mix(0.62, 0.34, face));
+    // Foam: thin webs of it left on the face, a feathering edge at the crest, and white water behind the break.
+    vec2 w = p * vec2(0.3, 0.17) + (r0 - 0.7) * 0.7;
+    float net = 1.0 - abs(fbm(w * 2.6 + 3.0) * 2.0 - 1.0);
+    float lace = smoothstep(0.86, 0.99, net) * smoothstep(0.5, 0.72, fbm(p * vec2(0.09, 0.05) + 5.0)) * smoothstep(0.02, 0.2, face) * 0.55;
+    float crest = smoothstep(0.9, 1.0, face + (noise(p * vec2(0.9, 0.5) + uTime) - 0.5) * 0.12) * 0.7 * uBreak;
+    float broken = uBreak * smoothstep(1.0, -6.0, vAhead) * (0.75 + 0.25 * noise(vW.xz * 0.6 + uTime * 0.8));
+    float foam = clamp(lace + crest + broken + vFoam, 0.0, 1.0);
     // Foam is bubbles: pocked with holes where it's thin, and solid only where it's thick.
-    float bub = noise(vW.xz * 3.1 + vec2(vW.y * 2.0, uTime * 0.6)) * 0.6 + noise(vW.xz * 7.3 - uTime * 0.4) * 0.4;
-    foam *= mix(0.6, 1.0, smoothstep(0.25, 0.6, bub + foam * 0.5));
-    c = mix(c, vec3(0.93, 0.97, 0.98) * (back ? 0.6 : 1.0), foam);
+    float bub = noise(p * 3.1 + vec2(0.0, uTime * 0.6)) * 0.6 + noise(p * 7.3 - uTime * 0.4) * 0.4;
+    foam *= smoothstep(0.5 - foam * 0.55, 0.75 - foam * 0.3, bub);
+    // Where it's thin the water still shows blue through it, and it is shaded by its own lumps.
+    c = mix(c, vec3(0.86, 0.95, 0.98) * (0.78 + 0.3 * bub) * (back ? 0.75 : 1.0), foam);
     float glint = max(dot(R, SUN), 0.0);
-    c += (pow(glint, 280.0) * 2.4 + pow(glint, 28.0) * 0.18) * vec3(1.0, 0.92, 0.75) * (1.0 - foam);
+    c += (pow(glint, 420.0) * 3.0 + pow(glint, 40.0) * 0.16) * vec3(1.0, 0.95, 0.84) * (1.0 - foam);
     // Glitter: sun caught on tiny facets of the chop.
-    float spark = smoothstep(0.9, 0.98, noise(vW.xz * 13.0 + vec2(uTime * 1.7, -uTime * 1.3)));
-    c += spark * pow(glint, 14.0) * 1.2 * vec3(1.0, 0.95, 0.82) * (1.0 - foam) * exp(-dist * 0.03);
+    float spark = smoothstep(0.9, 0.98, noise(p * 13.0 + vec2(uTime * 1.7, -uTime * 1.3)));
+    c += spark * pow(glint, 12.0) * 1.3 * vec3(1.0, 0.97, 0.9) * (1.0 - foam) * exp(-dist * 0.03);
     return mix(c, uFog, 1.0 - exp(-pow(dist * ${f(DENSITY)}, 2.0)));
   }`;
 const waterMaterial = (uniforms) =>
@@ -90,11 +124,11 @@ const waterMaterial = (uniforms) =>
     uniforms,
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
-      attribute float aFace; attribute float aFoam;
-      varying vec3 vW; varying vec3 vN; varying float vFace; varying float vFoam;
+      attribute float aFace; attribute float aFoam; attribute float aAhead;
+      varying vec3 vW; varying vec3 vN; varying float vFace; varying float vFoam; varying float vAhead;
       void main() {
         vec4 w = modelMatrix * vec4(position, 1.0);
-        vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vFace = aFace; vFoam = aFoam;
+        vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vFace = aFace; vFoam = aFoam; vAhead = aAhead;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: `${WATER} void main() { gl_FragColor = vec4(water(!gl_FrontFacing), 1.0); }`,
@@ -115,7 +149,7 @@ function createDome() {
 /** The water's height: the sea, the wave on it, and the boils. Unlike the sim's, it stays down when the beach rises. */
 export function waterHeight(level, x, z) {
   const k = faceShape(crestDist(level, x, z));
-  return SEA + waveSize(level, crestZ(level)) * k + 0.25 * Math.sin(z * 0.3 + x * 0.05) * k + rampLift(level, x, z);
+  return SEA + waveSize(level, crestZ(level)) * crestRise(level, alongCrest(level, x, z)) * k + 0.25 * Math.sin(z * 0.3 + x * 0.05) * k + rampLift(level, x, z);
 }
 
 /** Columns along the crest: fine round him, coarse out to the sides, and out past where the fog hides it. */
@@ -147,10 +181,30 @@ function sheet(rows, cols, uniforms) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(rows * cols * 3), 3));
   geo.setAttribute('aFace', new THREE.Float32BufferAttribute(new Float32Array(rows * cols), 1));
   geo.setAttribute('aFoam', new THREE.Float32BufferAttribute(new Float32Array(rows * cols), 1));
+  geo.setAttribute('aAhead', new THREE.Float32BufferAttribute(new Float32Array(rows * cols), 1));
   geo.setIndex(idx);
   const mesh = new THREE.Mesh(geo, waterMaterial(uniforms));
   mesh.frustumCulled = false;
   return mesh;
+}
+
+/** Normals for a sheet, straight from its grid: much quicker than working them out triangle by triangle. */
+export function gridNormals(geo, rows, cols) {
+  const p = geo.attributes.position.array;
+  if (!geo.attributes.normal) geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(p.length), 3));
+  const n = geo.attributes.normal.array;
+  for (let i = 0; i < rows; i++)
+    for (let j = 0; j < cols; j++) {
+      const o = (i * cols + j) * 3;
+      const a = j ? o - 3 : o, b = j < cols - 1 ? o + 3 : o, c = i ? o - cols * 3 : o, d = i < rows - 1 ? o + cols * 3 : o;
+      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+      const vx = p[d] - p[c], vy = p[d + 1] - p[c + 1], vz = p[d + 2] - p[c + 2];
+      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = 1 / (Math.hypot(x, y, z) || 1);
+      n[o] = x * l;
+      n[o + 1] = y * l;
+      n[o + 2] = z * l;
+    }
+  geo.attributes.normal.needsUpdate = true;
 }
 
 /** The wave: a sheet that rolls in with the crest, shaped afresh each frame, and the flat sea all round it. */
@@ -162,32 +216,43 @@ export class Face {
     const sea = new THREE.PlaneGeometry(4000, 4000, 1, 1).rotateX(-Math.PI / 2);
     sea.setAttribute('aFace', new THREE.Float32BufferAttribute(new Float32Array(4), 1));
     sea.setAttribute('aFoam', new THREE.Float32BufferAttribute(new Float32Array(4), 1));
+    sea.setAttribute('aAhead', new THREE.Float32BufferAttribute(new Float32Array(4).fill(1e3), 1));
     this.sea = new THREE.Mesh(sea, waterMaterial(uniforms));
     this.sea.frustumCulled = false;
     this.sea.receiveShadow = true;
   }
   /** Shape it round the crest, its columns centred on (x, z) as near as a whole column, and the sea round the camera. */
   place(x, z, cam) {
-    const L = this.level, g = this.mesh.geometry, pos = g.attributes.position.array, face = g.attributes.aFace.array, foam = g.attributes.aFoam.array;
+    const L = this.level, g = this.mesh.geometry, pos = g.attributes.position.array, face = g.attributes.aFace.array, foam = g.attributes.aFoam.array, ahead = g.attributes.aAhead.array;
     const size = waveSize(L, crestZ(L)), w0 = Math.round(alongCrest(L, x, z) / 14) * 14;
     // The sea goes under the wave, so where the wave is flat the two meet without a seam.
     this.sea.position.set(cam.x, SEA - 0.03, cam.z);
     let i = 0;
+    // Each column's bend and height, once; then it's the same slice of wave all the way up it.
+    const cols = ACROSS.map((u) => {
+      const w = w0 + u, [bx, bz] = wavePoint(L, w, 0);
+      return { bx, bz, rise: crestRise(L, w) };
+    });
+    // One metre ahead of the crest, wherever along it you are.
+    const [ox, oz] = wavePoint(L, 0, 0), [px, pz] = wavePoint(L, 0, 1), dx = px - ox, dz = pz - oz;
     for (const d of ALONG) {
-      for (const u of ACROSS) {
-        const [wx, wz] = wavePoint(L, w0 + u, d), y = waterHeight(L, wx, wz);
+      const k = faceShape(d);
+      for (const { bx, bz, rise } of cols) {
+        // The same as waterHeight there.
+        const wx = bx + dx * d, wz = bz + dz * d, lift = rampLift(L, wx, wz);
+        const y = SEA + size * rise * k + 0.25 * Math.sin(wz * 0.3 + wx * 0.05) * k + lift;
         pos[i * 3] = wx;
         pos[i * 3 + 1] = y;
         pos[i * 3 + 2] = wz;
-        face[i] = (y - SEA) / SURF.height;
+        face[i] = (y - SEA) / (SURF.height * rise);
+        ahead[i] = d;
         // A little white water churning on the crest of each boil.
-        const top = rampLift(L, wx, wz) / 2.6;
-        foam[i] = clamp(top ** 4 * 0.45, 0, 0.45) * (size > 1 ? 1 : 0);
+        foam[i] = clamp((lift / 2.6) ** 4 * 0.45, 0, 0.45) * (size > 1 ? 1 : 0);
         i++;
       }
     }
-    g.attributes.position.needsUpdate = g.attributes.aFace.needsUpdate = g.attributes.aFoam.needsUpdate = true;
-    g.computeVertexNormals();
+    g.attributes.position.needsUpdate = g.attributes.aFace.needsUpdate = g.attributes.aFoam.needsUpdate = g.attributes.aAhead.needsUpdate = true;
+    gridNormals(g, ALONG.length, ACROSS.length);
   }
 }
 
@@ -212,16 +277,17 @@ export class Lip {
     this.mesh.visible = false;
   }
   place(x, z, time) {
-    const L = this.level, g = this.mesh.geometry, pos = g.attributes.position.array, face = g.attributes.aFace.array, foam = g.attributes.aFoam.array;
+    const L = this.level, g = this.mesh.geometry, pos = g.attributes.position.array, face = g.attributes.aFace.array, foam = g.attributes.aFoam.array, ahead = g.attributes.aAhead.array;
     const size = waveSize(L, crestZ(L)), q = new THREE.Vector2(), w0 = Math.round(alongCrest(L, x, z) / 10) * 10;
     let i = 0;
     for (let r = 0; r < LIP_ROWS; r++) {
       // Fine over the course, spread wide to the sides.
       const u = (r / (LIP_ROWS - 1)) * 2 - 1, w = w0 + Math.sign(u) * Math.abs(u) ** 1.8 * 420;
-      const k = 0.8 + 0.2 * Math.sin(w * 0.045 + time * 1.3) * Math.sin(w * 0.017 - time * 0.6);
+      const k = 0.8 + 0.2 * Math.sin(w * 0.045 + time * 1.3) * Math.sin(w * 0.017 - time * 0.6), tall = size * crestRise(L, w);
       for (let j = 0; j < LIP_COLS; j++) {
         const t = j / (LIP_COLS - 1);
-        lipCurve(k, t, size, q);
+        lipCurve(k, t, tall, q);
+        ahead[i] = 1 + q.x;
         const [wx, wz] = wavePoint(L, w, q.x);
         pos[i * 3] = wx;
         pos[i * 3 + 1] = SEA + q.y + (t > 0.85 ? Math.sin(w * 1.3 + j + time * 4) * 0.3 : 0);
@@ -232,8 +298,8 @@ export class Lip {
         i++;
       }
     }
-    g.attributes.position.needsUpdate = g.attributes.aFace.needsUpdate = g.attributes.aFoam.needsUpdate = true;
-    g.computeVertexNormals();
+    g.attributes.position.needsUpdate = g.attributes.aFace.needsUpdate = g.attributes.aFoam.needsUpdate = g.attributes.aAhead.needsUpdate = true;
+    gridNormals(g, LIP_ROWS, LIP_COLS);
     this.mesh.visible = true;
   }
 }
@@ -365,7 +431,7 @@ export function createSurf(scene, source) {
   const level = buildWorld(source);
   const root = new THREE.Group();
   scene.add(root);
-  const uniforms = { ...shared, uBreak: { value: 0 }, uCrest: { value: 1e4 }, uFog: { value: FOG } };
+  const uniforms = { ...shared, uBreak: { value: 0 }, uFog: { value: FOG } };
   const dome = createDome(), face = new Face(level, uniforms), lip = new Lip(level, uniforms), shards = new Shards(), trail = new Trail(level);
   const look = { flat: true, snowLine: 0.4 }, ice = iceMaterial(look), rng = createRng(29);
   root.add(dome, face.mesh, face.sea, lip.mesh, trail.mesh, shards.mesh, createBeach(level));
@@ -424,10 +490,9 @@ export function createSurf(scene, source) {
       const a = sim.avalanche;
       level.crest = sim.level.crest;
       trail.update(sim.player, dt);
-      uniforms.uBreak.value = a && waveSize(level, crestZ(level)) > 8 ? 1 : 0;
-      uniforms.uCrest.value = crestZ(level);
+      uniforms.uBreak.value = a && waveSize(level, crestZ(level)) > SURF.breaks ? 1 : 0;
       // Only a big wave throws a lip; a small one just spills.
-      if (waveSize(level, crestZ(level)) > 12) lip.place(sim.player.x, sim.player.z, clock);
+      if (waveSize(level, crestZ(level)) > SURF.breaks) lip.place(sim.player.x, sim.player.z, clock);
       else lip.mesh.visible = false;
       face.place(sim.player.x, sim.player.z, cam);
     },

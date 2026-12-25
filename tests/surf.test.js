@@ -4,9 +4,9 @@ import { level10 } from '../src/levels/level10.js';
 import { LEVELS } from '../src/levels/index.js';
 import { botInput } from '../src/sim/bot.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
-import { BOIL_BACK, BOIL_SIDE, SURF, courseX, crestDist, crestZ, faceShape, rampLift, slopeHeight, waveSize } from '../src/sim/slope.js';
+import { BOIL_BACK, BOIL_SIDE, SURF, courseX, alongCrest, closing, crestDist, crestRise, crestZ, faceShape, rampLift, slopeHeight, wavePoint, waveSize } from '../src/sim/slope.js';
 import { buildWorld } from '../src/sim/world.js';
-import { Face, TRAIL_LIFE, Trail, lipCurve, waterHeight } from '../src/view/surfworld.js';
+import { Face, TRAIL_LIFE, Trail, gridNormals, lipCurve, waterHeight } from '../src/view/surfworld.js';
 import { SURFBOARD, surfHalfWidth } from '../src/view/arctic.js';
 
 const run = (s, sec, input = {}) => {
@@ -55,8 +55,62 @@ describe('Big Wave', () => {
         }
   });
 
+  it('closes in: straight at the start, then its ends bend round in front of him, more and more', () => {
+    const L = buildWorld(level10);
+    /** How far ahead of the crest beside him the crest is, 120 m along it to each side of him. */
+    const reach = (c) => {
+      L.crest = c;
+      const at = (w) => { const [x, z] = wavePoint(L, w, 0); return (crestZ(L) - z) * Math.cos(SURF.angle) - x * Math.sin(SURF.angle); };
+      const w = alongCrest(L, courseX(L, c - 28), c - 28);
+      return { right: at(w + 125) - at(w), left: at(w - 125) - at(w) };
+    };
+    expect(Math.abs(reach(-10).right)).toBeLessThan(3);
+    for (let c = -150; c > -1100; c -= 25) {
+      expect(reach(c).right, `right at ${c}`).toBeGreaterThan(20);
+      expect(reach(c).left, `left at ${c}`).toBeGreaterThan(15);
+    }
+    // It opens and closes on the way, but by the end it is drawn in much tighter than it was.
+    const tight = (from) => Math.max(...Array.from({ length: 20 }, (_, i) => reach(from - i * 10).right));
+    expect(tight(-900)).toBeGreaterThan(tight(-100) * 1.4);
+    expect(closing(L, -300)).not.toBeCloseTo(closing(L, -400), 1);
+    // Never bent over the water he rides in, and the ways of saying where a point is agree with each other.
+    for (const c of [-200, -500, -1000]) {
+      L.crest = c;
+      for (const w of [-200, -90, 0, 16, 60, 140, 300])
+        for (const d of [-20, 0, 25, 70]) {
+          const [x, z] = wavePoint(L, w, d);
+          expect(crestDist(L, x, z)).toBeCloseTo(d, 6);
+          expect(alongCrest(L, x, z)).toBeCloseTo(w, 6);
+        }
+    }
+    // Its shoulders slope away: lower far out than where he rides.
+    expect(crestRise(L, 16)).toBe(1);
+    expect(crestRise(L, 300)).toBeLessThan(0.45);
+    expect(crestRise(L, -300)).toBeLessThan(0.45);
+  });
+
+  it('the wave drawn is the wave ridden, all along its bend, with normals pointing up out of the water', () => {
+    const L = buildWorld(level10), face = new Face(L, { uTime: { value: 0 } });
+    L.crest = -700;
+    face.place(0, -728, new THREE.Vector3(0, 10, -720));
+    const pos = face.mesh.geometry.attributes.position.array, n = face.mesh.geometry.attributes.normal.array;
+    for (let i = 0; i < pos.length; i += 3 * 37) {
+      expect(pos[i + 1]).toBeCloseTo(waterHeight(L, pos[i], pos[i + 2]), 3);
+      expect(n[i + 1]).toBeGreaterThan(0);
+      expect(Math.hypot(n[i], n[i + 1], n[i + 2])).toBeCloseTo(1, 4);
+    }
+    // The quick way agrees with three's own.
+    const g = new THREE.PlaneGeometry(4, 4, 8, 8);
+    for (let i = 0; i < 81; i++) g.attributes.position.setZ(i, Math.sin(g.attributes.position.getX(i)) * 0.3);
+    const own = g.clone();
+    gridNormals(g, 9, 9);
+    // (A plane runs down its rows, so its grid faces the other way.)
+    const mid = 40 * 3, a = g.attributes.normal.array, b = own.computeVertexNormals() ?? own.attributes.normal.array;
+    for (let k = 0; k < 3; k++) expect(Math.abs(a[mid + k])).toBeCloseTo(Math.abs(b[mid + k]), 1);
+  });
+
   it('goes on far out to both sides of him: no edge to ride off', () => {
-    const L = buildWorld(level10), face = new Face(L, { uTime: { value: 0 }, uBreak: { value: 0 }, uCrest: { value: 0 }, uFog: { value: new THREE.Color() } });
+    const L = buildWorld(level10), face = new Face(L, { uTime: { value: 0 }, uBreak: { value: 0 }, uFog: { value: new THREE.Color() } });
     L.crest = -400;
     for (const x of [-25, 0, 25]) {
       face.place(x, -420, new THREE.Vector3(x, 10, -410));
