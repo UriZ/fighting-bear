@@ -2,9 +2,10 @@
 // by, the asteroid belt, a stretch at warp speed), the fiery way down through the Martian sky, and the red plain.
 // Everything that lives on the sky dome follows the camera and is placed by how far along the route he is.
 import * as THREE from 'three';
-import { FOG, Gate, NOISE, SKY, Shards, bergGeometry, createDen, createTerrain } from './environment.js';
+import { FOG, Gate, NOISE, SKY, Shards, bergGeometry, createDen, createTerrain, createWater } from './environment.js';
 import { LavaPools } from './fireworld.js';
 import { compact, shared } from './materials.js';
+import { Shore } from './water.js';
 import { buildWorld, landHeight } from '../sim/world.js';
 import { marsRelief } from '../sim/relief.js';
 import { laneHalf } from '../sim/sea.js';
@@ -567,6 +568,9 @@ function createStreaks(rng) {
   return { lines, seeds, pos };
 }
 
+/** How far the sea has dropped away under the rocket, 0 to 1, with him at `z`. */
+export const seaDrop = (z) => smooth(ROUTE.launch - 12, ROUTE.launch - 110, z) ** 1.5;
+
 // ── The world ─────────────────────────────────────────────────────────────
 export function createSpace(scene, source) {
   const level = buildWorld(source);
@@ -599,7 +603,13 @@ export function createSpace(scene, source) {
     tower.close(0);
     marsWorld.add(tower.group);
   }
-  root.add(ice, pad, marsWorld);
+  // The sea round the pad, washing against the ice and the pad's legs.
+  const fogColor = FOG.clone(), shore = new Shore({ x0: -110, x1: 110, z0: -110, z1: 60 }), sea = createWater(level, shore, fogColor);
+  sea.material.transparent = true;
+  sea.renderOrder = -1; // under the smoke
+  pad.traverse((m) => m.isMesh && shore.add(m.id, m));
+  shore.drawAll((x, z) => landHeight(level, x, z));
+  root.add(ice, pad, sea, marsWorld);
   const pools = new LavaPools(level);
   marsWorld.add(pools.group);
 
@@ -621,7 +631,7 @@ export function createSpace(scene, source) {
       mesh.traverse((q) => (q.castShadow = q.receiveShadow = true));
     }
     root.add(mesh);
-    blocks.set(o.id, { mesh, x: o.x, z: o.z, y: mesh.position.y, shake: 0, hp: o.maxHp, maxHp: o.maxHp, look: o.look ?? 'rock', tilt: [rng() - 0.5, rng() - 0.5] });
+    blocks.set(o.id, { mesh, x: o.x, z: o.z, y: mesh.position.y, shake: 0, hp: o.maxHp, maxHp: o.maxHp, look: o.look ?? 'rock', belt: o.kind === 'berg', tilt: [rng() - 0.5, rng() - 0.5] });
   }
   // The rest of the belt, out of reach on either side, above and below.
   const [b0, b1] = ROUTE.belt;
@@ -657,8 +667,9 @@ export function createSpace(scene, source) {
     root.add(g.group);
   });
 
-  const o = V(), fogColor = FOG.clone(), tmp = new THREE.Color();
+  const o = V(), tmp = new THREE.Color();
   const cold = new THREE.Color('#c9d8f0'), white = new THREE.Color('#fff4e6'), warm = new THREE.Color('#ffc89a');
+  let hazy = true;
   const env = {
     root, gates, shards, ice: asteroid, blocks, sea: false, space: true, fog: 0.0105, fogColor,
     trip: trip(level.start.z),
@@ -667,7 +678,7 @@ export function createSpace(scene, source) {
       const live = new Map(world.obstacles.map((q) => [q.id, q]));
       for (const [id, b] of blocks) {
         const q = live.get(id);
-        b.mesh.visible = !!q;
+        b.mesh.visible = !!q && !(b.belt && hazy);
         if (!q) continue;
         if (q.hp < b.hp) b.shake = 1;
         b.hp = q.hp;
@@ -721,6 +732,12 @@ export function createSpace(scene, source) {
       // The ground at either end only exists while he's near it: out in space there's nothing below.
       ice.visible = pad.visible = camera.position.z > -260;
       marsWorld.visible = den.visible = t.marsSky > 0.01 || camera.position.z < ROUTE.entry[1];
+      // The sea falls away below as he climbs, fading into the globe, and the asteroids only show once he's out of the haze.
+      sea.position.y = -0.12 - 420 * seaDrop(camera.position.z);
+      sea.material.uniforms.uShow.value = 1 - smooth(-30, -58, camera.position.z);
+      sea.visible = camera.position.z > -58;
+      hazy = t.earthSky > 0.3;
+      field.visible = !hazy;
       // Fog: the Earth's air, then nothing, then the dust of Mars.
       const space = 1 - Math.max(t.earthSky, t.marsSky);
       this.fog = lerp(lerp(0.0105, 0.0072, t.marsSky / Math.max(1e-3, t.marsSky + t.earthSky)), 0.0006, space);

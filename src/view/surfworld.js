@@ -8,6 +8,7 @@ import { SURF, alongCrest, chop, churn, crestRise, crestZ, faceShape, heapHeight
 import { buildWorld } from '../sim/world.js';
 import { Gate, NOISE, Shards, bergGeometry, createDen, iceMaterial, syncBlocks } from './environment.js';
 import { compact, shared } from './materials.js';
+import { RIPPLES } from './water.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
@@ -49,48 +50,7 @@ const WATER = /* glsl */ `
   ${NOISE} ${SKY}
   const vec3 ALONG = vec3(${f(Math.cos(SURF.angle))}, 0.0, ${f(-Math.sin(SURF.angle))});
   const vec3 ACROSS = vec3(${f(Math.sin(SURF.angle))}, 0.0, ${f(Math.cos(SURF.angle))});
-  /**
-   * The surface's own ripples: many small waves, long to short, each running its own way at its own speed, with sharp
-   * tops and wide hollows as water has, each one bunching up the next. Returns how high, and which way it slopes.
-   * Any too fine for the pixels here to show fade out (each measured along its own way), or they'd shimmer and speckle.
-   */
-  vec3 ripples(vec2 p, vec2 px, vec2 py) {
-    float k = 0.32, amp = 1.0, sum = 0.0, h = 0.0, a = 0.7;
-    vec2 g = vec2(0.0);
-    // The wind comes in gusts: ruffled here, glassy there.
-    float gust = 0.35 + 0.9 * smoothstep(0.3, 0.7, fbm(p * 0.05 + uTime * vec2(0.012, 0.02)));
-    // Bent this way and that, so they never line up like scales.
-    p += (vec2(noise(p * 0.21 + 9.0), noise(p * 0.21 + 47.0)) - 0.5) * 4.0 + (vec2(noise(p * 0.7 + 21.0), noise(p * 0.7 + 63.0)) - 0.5) * 1.1;
-    for (int i = 0; i < 12; i++) {
-      vec2 d = vec2(sin(a), cos(a));
-      float fade = smoothstep(1.5, 0.3, k * (abs(dot(d, px)) + abs(dot(d, py)))) * (i > 3 ? gust : 1.0);
-      float x = dot(d, p) * k + uTime * sqrt(9.8 * k) * 0.55 + a * 3.7;
-      float w = exp(sin(x) - 1.0), dw = w * cos(x);
-      h += w * amp;
-      g += d * (k * dw * amp * fade);
-      p -= d * (dw * amp * 0.38);
-      sum += amp;
-      k *= 1.41; amp *= 0.66; a += 2.39;
-    }
-    return vec3(h / sum, g * 1.5);
-  }
-  /** Sea foam: a net of bubbles, thick white where there's much of it, thinning to a lace of threads round clear holes. */
-  float froth(vec2 p, float much) {
-    vec2 i = floor(p), q = fract(p);
-    float d1 = 9.0, d2 = 9.0;
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-      vec2 c = vec2(float(x), float(y)), o = vec2(hash(i + c + 17.0), hash(i + c + 53.0));
-      float d = length(c + 0.5 + 0.42 * sin(uTime * 0.7 + 6.28 * o) - q);
-      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-    }
-    return 1.0 - smoothstep(much * 1.05 - 0.16, much * 1.05 + 0.1, d2 - d1);
-  }
-  /** Bright webs of light, as on the bottom of a pool: where two moving nets of ridges cross. */
-  float caustic(vec2 p) {
-    vec2 q = p + (fbm(p * 0.6 + uTime * 0.05) - 0.5) * 2.4;
-    float a = 1.0 - abs(noise(q + uTime * 0.35) * 2.0 - 1.0), b = 1.0 - abs(noise(q * 1.37 + 7.0 - uTime * 0.28) * 2.0 - 1.0);
-    return pow(clamp(min(a, b) * 1.08, 0.0, 1.0), 7.0);
-  }
+  ${RIPPLES}
   vec3 water(bool back) {
     vec3 V = normalize(cameraPosition - vW);
     float dist = length(cameraPosition - vW);

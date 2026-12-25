@@ -4,8 +4,9 @@ import { createRng } from '../sim/math.js';
 import { WAVES, courseX, laneHalf, seaHeight } from '../sim/sea.js';
 import { buildWorld } from '../sim/world.js';
 import { WHALE } from '../sim/tuning.js';
-import { Gate, HOLES, NOISE, Shards, bergGeometry, breakage, createDen, createFloes, createTerrain, iceMaterial, syncBlocks } from './environment.js';
+import { Gate, HOLES, NOISE, Shards, bergGeometry, breakage, createDen, createFloes, createTerrain, iceMaterial, mapIce, shoreOf, syncBlocks } from './environment.js';
 import { compact, glow, shared } from './materials.js';
+import { seaLook } from './water.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const FOG = new THREE.Color('#b58d8c');
@@ -68,7 +69,7 @@ function createDome() {
 }
 
 /** A sheet that follows the camera, fine close by and coarse far off. */
-function createWater(level, clock, marks) {
+function createWater(level, clock, marks, shore) {
   const N = 150, axis = Array.from({ length: N + 1 }, (_, i) => {
     const k = (i / N) * 2 - 1;
     return Math.sign(k) * (Math.abs(k) * 55 + Math.abs(k) ** 6 * 620);
@@ -86,42 +87,20 @@ function createWater(level, clock, marks) {
   const floes = level.floes.map((o) => V(o.x, o.z, o.r));
   if (!floes.length) floes.push(V(0, 0, -50)); // the shader needs at least one
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...shared, uClock: clock, uFloes: { value: floes }, uHoles: breakage.uHoles, uFog: { value: FOG }, ...marks },
+    uniforms: { ...shared, ...shore.uniforms, uClock: clock, uFloes: { value: floes }, uHoles: breakage.uHoles, uFog: { value: FOG }, ...marks },
     vertexShader: `varying vec3 vW; ${seaGLSL(level)} void main() { vec4 w = modelMatrix * vec4(position, 1.0); w.y += sea(w.xz).x; vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `varying vec3 vW; uniform float uTime; uniform vec3 uFloes[${floes.length}]; uniform vec3 uFog; uniform vec4 uShade, uWarn, uDrops[${DROPS}]; ${NOISE} ${SKY} ${HOLES} ${seaGLSL(level)}
-      float chop(vec2 p) { return fbm(p * 0.42 + vec2(uTime * 0.16, uTime * 0.11)) * 0.75 + noise(p * 1.9 - vec2(uTime * 0.5, uTime * 0.3)) * 0.2; }
+      ${seaLook({ deep: 'vec3(0.006, 0.055, 0.088)', glow: 'vec3(0.06, 0.52, 0.46)', ice: 'vec3(0.5, 0.68, 0.76)', foam: 'vec3(0.98, 0.88, 0.83)', sun: 'vec3(1.0, 0.68, 0.36)', rich: true })}
       void main() {
-        vec3 V = normalize(cameraPosition - vW);
-        float dist = length(cameraPosition - vW), e = 0.09 + dist * 0.004;
-        float h0 = chop(vW.xz);
-        vec2 g = vec2(chop(vW.xz + vec2(e, 0.0)) - h0, chop(vW.xz + vec2(0.0, e)) - h0) / e;
+        float dist = length(cameraPosition - vW), edge = 9.0;
         vec3 s = sea(vW.xz);
-        vec3 N = normalize(vec3(-g.x * 0.5 - s.y * 1.0, 1.0, -g.y * 0.5 - s.z * 1.0));
-        vec3 R = reflect(-V, N); R.y = abs(R.y);
-        float F = 0.04 + 0.96 * pow(max(1.0 - max(dot(N, V), 0.0), 0.0), 4.0);
-        float edge = 9.0;
         for (int i = 0; i < ${floes.length}; i++) edge = min(edge, length(vW.xz - uFloes[i].xy) - uFloes[i].z);
         float hole = holeEdge(vW.xz); if (hole < 0.0) edge = min(edge, 0.25 - hole);
-        // Light shines through the tops of the waves.
-        float crest = clamp(s.x * 0.28 + 0.35, 0.0, 1.0);
-        vec3 body = mix(vec3(0.004, 0.04, 0.075), vec3(0.02, 0.17, 0.2), h0 * 0.6 + crest * 0.5);
-        body += vec3(0.05, 0.42, 0.4) * (exp(-max(edge, 0.0) * 0.95) * 0.7 + pow(crest, 3.0) * 0.28 * rough(vW.z));
-        vec3 c = mix(body, skyColor(R, uTime, false), F * 0.85);
-        float foam = smoothstep(0.75, 0.0, edge + (h0 - 0.5) * 1.6 + sin(uTime * 1.3) * 0.1) * 0.45;
-        foam += smoothstep(0.72, 0.82, h0 + noise(vW.xz * 3.0) * 0.12) * 0.2;
-        float cap = fbm(vW.xz * 1.3 + vec2(0.0, uTime * 0.3)) + s.x * 0.09;
-        foam += smoothstep(0.68, 0.86, cap) * rough(vW.z) * 0.55;
-        // White water breaking along the tops of the big swells.
-        foam += smoothstep(1.75, 2.35, s.x + noise(vW.xz * 1.7 + uTime * 0.4) * 0.35) * 0.4;
-        if (uRing.w > 0.0) foam += uRing.w * smoothstep(2.2, 0.3, abs(length(vW.xz - uRing.xy) - uRing.z)) * (0.45 + 0.6 * h0);
+        float extra = 0.0, under = 0.0;
+        if (uRing.w > 0.0) extra = uRing.w * smoothstep(2.2, 0.3, abs(length(vW.xz - uRing.xy) - uRing.z));
         // Something enormous underneath.
-        float under = 0.0;
-        if (uShade.w > 0.0) {
-          under = uShade.w * smoothstep(uShade.z * 1.25, uShade.z * 0.45, length(vW.xz - uShade.xy) + (h0 - 0.5) * 3.0);
-          c = mix(c, vec3(0.0, 0.008, 0.018), under * 0.88);
-          foam *= 1.0 - under * 0.8;
-        }
-        c = mix(c, vec3(0.92, 0.82, 0.78), clamp(foam, 0.0, 1.0));
+        if (uShade.w > 0.0) under = uShade.w * smoothstep(uShade.z * 1.25, uShade.z * 0.45, length(vW.xz - uShade.xy) + (fbm(vW.xz * 0.42) - 0.5) * 3.0);
+        vec3 c = seaLook(vW, normalize(vec3(-s.y, 1.0, -s.z)), clamp(s.x * 0.28 + 0.35, 0.0, 1.0), rough(vW.z), edge, extra, under);
         float alarm = 0.0;
         if (uWarn.w > 0.0) {
           float d = length(vW.xz - uWarn.xy) / uWarn.z;
@@ -132,8 +111,6 @@ function createWater(level, clock, marks) {
           float d = length(vW.xz - uDrops[i].xy) / uDrops[i].z;
           alarm = max(alarm, smoothstep(0.1, 0.0, abs(d - 0.94)) * 1.2 + step(d, uDrops[i].w * 0.94) * 0.35);
         }
-        float glint = max(dot(R, SUN), 0.0);
-        c += (pow(glint, 260.0) * 2.6 + pow(glint, 30.0) * 0.28) * vec3(1.0, 0.66, 0.34);
         c += alarm * vec3(1.5, 0.16, 0.06) * (0.8 + 0.2 * sin(uTime * 22.0));
         gl_FragColor = vec4(mix(c, uFog, 1.0 - exp(-pow(dist * ${f(DENSITY)}, 2.0))), 1.0);
       }`,
@@ -254,12 +231,13 @@ export function createSea(scene, source) {
   const root = new THREE.Group();
   scene.add(root);
   const clock = { value: 0 }, rng = createRng(23);
-  const dome = createDome(), marks = { uRing: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uWarn: { value: new THREE.Vector4() }, uDrops: { value: Array.from({ length: DROPS }, () => new THREE.Vector4()) } }, water = createWater(level, clock, marks), floes = createFloes(level), shards = new Shards();
+  const dome = createDome(), marks = { uRing: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uWarn: { value: new THREE.Vector4() }, uDrops: { value: Array.from({ length: DROPS }, () => new THREE.Vector4()) } }, shore = shoreOf(level, 130), water = createWater(level, clock, marks, shore), floes = createFloes(level), shards = new Shards();
   const look = { flat: true, snowLine: 0.58 }, ice = iceMaterial(look);
   root.add(dome, water, createTerrain(level), floes, shards.mesh, createGulls(level));
   const ramps = createRamps(level);
   if (ramps.length) root.add(...ramps);
-  for (const a of level.arches) root.add(createArch(level, a.z, rng, ice));
+  const scenery = level.arches.map((a) => createArch(level, a.z, rng, ice));
+  if (scenery.length) root.add(...scenery);
 
   const blocks = new Map(), bobbing = [];
   for (const o of level.obstacles) {
@@ -299,6 +277,7 @@ export function createSea(scene, source) {
       far.add(m);
     }
   root.add(compact(far));
+  mapIce(shore, level, blocks, [...scenery, far]);
   const den = createDen(level.home, 0.6);
   root.add(den);
 
@@ -322,6 +301,7 @@ export function createSea(scene, source) {
       clock.value = world.clock;
       breakage.sync(world, floes, water, ground);
       syncBlocks(world, blocks, ice, dt, look);
+      for (const [id, b] of blocks) shore.set(id, b.mesh.visible);
       for (const [m, b] of bobbing) {
         m.position.y = seaHeight(world, b.x, b.z) - 0.55;
         m.rotation.z = Math.sin(world.clock * 0.9 + b.z) * 0.07;

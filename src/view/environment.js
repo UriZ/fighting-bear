@@ -6,6 +6,7 @@ import { FLOE_TOP, buildWorld, floeRadius, landHeight, surfaceAt } from '../sim/
 import { ICE } from '../sim/tuning.js';
 import { courseX, rampLift, snowHeight } from '../sim/slope.js';
 import { seaHeight } from '../sim/sea.js';
+import { Shore, seaLook } from './water.js';
 import { compact, shared, glow } from './materials.js';
 import { ball, limb, sculpt } from './sculpt.js';
 
@@ -446,6 +447,7 @@ function createBergs(level) {
     berg(far, x, -2, -100 + Math.sin(a) * r * 1.3, h * (1.4 + rng()), h, h * 1.4, 0.45 + rng() * 0.3);
   }
   group.add(compact(far));
+  const scenery = [far];
   const brash = Array.from({ length: 4 }, () => new THREE.Group());
   for (let i = 0; i < 170; i++) {
     const x = (rng() - 0.5) * 70, z = -68 - rng() * 112;
@@ -454,7 +456,8 @@ function createBergs(level) {
     berg(brash[Math.min(3, Math.floor((-68 - z) / 28))], x, -0.18, z, s, 0.3 + rng() * 0.25, s * 0.8, 0.85);
   }
   brash.forEach((g) => group.add(compact(g)));
-  return { group, blocks, ice };
+  scenery.push(...brash);
+  return { group, blocks, ice, far: scenery };
 }
 
 /** Tumbling ice chunks for everything that breaks. */
@@ -517,35 +520,37 @@ export class Shards {
 }
 const _mat = new THREE.Matrix4(), _quat = new THREE.Quaternion(), _scl = new THREE.Vector3();
 
-function createWater(level) {
+/** An empty map for the ice in `level`, `half` metres to each side of the way through it. */
+export function shoreOf(level, half) {
+  if (level.kind === 'slope') return new Shore({ x0: 0, x1: 4, z0: 0, z1: 4 });
+  const xs = [];
+  for (let z = 40; z > level.home.z - 60; z -= 20) xs.push(level.kind === 'ocean' ? courseX(level, z) : 0);
+  return new Shore({ x0: Math.min(...xs) - half, x1: Math.max(...xs) + half, z0: level.home.z - 90, z1: 60 });
+}
+/** Put the blocks, the scenery and the land on it. */
+export function mapIce(shore, level, blocks, scenery) {
+  for (const [id, b] of blocks) shore.add(id, b.mesh);
+  scenery.forEach((g, i) => g.traverse((m) => m.isMesh && shore.add(`far${i}-${m.id}`, m)));
+  shore.drawAll((x, z) => landHeight(level, x, z));
+}
+
+/** A still, dark sea by night. `fog` is the colour it fades to. */
+export function createWater(level, shore, fog = FOG) {
   const floes = level.floes.map((f) => new THREE.Vector3(f.x, f.z, f.r));
   if (!floes.length) floes.push(new THREE.Vector3(0, 0, -50)); // the shader needs at least one
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...shared, uFloes: { value: floes }, uHoles: broken.uHoles, uFog: { value: FOG }, uFlash: { value: new THREE.Vector4(0, 0, 0, 0) } },
+    uniforms: { ...shared, ...shore.uniforms, uFloes: { value: floes }, uHoles: broken.uHoles, uFog: { value: fog }, uShow: { value: 1 } },
     vertexShader: `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `varying vec3 vW; uniform float uTime; uniform vec3 uFloes[${floes.length}]; uniform vec3 uFog; ${NOISE} ${SKY} ${HOLES}
-      float swell(vec2 p) { return fbm(p * 0.42 + vec2(uTime * 0.16, uTime * 0.11)) * 0.75 + noise(p * 1.9 - vec2(uTime * 0.5, uTime * 0.3)) * 0.2; }
+    fragmentShader: `varying vec3 vW; uniform float uTime, uShow; uniform vec3 uFloes[${floes.length}]; uniform vec3 uFog; ${NOISE} ${SKY} ${HOLES}
+      const vec3 SUN = vec3(-0.4528, 0.4226, -0.7851); // the moon, here
+      ${seaLook({ deep: 'vec3(0.004, 0.034, 0.066)', glow: 'vec3(0.012, 0.16, 0.18)', ice: 'vec3(0.13, 0.33, 0.42)', foam: 'vec3(0.42, 0.57, 0.68)', sun: 'vec3(0.34, 0.42, 0.46)', path: '0.07' })}
       void main() {
-        vec3 V = normalize(cameraPosition - vW);
-        float dist = length(cameraPosition - vW);
-        float e = 0.09 + dist * 0.004;
-        float h0 = swell(vW.xz);
-        vec2 g = vec2(swell(vW.xz + vec2(e, 0.0)) - h0, swell(vW.xz + vec2(0.0, e)) - h0) / e;
-        vec3 N = normalize(vec3(-g.x * 0.55, 1.0, -g.y * 0.55));
-        vec3 R = reflect(-V, N); R.y = abs(R.y);
-        float F = 0.04 + 0.96 * pow(max(1.0 - max(dot(N, V), 0.0), 0.0), 4.0);
-        float edge = 9.0;
+        float dist = length(cameraPosition - vW), edge = 9.0;
         for (int i = 0; i < ${floes.length}; i++) edge = min(edge, length(vW.xz - uFloes[i].xy) - uFloes[i].z);
         float hole = holeEdge(vW.xz); if (hole < 0.0) edge = min(edge, 0.25 - hole);
-        vec3 body = mix(vec3(0.006, 0.035, 0.07), vec3(0.02, 0.1, 0.15), h0);
-        body += vec3(0.05, 0.42, 0.46) * exp(-max(edge, 0.0) * 0.95) * 0.75;
-        vec3 c = mix(body, skyColor(R, uTime, false) * 1.05, F * 0.9);
-        float foam = smoothstep(0.75, 0.0, edge + (h0 - 0.5) * 1.6 + sin(uTime * 1.3) * 0.1) * 0.45;
-        foam += smoothstep(0.72, 0.82, h0 + noise(vW.xz * 3.0) * 0.12) * 0.22;
-        c = mix(c, vec3(0.6, 0.78, 0.86), clamp(foam, 0.0, 1.0));
-        c += pow(max(dot(R, normalize(vec3(-0.45, 0.42, -0.78))), 0.0), 220.0) * vec3(0.8, 0.95, 1.0) * 1.4;
+        vec3 c = seaLook(vW, vec3(0.0, 1.0, 0.0), 0.3, 0.12, edge, 0.0, 0.0);
         float fog = 1.0 - exp(-pow(dist * 0.0085, 2.0));
-        gl_FragColor = vec4(mix(c, uFog, fog), 1.0);
+        gl_FragColor = vec4(mix(c, uFog, fog), uShow);
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), m);
@@ -756,11 +761,12 @@ export function createEnvironment(scene, source) {
   const snow = createSnow({ embers: fire });
   const pools = fire ? new LavaPools(level) : null;
   if (fire) root.add(createVolcanoes(level), pools.group);
-  const water = createWater(level);
+  const shore = shoreOf(level, 130), water = createWater(level, shore);
   const floes = createFloes(level);
   const bergs = createBergs(level);
   const shards = new Shards();
   water.visible = !slope;
+  if (!slope) mapIce(shore, level, bergs.blocks, bergs.far);
   root.add(sky, snow, water, slope ? createSlope(level) : createTerrain(level), floes, bergs.group, shards.mesh);
   const walls = breakage.walls(root);
   const den = createDen(level.home, slope ? snowHeight(level, level.home.x, level.home.z) : 0.6);
@@ -800,6 +806,7 @@ export function createEnvironment(scene, source) {
       breakage.sync(world, floes, water, walls);
       pools?.sync(world);
       syncBlocks(world, bergs.blocks, bergs.ice, dt);
+      if (!slope) for (const [id, b] of bergs.blocks) shore.set(id, b.mesh.visible);
       shards.update(dt, world);
     },
     beacon: den.userData.beacon,
