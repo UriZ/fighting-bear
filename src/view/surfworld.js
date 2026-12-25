@@ -410,7 +410,7 @@ export class Trail {
     while (this.pts.length && this.pts[0].age > TRAIL_LIFE) this.pts.shift();
     this.gap -= dt;
     // Only a real jump cuts the line, not a hop off the chop.
-    const on = p.riding && !p.flying && (p.grounded || (p.airT ?? 0) < 0.2);
+    const on = p.riding && !p.flying && (p.grounded || (p.airT ?? 0) < 0.2) && p.z > this.level.surf.to - 6; // on the sand he cuts a groove instead
     if (on && this.gap <= 0) {
       this.gap = 1 / 40;
       const v = Math.hypot(p.vx, p.vz) || 1;
@@ -447,7 +447,7 @@ function createBeach(level) {
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i) + (z0 + z1) / 2;
     const ground = z > level.surf.to + 6 ? SEA - 1.2 - (z - level.surf.to) * 0.08 : profile(level, z);
-    p.setXYZ(i, x, ground + Math.sin(x * 0.21 + z * 0.13) * 0.08 + Math.max(0, Math.abs(x) - 60) * 0.06, z);
+    p.setXYZ(i, x, ground + Math.max(0, Math.abs(x) - 60) * 0.06, z);
     c.copy(wet).lerp(dry, smoothstep(level.surf.to + 2, level.surf.to - 40, z));
     col.push(c.r, c.g, c.b);
   }

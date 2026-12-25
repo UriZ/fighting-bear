@@ -1,4 +1,4 @@
-import { Footprints } from './footprints.js';
+import { Tracks, dentOf } from './tracks.js';
 import * as THREE from 'three';
 import { BearView } from './bear.js';
 import { OrcaView, createBeast } from './beasts.js';
@@ -183,8 +183,7 @@ export class GameView {
     this.wake = new Wake(scene);
     this.sparks = new Particles(1600, { additive: true });
     this.puffs = new Particles(1300, { additive: false });
-    this.prints = new Footprints();
-    scene.add(this.prints.mesh);
+    this.tracks = new Tracks(scene);
     scene.add(this.sparks.points, this.puffs.points);
     this.bubbles = new Particles(700, { additive: false, bubbles: true });
     scene.add(this.bubbles.points);
@@ -426,7 +425,7 @@ export class GameView {
     this.stage.camera.updateProjectionMatrix();
     this.snapCamera(sim);
   }
-  /** His paw prints, wherever he walks: each where the foot came down, and two deep ones where he lands from a jump. */
+  /** What everything leaves in the ground. His paw prints, wherever he walks: each where the foot came down, and two deep ones where he lands from a jump. */
   pressPrints(sim, p, dt) {
     if (this.env.deep) return;
     const g = this.bear.group, L = sim.level, up = this.wasUp;
@@ -436,12 +435,18 @@ export class GameView {
       // Toes turned in a little, as a bear walks.
       for (const f of steps) {
         const at = g.localToWorld(V(f.x, 0, f.z));
-        this.prints.add(L, at.x, at.z, g.rotation.y - f.side * 0.16, f.side, up ? 1.2 : 1);
+        this.tracks.paws.add(L, at.x, at.z, g.rotation.y - f.side * 0.16, f.side, up ? 1.2 : 1);
       }
     }
+    // On the board: a groove behind it, narrower and deeper on its edge in a turn.
+    if (p.riding && !p.flying && !this.jet && p.grounded && sim.phase === 'playing') {
+      const lean = p.lean || 0, k = Math.min(1, Math.abs(lean)), side = -Math.sign(lean) * k * 0.14;
+      this.tracks.grooves.cut(L, 'board', p.x + Math.cos(p.heading) * side, p.z - Math.sin(p.heading) * side, 0.52 - k * 0.16, 0.75 + k * 0.4);
+    } else this.tracks.grooves.lift('board');
+    for (const e of sim.enemies) this.tracks.walk(L, e);
     this.sun ??= {};
     const key = (this.sun[this.level.id] ??= this.findSun());
-    this.prints.update(L, dt, this.space && p.z < -1000 ? 'mars' : this.level.surf ? 'sand' : 'snow', key ? key.position.clone().sub(key.target.position).normalize() : V(0, 1, 0), this.env.fog);
+    this.tracks.update(L, dt, this.space && p.z < -1000 ? 'mars' : this.level.surf ? 'sand' : 'snow', key ? key.position.clone().sub(key.target.position).normalize() : V(0, 1, 0), this.env.fog);
   }
   /** The level's main light: the first, and brightest, of its directional ones. */
   findSun() {
@@ -450,7 +455,7 @@ export class GameView {
     return key;
   }
   reset() {
-    this.prints.clear();
+    this.tracks.clear();
     for (const b of this.beasts.values()) this.scene.remove(b.group);
     for (const d of this.dying) this.scene.remove(d.view.group);
     for (const f of this.fishViews.values()) this.scene.remove(f);
@@ -680,6 +685,10 @@ export class GameView {
     const p = sim.player;
     const a = this.space ? this.marsAudio() : this.audio;
     const at = V(p.x, p.y, p.z);
+    if (!this.env.deep && Number.isFinite(ev.x)) {
+      const dent = dentOf(ev, surfaceAt(sim.level, ev.x, ev.z).height);
+      if (dent) this.tracks.dents.add(sim.level, ev.x, ev.z, ...dent);
+    }
     if (this.ava?.handle(ev, this, hud, sim)) return;
     switch (ev.type) {
       case 'shot': {
