@@ -134,16 +134,23 @@ export function heapHeight(sec, d) {
   const t = u < 0 ? -u / SECTION.heapFront : u / SECTION.heapBack;
   return t >= 1 ? 0 : SECTION.heap * sec.heap * (0.5 + 0.5 * Math.cos(Math.PI * t));
 }
+/** The roll of white water the lip throws up where it crashes down on the face: `height` tall, `back` and `front` of where it lands. */
+export const ROLL = { height: 2.4, back: 6, front: 5 };
+export function rollHeight(sec, d, size) {
+  const u = d - sec.lip, t = u < 0 ? -u / ROLL.back : u / ROLL.front;
+  return t >= 1 ? 0 : ROLL.height * smoothstep(SURF.breaks, SURF.breaks + 4, size) * (0.5 + 0.5 * Math.cos(Math.PI * t));
+}
 /** How lumpy the white water is: tumbling heaps, not a smooth roll. */
 export const churn = (x, z) => 0.86 + 0.16 * Math.sin(x * 0.55 + z * 0.31) + 0.13 * Math.sin(x * 0.93 - z * 0.71 + 1.3) + 0.1 * Math.sin(z * 1.37 + x * 0.24);
 /** The chop on the wave: long wrinkles running along it. */
 export const chop = (x, z, k) => 0.25 * Math.sin(z * 0.3 + x * 0.05) * k;
-/** The wave alone, above the sea: its face, chop, and the white water at its foot. What he rides and what is drawn. */
+/** The wave alone, above the sea: its face, chop, and the white water where the lip lands and at its foot. What he rides and what is drawn. */
 export function waveHeight(level, x, z) {
   const size = waveSize(level, crestZ(level));
   if (size <= 0) return 0;
   const w = alongCrest(level, x, z), d = crestDist(level, x, z), k = faceShape(d);
-  return size * crestRise(level, w) * k + chop(x, z, k) + (heapHeight(sectionAt(level, w), d) * churn(x, z) * size) / SURF.height;
+  const sec = sectionAt(level, w);
+  return size * crestRise(level, w) * k + chop(x, z, k) + ((heapHeight(sec, d) * size) / SURF.height + rollHeight(sec, d, size)) * churn(x, z);
 }
 function surfHeight(level, x, z) {
   return profileHeight(level.profile, z) + waveHeight(level, x, z);

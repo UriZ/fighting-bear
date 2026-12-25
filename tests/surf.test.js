@@ -4,9 +4,9 @@ import { level10 } from '../src/levels/level10.js';
 import { LEVELS } from '../src/levels/index.js';
 import { botInput } from '../src/sim/bot.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
-import { BOIL_BACK, BOIL_SIDE, SECTION, SURF, heapHeight, sectionAt, courseX, alongCrest, closing, crestDist, crestRise, crestZ, faceShape, rampLift, slopeHeight, wavePoint, waveSize } from '../src/sim/slope.js';
+import { BOIL_BACK, BOIL_SIDE, ROLL, SECTION, rollHeight, SURF, heapHeight, sectionAt, courseX, alongCrest, closing, crestDist, crestRise, crestZ, faceShape, rampLift, slopeHeight, wavePoint, waveSize } from '../src/sim/slope.js';
 import { buildWorld } from '../src/sim/world.js';
-import { Face, TRAIL_LIFE, Trail, gridNormals, lipCurve, waterHeight } from '../src/view/surfworld.js';
+import { Face, Lip, TRAIL_LIFE, Trail, gridNormals, lipCurve, waterHeight } from '../src/view/surfworld.js';
 import { SURFBOARD, surfHalfWidth } from '../src/view/arctic.js';
 
 const run = (s, sec, input = {}) => {
@@ -398,5 +398,60 @@ describe('where the wave shuts down on him', () => {
         for (let i = 0; i < pos.length; i += 3 * 37) expect(pos[i + 1]).toBeCloseTo(waterHeight(L, pos[i], pos[i + 2]), 3);
       }
     }
+  });
+});
+
+describe('the lip and the wave are one water', () => {
+  /** The lip at crest `c`: for each column along it, its points from the back of the wave to its tip. */
+  const lipAt = (c) => {
+    const L = buildWorld(level10);
+    L.crest = c;
+    const lip = new Lip(L, { uFog: { value: null } });
+    lip.place(0, c - 26, 3);
+    const { position: p, aFoam } = lip.mesh.geometry.attributes, rows = 110, cols = p.count / rows;
+    const at = (r, j) => ({ x: p.getX(r * cols + j), y: p.getY(r * cols + j), z: p.getZ(r * cols + j), foam: aFoam.getX(r * cols + j) });
+    return { L, rows, cols, at };
+  };
+  it('it grows out of the back of the wave, under the water there, and rolls over the crest with no step or kink', () => {
+    const { L, rows, at } = lipAt(-400);
+    for (let r = 30; r < rows - 30; r++) {
+      const root = at(r, 0);
+      expect(root.y).toBeLessThan(waterHeight(L, root.x, root.z));
+      expect(root.y).toBeGreaterThan(waterHeight(L, root.x, root.z) - 0.6);
+      // Column to column over the top, how steep it is changes only gently.
+      let last = null;
+      for (let j = 0; j < 14; j++) {
+        const a = at(r, j), b = at(r, j + 1), steep = Math.atan2(b.y - a.y, Math.hypot(b.x - a.x, b.z - a.z));
+        if (last !== null) expect(Math.abs(steep - last)).toBeLessThan(0.45);
+        last = steep;
+      }
+    }
+  });
+  it('it comes down inside the white water it throws up, and both are white there: no bare edge between them', () => {
+    for (const c of [-300, level10.surf.sections[4].z]) {
+      const { L, rows, cols, at } = lipAt(c), face = new Face(L, { uFog: { value: null } });
+      for (let r = 30; r < rows - 30; r++) {
+        const tip = at(r, cols - 1);
+        expect(tip.y).toBeLessThan(waterHeight(L, tip.x, tip.z));
+        expect(tip.foam).toBeGreaterThan(0.95);
+        expect(at(r, 8).foam).toBe(0);
+      }
+      face.place(0, c - 26, { x: 0, z: 0 });
+      const { position: p, aFoam } = face.mesh.geometry.attributes;
+      let n = 0;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i), sec = sectionAt(L, alongCrest(L, x, z));
+        if (Math.abs(x) > 40 || Math.abs(crestDist(L, x, z) - sec.lip) > 1) continue;
+        expect(aFoam.getX(i)).toBeGreaterThan(0.7);
+        n++;
+      }
+      expect(n).toBeGreaterThan(20);
+    }
+  });
+  it('the white water it throws up is only where it lands, and only once the wave breaks', () => {
+    const sec = { lip: 10, heap: 0 };
+    expect(rollHeight(sec, 10, SURF.height)).toBeCloseTo(ROLL.height);
+    expect(rollHeight(sec, 10 + ROLL.front, SURF.height)).toBe(0);
+    expect(rollHeight(sec, 10, SURF.breaks)).toBe(0);
   });
 });

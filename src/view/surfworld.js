@@ -4,7 +4,7 @@
 // what you see.
 import * as THREE from 'three';
 import { createRng } from '../sim/math.js';
-import { SURF, alongCrest, chop, churn, crestRise, crestZ, faceShape, heapHeight, rampLift, sectionAt, waveHeight, wavePoint, waveSize } from '../sim/slope.js';
+import { SURF, alongCrest, chop, churn, crestRise, crestZ, faceShape, heapHeight, rampLift, rollHeight, sectionAt, waveHeight, wavePoint, waveSize } from '../sim/slope.js';
 import { buildWorld } from '../sim/world.js';
 import { Gate, NOISE, Shards, bergGeometry, createDen, iceMaterial, syncBlocks } from './environment.js';
 import { compact, shared } from './materials.js';
@@ -160,7 +160,7 @@ const WATER = /* glsl */ `
     float l0 = fbm(lp) + noise(p * 2.1 + uTime * 0.6) * 0.18, lx = fbm(lp + vec2(0.14, 0.0)) + noise(p * 2.1 + uTime * 0.6 + vec2(0.5, 0.0)) * 0.18, ly = fbm(lp + vec2(0.0, 0.14)) + noise(p * 2.1 + uTime * 0.6 + vec2(0.0, 0.5)) * 0.18;
     vec3 NF = normalize(N0 * (back ? -1.0 : 1.0) - (ALONG * (lx - l0) + B * (ly - l0)) * 6.0);
     float lit = clamp(dot(NF, normalize(SUN + vec3(0.0, 0.7, 0.0))) * 0.75 + 0.2, 0.0, 1.0) * mix(0.55, 1.12, smoothstep(0.35, 0.75, l0));
-    c = mix(c, mix(vec3(0.2, 0.44, 0.58), vec3(0.9, 0.96, 0.98), clamp(lit, 0.0, 1.0)) * (back ? 0.75 : 1.0), foam);
+    c = mix(c, mix(vec3(0.34, 0.62, 0.74), vec3(0.97, 1.0, 1.0), smoothstep(0.05, 0.75, lit)) * (back ? 0.75 : 1.0), foam);
     float glint = max(dot(R, SUN), 0.0);
     c += (pow(glint, 420.0) * 3.0 + pow(glint, 40.0) * 0.14) * vec3(1.0, 0.95, 0.84) * (1.0 - foam);
     // Glitter: sun caught on tiny facets of the chop.
@@ -287,15 +287,21 @@ export class Face {
         // The same as waterHeight there.
         const wx = bx + dx * d, wz = bz + dz * d, lift = rampLift(L, wx, wz);
         const heap = size > 0 ? (heapHeight(sec, d) * churn(wx, wz) * size) / SURF.height : 0;
-        const y = SEA + size * rise * k + (size > 0 ? chop(wx, wz, k) : 0) + heap + lift;
+        const roll = size > 0 ? rollHeight(sec, d, size) * churn(wx, wz) : 0;
+        const y = SEA + size * rise * k + (size > 0 ? chop(wx, wz, k) : 0) + heap + roll + lift;
         pos[i * 3] = wx;
         pos[i * 3 + 1] = y;
         pos[i * 3 + 2] = wz;
-        face[i] = (y - SEA - heap) / (SURF.height * rise);
+        face[i] = (y - SEA - heap - roll) / (SURF.height * rise);
         ahead[i] = d;
         // A little white water churning on the crest of each boil.
         // The heap at the foot of the wave is white all through.
         foam[i] = size > 1 ? Math.max(clamp((lift / 2.6) ** 4 * 0.45, 0, 0.45), smoothstep(heap, 0.3, 2.4) * 0.95) : 0;
+        // Where the lip crashes down it's solid white, streaming away down the face and thinning to threads.
+        if (size > SURF.breaks) {
+          const u = d - sec.lip;
+          foam[i] = Math.max(foam[i], smoothstep(u, -7, -2.5) * Math.max(1 - smoothstep(u, 0, 4), 0.36 * (1 - smoothstep(u, 2, 9))) * smoothstep(size, SURF.breaks, SURF.breaks + 4));
+        }
         i++;
       }
     }
@@ -306,16 +312,18 @@ export class Face {
 
 /**
  * The lip, `t` of the way from the crest (0) to its tip (1), on a wave `size` tall, thrown `k` (1 all the way):
- * `x` is how far ahead of the crest, `y` how high. It pitches out over the face and comes down on to it at `far`.
+ * `x` is how far ahead of the crest, `y` how high. It rolls over level with the top of the wave, pitches out over the
+ * face and comes down on to it at `far`.
  */
 export function lipCurve(k, t, size, out, far = SURF.lip) {
   const s = size / SURF.height, reach = far * (0.75 + 0.25 * k);
   const a = (1 - t) ** 2, b = 2 * (1 - t) * t, c = t * t;
-  const x1 = reach * 0.75, y1 = size + (4 + 3 * k + (far - SURF.lip) * 0.12) * s;
+  const x1 = reach * 0.78, y1 = size + (0.8 + (far - SURF.lip) * 0.1) * s;
   const x2 = reach, y2 = size * faceShape(reach) - 0.5 * s;
   return out.set(b * x1 + c * x2, a * size + b * y1 + c * y2);
 }
-const LIP_ROWS = 90, LIP_COLS = 22;
+/** `LIP_ROOT` of its columns lie along the back of the wave, `ROOT` metres of it, so the lip grows out of the water with no edge. */
+const LIP_ROWS = 110, LIP_COLS = 32, LIP_ROOT = 7, ROOT = 8;
 /** The lip: pitching out all along the crest and crashing down on to the face, its throw coming and going in sections. */
 export class Lip {
   constructor(level, uniforms) {
@@ -335,16 +343,19 @@ export class Lip {
       // Where it's shutting down on him it throws right out, all of it: he can trust where it lands.
       const { lip } = sectionAt(L, w), far = (lip - SURF.lip) / 15;
       for (let j = 0; j < LIP_COLS; j++) {
-        const t = j / (LIP_COLS - 1);
-        lipCurve(lerp(k, 1, Math.min(1, far)), t, tall, q, lip);
-        ahead[i] = 1 + q.x;
+        const t = Math.max(0, (j - LIP_ROOT) / (LIP_COLS - 1 - LIP_ROOT)), root = Math.max(0, 1 - j / LIP_ROOT);
+        // Behind the crest it lies just under the water, coming up through it as it gets there.
+        if (root > 0) q.set(-ROOT * root, tall * faceShape(-ROOT * root) - 0.25 * root);
+        else lipCurve(lerp(k, 1, Math.min(1, far)), t, tall, q, lip);
         const [wx, wz] = wavePoint(L, w, q.x);
         pos[i * 3] = wx;
-        pos[i * 3 + 1] = SEA + q.y + (t > 0.85 ? Math.sin(w * 1.3 + j + time * 4) * 0.3 : 0);
+        // It carries the wave's own chop out with it, and frays towards its tip.
+        pos[i * 3 + 1] = SEA + q.y + chop(wx, wz, 1 - t) + 0.02 + smoothstep(t, 0.7, 1) * Math.sin(w * 1.3 + j + time * 4) * 0.3;
         pos[i * 3 + 2] = wz;
-        // Thin and glowing out along the lip, white at its tip.
-        face[i] = 1 - t * 0.25;
-        foam[i] = smoothstep(0.7, 1, t) * 0.9 + smoothstep(0.2, 0, t) * 0.25;
+        ahead[i] = q.x;
+        // Thin and glowing out along the lip; it tears into white as it falls, and is all white where it lands.
+        face[i] = root > 0 ? faceShape(-ROOT * root) : 1 - t * 0.25;
+        foam[i] = smoothstep(t, 0.45, 0.92) ** 1.5;
         i++;
       }
     }
