@@ -1,7 +1,7 @@
 // The avalanche: a wall of snow coming down the mountain behind him, ice crashing down onto the course ahead,
 // and the slope splitting open in cracks he has to jump. Only on a level with `avalanche` set.
 import { clamp } from './math.js';
-import { SURF, SURF_ALONG, courseX, crestDist, waveSize } from './slope.js';
+import { SECTION, SURF, SURF_ALONG, alongCrest, courseX, crestDist, sectionAt, slopeHeight, waveSize } from './slope.js';
 import { laneHalf } from './sea.js';
 import { RIDE } from './tuning.js';
 
@@ -9,11 +9,13 @@ import { RIDE } from './tuning.js';
  * `gap` is how far behind the wall settles while he rides well, `base` the speed it never drops below, so if he
  * brakes or crashes it catches him. Inside it (`reach`) he's knocked about: `damage` every `every` seconds.
  * Ice falls every `seracEvery` seconds, landing `seracTime` later where he'll be, `seracR` across.
- * Down in a crack costs `crackDamage`, and he's thrown out the far side.
+ * White water at the foot of the wave does `washDamage`. Hit by
+ * the wave, he's carried clear of it for `shove` seconds, and it leaves him alone for `mercy`. Down in a crack costs `crackDamage`, and he's thrown out the far side.
  */
 export const AVA = {
   gap: 24, base: 17.5, pull: 0.55, reach: 2.5, damage: 16, every: 0.7,
   seracEvery: 2.3, seracTime: 1.5, seracR: 2.6, seracDamage: 9, crackDamage: 18,
+  washDamage: 10, mercy: 2.4, shove: 1.1,
 };
 
 /** How far ahead of the crest he starts on the wave: about where he'll ride it. */
@@ -61,18 +63,34 @@ export function updateAvalanche(sim, dt) {
   // Caught: tumbled forward in the snow.
   a.hitT = Math.max(0, a.hitT - dt);
   // (A wave only breaks once it's grown big, and steep enough for him to get away down it.)
-  const caught = L.surf ? crestDist(L, p.x, p.z) < SURF.lip + AVA.reach && waveSize(L, L.crest) > SURF.breaks : a.z - p.z < AVA.reach;
+  const sec = L.surf && sectionAt(L, alongCrest(L, p.x, p.z));
+  if (sec) warnSection(sim, a);
+  const caught = L.surf ? crestDist(L, p.x, p.z) < sec.lip + AVA.reach && waveSize(L, L.crest) > SURF.breaks : a.z - p.z < AVA.reach;
   if (caught && a.hitT <= 0 && sim.phase === 'playing') {
-    a.hitT = AVA.every;
+    a.hitT = L.surf ? AVA.mercy : AVA.every;
     p.invuln = 0;
     sim.hurtPlayer(AVA.damage, { x: p.x, z: a.z + 5 });
     if (p.riding) p.vz = Math.min(p.vz, -RIDE.boostSpeed);
     // The lip knocks him down the face, which is off to his left.
-    if (p.riding && L.surf) p.vx = Math.min(p.vx, -9);
+    if (p.riding && L.surf) {
+      p.vx = Math.min(p.vx, -9);
+      p.shove = { dir: 1, t: AVA.shove };
+    }
     sim.emit('buried', { x: p.x, z: p.z });
   }
+  // Too low when the white water closes in at the foot of the wave: it knocks him back up the face.
+  if (sec && p.riding && sec.heap > 0.4 && a.hitT <= 0 && crestDist(L, p.x, p.z) > sec.foot && p.y < heapTop(L, p) && sim.phase === 'playing') {
+    a.hitT = AVA.mercy;
+    p.shove = { dir: -1, t: AVA.shove };
+    p.invuln = 0;
+    sim.hurtPlayer(AVA.washDamage, { x: p.x, z: p.z - 3 });
+    p.vz = -RIDE.slowest;
+    p.vx = Math.max(p.vx, 6);
+    sim.emit('washed', { x: p.x, z: p.z });
+  }
   // Ice breaking off the walls ahead, aimed at where he'll be.
-  if (p.riding && p.z > L.rideEnd + 80) {
+  // (On the wave, not while it's shutting down on him: one thing at a time.)
+  if (p.riding && p.z > L.rideEnd + 80 && !(sec && (sec.heap || sec.lip > SURF.lip))) {
     a.seracT -= dt;
     if (a.seracT <= 0) {
       a.seracT = AVA.seracEvery * (0.75 + sim.rng() * 0.5);
@@ -84,6 +102,17 @@ export function updateAvalanche(sim, dt) {
       sim.emit('serac', { id: o.id, x, z, r: o.r, time: AVA.seracTime });
     }
   }
+}
+
+/** Clear over the white water, in the air: it can't touch him. */
+const heapTop = (L, p) => slopeHeight(L, p.x, p.z) + 1.2;
+/** Tell him what the wave is about to do, once, as it starts running along towards him. */
+function warnSection(sim, a) {
+  const L = sim.level;
+  const i = (L.surf.sections ?? []).findIndex((s) => L.crest <= s.z + SECTION.warn && L.crest > s.z);
+  if (i < 0 || (a.section ?? -1) >= i || !sim.player.riding) return;
+  a.section = i;
+  sim.emit('section', { kind: L.surf.sections[i].kind, n: i });
 }
 
 function updateSeracs(sim, dt) {

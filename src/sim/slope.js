@@ -103,10 +103,50 @@ export function faceShape(d) {
 }
 /** How steep the face is `d` ahead of the crest: 1 at the top, 0 on the flat. */
 export const faceSteep = (d) => (d < 0 ? 1 : Math.max(0, 1 - d / SURF.face) ** 1.2);
+/**
+ * Where the wave shuts down on him. As the crest gets to `z`, either the lip throws right out over the face (`drop`:
+ * he has to be further down it than `reach`), or white water surges up from the foot of the wave (`climb`: he has to
+ * be higher up it than `reach`). It holds for `hold` metres of the wave's run each side of `z`, building and dying
+ * away over `ease`, and it doesn't come all at once: it starts far out to his right and runs along the wave to him,
+ * `lag` metres of run behind for each metre along the crest, so he can see it coming. He's told `warn` metres before.
+ */
+export const SECTION = { hold: 17, ease: 24, lag: 0.3, warn: 68, foot: 76, heap: 5.5, heapFront: 5, heapBack: 20 };
+const calm = { lip: SURF.lip, foot: SECTION.foot, heap: 0 };
+/** How the wave stands `w` along its crest: how far out the `lip` lands, where the white water at its `foot` starts, and how high that is. */
+export function sectionAt(level, w, c = crestZ(level)) {
+  const list = level.surf.sections;
+  if (!list?.length) return calm;
+  const at = c - clamp(w - BOWL.mid, -70, 170) * SECTION.lag;
+  for (const s of list) {
+    const off = Math.abs(at - s.z);
+    if (off >= SECTION.hold + SECTION.ease) continue;
+    const k = smoothstep(SECTION.hold + SECTION.ease, SECTION.hold, off);
+    return s.kind === 'drop'
+      ? { lip: SURF.lip + (s.reach - SURF.lip) * k, foot: SECTION.foot, heap: 0 }
+      : { lip: SURF.lip, foot: SECTION.foot + (s.reach - SECTION.foot) * k, heap: k };
+  }
+  return calm;
+}
+/** Height of the white water heaped at the foot of the wave, `d` ahead of the crest: steep towards him, trailing off away from him. */
+export function heapHeight(sec, d) {
+  if (!sec.heap) return 0;
+  const u = d - sec.foot - SECTION.heapFront;
+  const t = u < 0 ? -u / SECTION.heapFront : u / SECTION.heapBack;
+  return t >= 1 ? 0 : SECTION.heap * sec.heap * (0.5 + 0.5 * Math.cos(Math.PI * t));
+}
+/** How lumpy the white water is: tumbling heaps, not a smooth roll. */
+export const churn = (x, z) => 0.86 + 0.16 * Math.sin(x * 0.55 + z * 0.31) + 0.13 * Math.sin(x * 0.93 - z * 0.71 + 1.3) + 0.1 * Math.sin(z * 1.37 + x * 0.24);
+/** The chop on the wave: long wrinkles running along it. */
+export const chop = (x, z, k) => 0.25 * Math.sin(z * 0.3 + x * 0.05) * k;
+/** The wave alone, above the sea: its face, chop, and the white water at its foot. What he rides and what is drawn. */
+export function waveHeight(level, x, z) {
+  const size = waveSize(level, crestZ(level));
+  if (size <= 0) return 0;
+  const w = alongCrest(level, x, z), d = crestDist(level, x, z), k = faceShape(d);
+  return size * crestRise(level, w) * k + chop(x, z, k) + (heapHeight(sectionAt(level, w), d) * churn(x, z) * size) / SURF.height;
+}
 function surfHeight(level, x, z) {
-  const k = faceShape(crestDist(level, x, z));
-  // Chop across the face.
-  return profileHeight(level.profile, z) + waveSize(level, crestZ(level)) * crestRise(level, alongCrest(level, x, z)) * k + 0.25 * Math.sin(z * 0.3 + x * 0.05) * k;
+  return profileHeight(level.profile, z) + waveHeight(level, x, z);
 }
 
 /** Snow height without ramps: what the terrain mesh shows. */

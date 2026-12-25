@@ -58,7 +58,7 @@ export const STORM = { warn: 1.3, speed: 15, radius: 22, height: 2.1, damage: 18
 /** Snowboarding: speeds in m/s. */
 export const RIDE = {
   cruise: 19, tuck: 24, brake: 11, slowest: 7, boostSpeed: 31, push: 7, steer: 13, airSteer: 7,
-  pop: 8, lipPop: 11, surfDrop: 6, spinRate: 9.5, boostTime: 1.3, dashTime: 0.7, dashCooldown: 2.4, trickHeal: 6, crashDamage: 8, assist: 0.5,
+  pop: 8, lipPop: 11, surfDrop: 6, carve: 13, spinRate: 9.5, boostTime: 1.3, dashTime: 0.7, dashCooldown: 2.4, trickHeal: 6, crashDamage: 8, assist: 0.5,
 };
 /** Steering freely on the jet ski, round the whale. `bump` is what a big iceberg does to him. */
 export const JET = { speed: 17, idle: 6, accel: 30, boost: 27, turn: 4.2, bump: 6, bounce: 13 };

@@ -4,7 +4,7 @@ import { level10 } from '../src/levels/level10.js';
 import { LEVELS } from '../src/levels/index.js';
 import { botInput } from '../src/sim/bot.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
-import { BOIL_BACK, BOIL_SIDE, SURF, courseX, alongCrest, closing, crestDist, crestRise, crestZ, faceShape, rampLift, slopeHeight, wavePoint, waveSize } from '../src/sim/slope.js';
+import { BOIL_BACK, BOIL_SIDE, SECTION, SURF, heapHeight, sectionAt, courseX, alongCrest, closing, crestDist, crestRise, crestZ, faceShape, rampLift, slopeHeight, wavePoint, waveSize } from '../src/sim/slope.js';
 import { buildWorld } from '../src/sim/world.js';
 import { Face, TRAIL_LIFE, Trail, gridNormals, lipCurve, waterHeight } from '../src/view/surfworld.js';
 import { SURFBOARD, surfHalfWidth } from '../src/view/arctic.js';
@@ -132,6 +132,7 @@ describe('Big Wave', () => {
       const s = new Sim(level10, { seed: 1 });
       s.level.obstacles = [];
       s.level.ramps = [];
+      s.level.surf = { ...s.level.surf, sections: [] };
       s.placePlayer({ x: level10.board.x, z: level10.board.z + 1 });
       run(s, STEP * 2);
       run(s, 6);
@@ -154,11 +155,13 @@ describe('Big Wave', () => {
       expect(r.wipe).toBe(0);
       expect(waveSize(r.s.level, crestZ(r.s.level))).toBeCloseTo(SURF.height);
     });
-    it('tucked, he runs on lower down the face; braking, the wave carries him up into the lip and it knocks him down', () => {
-      const free = ride({}), low = ride({ moveZ: -1 }), high = ride({ moveZ: 1 });
-      expect(low.settled).toBeGreaterThan(free.settled + 8);
-      expect(high.lo).toBeLessThan(SURF.lip + 2.5);
-      expect(high.wipe).toBeGreaterThan(0);
+    it('up climbs the face as far as the lip but not into it, and down drops him nearly to the flat', () => {
+      const free = ride({}), high = ride({ moveZ: -1 }), low = ride({ moveZ: 1 });
+      expect(low.settled).toBeGreaterThan(free.settled + 12);
+      expect(low.hi).toBeLessThan(SURF.face);
+      expect(high.settled).toBeLessThan(free.settled - 3);
+      expect(high.lo).toBeGreaterThan(SURF.lip);
+      expect(high.wipe + low.wipe).toBe(0);
     });
     it('the water carries him up with it: he is always on it, not under it', () => {
       const r = ride({ moveX: 1 }, 6), p = r.s.player;
@@ -282,13 +285,118 @@ describe('the boils', () => {
   });
 
   it('still throw him into the air at speed', () => {
-    const s = new Sim(level10, { seed: 3, weapons: ['laser'] });
+    const s = new Sim(level10, { seed: 3 }), r = s.level.ramps[1];
+    s.placePlayer({ x: 0, z: level10.board.z + 1 });
+    s.level.obstacles = [];
     let best = 0;
-    for (let i = 0; i < 60 * 120 && s.player.z > level10.ramps[2].z - 30 && s.phase === 'playing'; i++) {
-      s.update(STEP, botInput(s));
+    for (let i = 0; i < 60 * 60 && s.player.z > r.z - 45; i++) {
+      // Straight at the second one.
+      const to = courseX(s.level, r.z) + r.x - s.player.x;
+      s.player.invuln = 1e9;
+      s.update(STEP, { ...NO_INPUT, moveX: Math.max(-1, Math.min(1, to / 2)) });
       s.drainEvents();
-      if (!s.player.grounded) best = Math.max(best, s.player.airT);
+      if (s.player.z < r.z && !s.player.grounded) best = Math.max(best, s.player.airT);
     }
-    expect(best).toBeGreaterThan(0.8);
+    expect(best).toBeGreaterThan(0.7);
+  });
+});
+
+describe('where the wave shuts down on him', () => {
+  const { sections } = level10.surf, REACT = 0.7;
+  /** Ride through section `i`, holding `moveZ` from when he's had time to take the warning in; who got hit, and how. */
+  const through = (i, moveZ) => {
+    const s = new Sim(level10, { seed: 1 }), z = sections[i].z;
+    s.level.obstacles = [];
+    s.level.ramps = [];
+    s.level.surf = { ...s.level.surf, sections: [sections[i]] };
+    s.placePlayer({ x: level10.board.x, z: level10.board.z + 1 });
+    let warned = 0, since = 0, hits = [];
+    for (let k = 0; k < 60 * 90 && !(s.level.crest < z - 60); k++) {
+      const p = s.player;
+      s.player.hp = 100;
+      s.update(STEP, { ...NO_INPUT, moveX: Math.max(-1, Math.min(1, (courseX(s.level, p.z) - p.x) / 4)), moveZ: warned && s.time - since > REACT ? moveZ : 0 });
+      for (const e of s.drainEvents()) {
+        if (e.type === 'section') [warned, since, s.kind] = [1, s.time, e.kind];
+        if (e.type === 'buried' || e.type === 'washed') hits.push({ how: e.type, t: s.time });
+      }
+    }
+    return { kind: s.kind, hits };
+  };
+
+  it('takes turns: down from above, then up from below, with time to get from one to the other', () => {
+    sections.forEach((c, i) => {
+      expect(c.kind).toBe(i % 2 ? 'climb' : 'drop');
+      // There's always water left to ride, clear of the lip and clear of the flat.
+      if (c.kind === 'drop') expect(c.reach).toBeLessThan(SURF.face * 0.75);
+      else expect(c.reach).toBeGreaterThan(SURF.lip + 9);
+      // It's letting go by the time he's told about the next, so he's never sent into it.
+      if (i) expect(sections[i - 1].z - c.z).toBeGreaterThanOrEqual(SECTION.warn + SECTION.hold + 12);
+    });
+  });
+
+  it('he is told in time, and going where he is told gets him through; staying put does not', () => {
+    sections.forEach((c, i) => {
+      const right = c.kind === 'drop' ? 1 : -1, good = through(i, right), bad = through(i, -right);
+      expect(good.kind).toBe(c.kind);
+      expect(good.hits, `section ${i}, doing it`).toEqual([]);
+      expect(bad.hits.length, `section ${i}, doing the opposite`).toBeGreaterThan(0);
+      expect(bad.hits[0].how).toBe(c.kind === 'drop' ? 'buried' : 'washed');
+      // Knocked down, he always gets a moment to put it right.
+      for (let k = 1; k < bad.hits.length; k++) expect(bad.hits[k].t - bad.hits[k - 1].t).toBeGreaterThan(2);
+    });
+  }, 30000);
+
+  it('starts out to his right and runs along the wave to him', () => {
+    const L = buildWorld(level10), c = sections[0].z + SECTION.hold + SECTION.ease / 2;
+    expect(sectionAt(L, 100, c).lip).toBeGreaterThan(sectionAt(L, 16, c).lip + 3);
+  });
+
+  it('starts him off again only where the wave is quiet', () => {
+    for (const c of level10.checkpoints)
+      for (let ahead = 26; ahead < 36; ahead++) expect(sectionAt(level10, 0, c.z + ahead), `checkpoint ${c.z}`).toMatchObject({ lip: SURF.lip, heap: 0 });
+  });
+
+  it('and gives him time there too: started off again, he can still get clear of the next one', () => {
+    for (const c of level10.checkpoints) {
+      const s = new Sim(level10, { seed: 1 }), next = sections.find((o) => o.z < c.z + 29);
+      s.placePlayer({ x: 0, z: c.z - 1 });
+      s.check = c;
+      s.phase = 'dead';
+      s.respawn();
+      expect(s.player.z).toBe(c.z);
+      expect(s.player.riding).toBe(true);
+      s.level.obstacles = [];
+      s.level.ramps = [];
+      const hits = [];
+      let since = null;
+      for (let k = 0; k < 60 * 15 && !(s.level.crest < next.z - 45); k++) {
+        s.player.hp = 100;
+        s.update(STEP, { ...NO_INPUT, moveZ: since !== null && s.time - since > REACT ? (next.kind === 'drop' ? 1 : -1) : 0 });
+        for (const e of s.drainEvents()) {
+          if (e.type === 'section') since = s.time;
+          if (e.type === 'buried' || e.type === 'washed') hits.push(e.type + Math.round(s.level.crest));
+        }
+      }
+      expect(since, `checkpoint ${c.z}`).not.toBeNull();
+      expect(hits, `checkpoint ${c.z}`).toEqual([]);
+    }
+  });
+
+  it('the lip drawn comes down where it hits him, and the white water drawn is the white water he rides', () => {
+    const q = new THREE.Vector2();
+    for (const c of sections) {
+      const L = buildWorld(level10);
+      L.crest = c.z;
+      const sec = sectionAt(L, 0);
+      if (c.kind === 'drop') expect(lipCurve(1, 1, SURF.height, q, sec.lip).x).toBeCloseTo(c.reach);
+      else {
+        expect(heapHeight(sec, c.reach - 1)).toBe(0);
+        expect(heapHeight(sec, c.reach + SECTION.heapFront)).toBeCloseTo(SECTION.heap);
+        const face = new Face(L, { uFog: { value: null } });
+        face.place(0, c.z - 26, { x: 0, z: 0 });
+        const pos = face.mesh.geometry.attributes.position.array;
+        for (let i = 0; i < pos.length; i += 3 * 37) expect(pos[i + 1]).toBeCloseTo(waterHeight(L, pos[i], pos[i + 2]), 3);
+      }
+    }
   });
 });

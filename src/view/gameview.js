@@ -24,7 +24,7 @@ import { DIVE, ENEMY, FIND, MAMMOTH, STORM } from '../sim/tuning.js';
 import { PenguinView, WalrusView, createGun, createSnowboard, createSurfboard } from './arctic.js';
 import { createRng } from '../sim/math.js';
 import { courseX, rideHeight, seaHeight } from '../sim/sea.js';
-import { SURF, crestDist } from '../sim/slope.js';
+import { SURF, alongCrest, crestDist, sectionAt } from '../sim/slope.js';
 import { BELT, FLY, WEAPONS, takeoffTime } from '../sim/tuning.js';
 import { LAUNCH, launchRise } from '../sim/fly.js';
 import { framing } from './framing.js';
@@ -489,7 +489,7 @@ export class GameView {
       // left and the wall of water standing up on the right. Never in the water: the face behind him rises.
       let cx = p.x - 6, cz = p.z + 8.5;
       // Never up under the lip: as far down the face as it takes to be clear of where it lands.
-      const under = SURF.lip + 3 - crestDist(this.world, cx, cz);
+      const under = sectionAt(this.world, alongCrest(this.world, cx, cz)).lip + 3 - crestDist(this.world, cx, cz);
       if (under > 0) {
         cx -= Math.sin(SURF.angle) * under;
         cz -= Math.cos(SURF.angle) * under;
@@ -1847,9 +1847,9 @@ export class GameView {
     if (!p.grounded || speed < 3) return;
     for (const s of [-1, 1]) {
       const hard = Math.max(0, p.lean * s * -1);
-      if (Math.random() < 0.5 * k + hard) this.puffs.burst(V(p.x + cz * s * 0.75 + sx * 0.5, p.y + 0.05, p.z - sx * s * 0.75 + cz * 0.5), 2 + Math.round(hard * 6), { color: '#fff4ec', speed: 1.5 + hard * 3, up: 1.6 + k * 1.6 + hard * 4, size: 0.15 + hard * 0.08, life: 0.6, gravity: 10, spread: 0.3, dir: V(cz * s * 1.4, 0.2, -sx * s * 1.4) });
+      if (Math.random() < 0.5 * k + hard) this.puffs.burst(V(p.x + cz * s * 0.75 + sx * 0.5, p.y + 0.05, p.z - sx * s * 0.75 + cz * 0.5), 2 + Math.round(hard * 6), { color: this.level.surf ? '#eefafc' : '#fff4ec', wet: !!this.level.surf, speed: 1.5 + hard * 3, up: 1.6 + k * 1.6 + hard * 4, size: 0.15 + hard * 0.08, life: 0.6, gravity: 10, spread: 0.3, dir: V(cz * s * 1.4, 0.2, -sx * s * 1.4) });
     }
-    if (Math.random() < k) this.puffs.burst(V(p.x - sx * 1.9, p.y, p.z - cz * 1.9), 3, { color: '#ffffff', speed: 1, up: 2.5 + k * 3, size: 0.17, life: 0.65, gravity: 10, spread: 0.2, dir: V(-sx * 0.8, 0.2, -cz * 0.8) });
+    if (Math.random() < k) this.puffs.burst(V(p.x - sx * 1.9, p.y, p.z - cz * 1.9), 3, { color: '#ffffff', wet: !!this.level.surf, speed: 1, up: 2.5 + k * 3, size: 0.17, life: 0.65, gravity: 10, spread: 0.2, dir: V(-sx * 0.8, 0.2, -cz * 0.8) });
   }
   /** A block of ice around anything frozen. */
   encase(e, v) {

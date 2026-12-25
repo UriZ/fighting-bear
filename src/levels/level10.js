@@ -1,11 +1,21 @@
 // Big Wave: a wave as tall as a building rolling in to the beach, ridden down and across its face as a surfer rides
 // one. It builds under him after the start, its crest slanting away to his right and closing in round him as he goes;
 // the lip crashes down behind him all the way (slow down and it catches him), flings lumps of sea ice on to the face
-// ahead, and the wave runs out in the shallows before a beach where a giant lobster waits. The shape of the wave is in
+// ahead; in places it shuts down on him from above or from below, and he has to drop or climb; and it runs out in the shallows before a beach where a giant lobster waits. The shape of the wave is in
 // sim/slope.js.
 
+/**
+ * Where the wave shuts down on him, by where its crest has got to: `drop` and he must ride low, `climb` and he must
+ * ride high (see SECTION in sim/slope.js). Between the boils; one at a time to learn on, then one straight after the other.
+ */
+const sections = [
+  { z: -235, kind: 'drop', reach: 25 }, { z: -385, kind: 'climb', reach: 31 },
+  { z: -565, kind: 'drop', reach: 28 }, { z: -665, kind: 'climb', reach: 28 },
+  { z: -795, kind: 'drop', reach: 30 }, { z: -893, kind: 'climb', reach: 27 },
+  { z: -1010, kind: 'drop', reach: 30 },
+];
 /** Boils on the face that throw him into the air: where the prizes hang. */
-const boils = [-200, -360, -520, -690, -860];
+const boils = [-200, -360, -512, -762, -988];
 export const level10 = {
   id: 'wave',
   name: 'Big Wave',
@@ -19,7 +29,7 @@ export const level10 = {
   floes: [],
   // Sea level, then the beach.
   profile: [[60, 1.8], [-1170, 1.8], [-1190, 1.8], [-1215, 2.6], [-1240, 3], [-1600, 3]],
-  surf: { from: -6, to: -1195 },
+  surf: { from: -6, to: -1195, sections },
   bend: { size: 10, length: 90, from: -60, to: -1100 },
   board: { x: 0, z: -8 },
   rideEnd: -1222,
@@ -36,7 +46,8 @@ export const level10 = {
     { weapon: 'freeze', air: [boils[1], boils[2]], last: { x: -3, z: -1236 } },
     { gear: 'shades', air: [boils[3], boils[4]], last: { x: 3, z: -1236 } },
   ],
-  checkpoints: [{ x: 0, z: -230 }, { x: 0, z: -450 }, { x: 0, z: -650 }, { x: 0, z: -880 }, { x: 0, z: -1080 }],
+  // Where the wave is quiet when he starts off again (its crest is about 29 m behind him).
+  checkpoints: [{ x: 0, z: -329 }, { x: 0, z: -484 }, { x: 0, z: -748 }, { x: 0, z: -976 }],
   spawns: [],
   encounters: [
     {

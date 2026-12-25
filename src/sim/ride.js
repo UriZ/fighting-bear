@@ -1,4 +1,4 @@
-import { approach, clamp } from './math.js';
+import { approach, clamp, smoothstep } from './math.js';
 import { PIPE, SURF, SURF_ALONG, courseX, crestDist, faceSteep, overCrest, pipeAt } from './slope.js';
 import { laneHalf, rideHeight } from './sea.js';
 import { JET, PLAYER, RIDE } from './tuning.js';
@@ -108,7 +108,10 @@ export function updateRide(sim, dt, input) {
   if (sim.player.flying) return updateFlight(sim, dt, input);
   const p = sim.player;
   const L = sim.level;
-  const mx = clamp(input.moveX, -1, 1), mz = clamp(input.moveZ, -1, 1);
+  const mx = clamp(input.moveX, -1, 1);
+  // Knocked about by the wave, it carries him clear, whatever he does.
+  if (p.shove && (p.shove.t -= dt) <= 0) p.shove = null;
+  const mz = p.shove && p.grounded ? p.shove.dir : clamp(input.moveZ, -1, 1);
   const pipe = pipeAt(L, p.z);
   const mid = courseX(L, p.z);
   const drift = ((courseX(L, p.z - 0.5) - mid) / 0.5) * -p.vz; // sideways speed that follows the bend
@@ -122,19 +125,23 @@ export function updateRide(sim, dt, input) {
     sim.emit('dash');
   }
   const base = p.boost > 0 ? RIDE.boostSpeed : mz < -0.3 ? RIDE.tuck : mz > 0.3 ? RIDE.brake : RIDE.cruise;
-  // On the wave: higher up the face is steeper, and faster.
-  // On the wave: the steeper the water under him, the faster he drops down it, so he rides where the drop keeps
-  // pace with the wave rolling in. Tuck and he runs on down to the flat; brake and the wave carries him up to its lip.
+  // On the wave: the steeper the water under him, the faster he drops down it, so left alone he rides where the drop
+  // keeps pace with the wave rolling in. Up and he carves up the face, down and he drops down it: as far as the lip,
+  // where he can't climb any higher, and nearly to the flat.
   const wave = L.surf && sim.avalanche?.on;
+  const d = wave ? crestDist(L, p.x, p.z) : 0;
+  const room = wave ? smoothstep(SURF.lip + 2.5, SURF.lip + 9, d) : 1;
+  const carve = !wave ? 0 : mz < 0 ? mz * room : mz * smoothstep(54, 44, d);
   const top = wave
-    ? (SURF.speed + RIDE.surfDrop * 2 * (faceSteep(crestDist(L, p.x, p.z)) - SURF.ride) + (p.boost > 0 ? 8 : mz < -0.3 ? 4 : mz > 0.3 ? -5 : 0)) * SURF_ALONG
+    ? (SURF.speed + RIDE.surfDrop * 2 * (faceSteep(d) - SURF.ride) + carve * RIDE.carve + (p.boost > 0 ? 6 * Math.sign(carve || 1) : 0)) * SURF_ALONG
     : base;
+  p.carve = (p.carve ?? 0) + ((p.grounded ? carve : 0) - (p.carve ?? 0)) * (1 - Math.exp(-7 * dt));
 
   if (arena) steerFree(p, dt, mx, mz);
   else if (p.grounded) {
     const grip = pipe > 0.5 ? (Math.abs(mx) > 0.2 ? 3.4 : 0.35) : 5;
-    p.vx += (drift + mx * RIDE.steer - p.vx) * (1 - Math.exp(-grip * dt));
-    if (wave) p.vz = approach(p.vz, -top, 9 * dt);
+    p.vx += (drift + (mx > 0 ? mx * room : mx) * RIDE.steer - p.vx) * (1 - Math.exp(-grip * dt));
+    if (wave) p.vz = approach(p.vz, -top, 34 * dt);
     else if (-p.vz < top) p.vz -= (p.boost > 0 ? 24 : RIDE.push) * dt;
     else p.vz = approach(p.vz, -top, (mz > 0.3 ? 16 : 6) * dt);
   }
@@ -251,10 +258,11 @@ export function updateRide(sim, dt, input) {
   }
   if (!arena) {
     p.vz = Math.min(p.vz, -RIDE.slowest);
-    p.heading = Math.atan2(p.vx, p.vz);
+    // On the wave his board points up the face as he climbs, and down it as he drops.
+    p.heading = Math.atan2(p.vx, p.vz) + (wave ? p.carve * 0.65 : 0);
   }
   // In the arena he leans into the turn; otherwise by how hard he's going sideways.
-  const turn = arena ? clamp(Math.sin(p.heading - (p.lastHeading ?? p.heading)) / dt / -JET.turn, -1, 1) : clamp((p.vx - drift) / RIDE.steer, -1, 1);
+  const turn = arena ? clamp(Math.sin(p.heading - (p.lastHeading ?? p.heading)) / dt / -JET.turn, -1, 1) : clamp((p.vx - drift) / RIDE.steer - (wave ? p.carve * 0.8 : 0), -1, 1);
   p.lastHeading = p.heading;
   p.lean += (turn - p.lean) * (1 - Math.exp(-9 * dt));
   if (!input.aiming && !input.fire && !input.blast) p.yaw = p.heading;

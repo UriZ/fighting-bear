@@ -73,25 +73,39 @@ export class Particles {
     this.pos = new Float32Array(max * 3);
     this.col = new Float32Array(max * 4);
     this.size = new Float32Array(max);
+    this.seed = new Float32Array(max);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4));
     g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
+    g.setAttribute('aSeed', new THREE.BufferAttribute(this.seed, 1));
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { uScale: { value: 600 } },
-      vertexShader: `attribute vec4 aCol; attribute float aSize; uniform float uScale; varying vec4 vC;
-        void main() { vC = aCol; vec4 mv = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; ${additive ? '' : 'vC.a *= smoothstep(1.5, 6.5, -mv.z);'} gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5), 260.0); }`,
+      vertexShader: `attribute vec4 aCol; attribute float aSize; attribute float aSeed; uniform float uScale; varying vec4 vC; varying float vSeed;
+        void main() { vC = aCol; vSeed = aSeed; vec4 mv = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; ${additive ? '' : 'vC.a *= smoothstep(1.5, 6.5, -mv.z);'} gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5), 260.0); }`,
       fragmentShader: bubbles ? `varying vec4 vC; void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c) * 2.0;
         float a = smoothstep(1.0, 0.88, d) * (0.14 + 0.75 * smoothstep(0.6, 0.92, d)) + smoothstep(0.2, 0.06, length(c - vec2(-0.16, -0.17)));
-        gl_FragColor = vec4(vC.rgb, min(a, 1.0) * vC.a); }` : `varying vec4 vC; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = ${additive ? 'pow(max(1.0 - d, 0.0), 1.6)' : 'smoothstep(1.0, 0.35, d)'}; gl_FragColor = vec4(vC.rgb, a * vC.a); }`,
+        gl_FragColor = vec4(vC.rgb, min(a, 1.0) * vC.a); }` : `varying vec4 vC; varying float vSeed;
+        float rnd(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + vSeed * 7.3) * 43758.5453); }
+        /** A torn handful of spray: fine drops, thickest in the middle, in a wisp of mist. */
+        float spray() {
+          vec2 c = gl_PointCoord - 0.5; float t = vSeed * 6.28; c = mat2(cos(t), -sin(t), sin(t), cos(t)) * c;
+          float d = length(c * vec2(1.0, 1.5)) * 2.0, thick = max(1.0 - d, 0.0), a = thick * thick * 0.3;
+          for (int k = 0; k < 2; k++) {
+            vec2 q = c * (k == 0 ? 9.0 : 17.0) + 40.0 * float(k + 1), i = floor(q), o = vec2(rnd(i), rnd(i + 5.0)) * 0.5 + 0.25;
+            a += smoothstep(0.24, 0.08, length(q - i - o)) * step(rnd(i + 11.0), thick * 1.3) * 0.75;
+          }
+          return min(a, 1.0);
+        }
+        void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = ${additive ? '' : 'vSeed > 0.0 ? spray() : '}${additive ? 'pow(max(1.0 - d, 0.0), 1.6)' : 'smoothstep(1.0, 0.35, d)'}; gl_FragColor = vec4(vC.rgb, a * vC.a); }`,
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = additive ? 62 : 55;
   }
-  /** Spawn `n` particles; every option is optional. */
-  burst(p, n, { color = '#fff', power = 1, speed = 5, up = 2, spread = 0.2, size = 0.12, life = 0.6, gravity = 9, drag = 1, dir = null, cone = 1, grow = 0, alpha = 1 } = {}) {
+  /** Spawn `n` particles; every option is optional. `wet` makes them torn spray, not soft puffs. */
+  burst(p, n, { color = '#fff', power = 1, speed = 5, up = 2, spread = 0.2, size = 0.12, life = 0.6, gravity = 9, drag = 1, dir = null, cone = 1, grow = 0, alpha = 1, wet = false } = {}) {
     const c = _col.set(color).multiplyScalar(power);
     for (let i = 0; i < n; i++) {
       if (this.list.length >= this.max) this.list.shift();
@@ -101,7 +115,7 @@ export class Particles {
       const l = life * (0.5 + Math.random() * 0.8);
       this.list.push({
         x: p.x + (Math.random() - 0.5) * spread * 2, y: p.y + (Math.random() - 0.5) * spread, z: p.z + (Math.random() - 0.5) * spread * 2,
-        v, r: c.r, g: c.g, b: c.b, l, l0: l, s: size * (0.5 + Math.random()), gravity, drag, grow, alpha,
+        v, r: c.r, g: c.g, b: c.b, l, l0: l, s: size * (wet ? 3.2 : 1) * (0.5 + Math.random()), gravity, drag, grow, alpha, seed: wet ? 0.01 + Math.random() : 0,
       });
     }
   }
@@ -118,11 +132,12 @@ export class Particles {
       this.pos.set([p.x, p.y, p.z], n * 3);
       this.col.set([p.r, p.g, p.b, p.alpha * Math.min(1, k * 1.6)], n * 4);
       this.size[n] = p.s * (p.grow ? 1 + (1 - k) * p.grow : 0.4 + 0.6 * k);
+      this.seed[n] = p.seed;
       n++;
     }
     const g = this.points.geometry;
     g.setDrawRange(0, n);
-    for (const k of ['position', 'aCol', 'aSize']) g.attributes[k].needsUpdate = true;
+    for (const k of ['position', 'aCol', 'aSize', 'aSeed']) g.attributes[k].needsUpdate = true;
   }
 }
 const _col = new THREE.Color();

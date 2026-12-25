@@ -1,6 +1,6 @@
 import { NO_INPUT } from './sim.js';
 import { WEAPONS } from './tuning.js';
-import { courseX, pipeAt } from './slope.js';
+import { alongCrest, courseX, crestDist, crestZ, pipeAt, sectionAt } from './slope.js';
 import { targetable } from './enemies.js';
 import { wrapAngle } from './math.js';
 import { seaHeight } from './sea.js';
@@ -80,6 +80,13 @@ export function botInput(sim) {
     for (const e of sim.enemies) if (e.type === 'walrus' && Math.abs(e.z - p.z) < 9 && Math.abs(e.x - p.x) < 3) input.jump = true;
     // Out from under falling ice.
     for (const o of sim.seracs ?? []) if (Math.abs(o.x - want) < o.r + 2.5) input.moveX = o.x > p.x ? -1 : 1;
+    if (sim.level.surf && p.grounded && sim.avalanche?.on) {
+      // Down out from under the lip, up out of the white water, and otherwise in the middle of the face.
+      const w = alongCrest(sim.level, p.x, p.z), now = sectionAt(sim.level, w), soon = sectionAt(sim.level, w, crestZ(sim.level) - 22);
+      const low = Math.max(now.lip, soon.lip) + 7, high = Math.min(now.foot, soon.foot) - 5;
+      const d = crestDist(sim.level, p.x, p.z), want = Math.min(high, Math.max(low, 21));
+      input.moveZ = Math.max(-1, Math.min(1, (want - d) / 3));
+    }
     input.aimX = p.x;
     input.aimZ = p.z - 20;
   }

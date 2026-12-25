@@ -4,7 +4,7 @@
 // what you see.
 import * as THREE from 'three';
 import { createRng } from '../sim/math.js';
-import { SURF, alongCrest, crestDist, crestRise, crestZ, faceShape, rampLift, wavePoint, waveSize } from '../sim/slope.js';
+import { SURF, alongCrest, chop, churn, crestRise, crestZ, faceShape, heapHeight, rampLift, sectionAt, waveHeight, wavePoint, waveSize } from '../sim/slope.js';
 import { buildWorld } from '../sim/world.js';
 import { Gate, NOISE, Shards, bergGeometry, createDen, iceMaterial, syncBlocks } from './environment.js';
 import { compact, shared } from './materials.js';
@@ -45,15 +45,45 @@ const SKY = /* glsl */ `
  */
 const WATER = /* glsl */ `
   varying vec3 vW; varying vec3 vN; varying float vFace; varying float vFoam; varying float vAhead;
-  uniform float uTime, uBreak; uniform vec3 uFog;
+  uniform float uTime, uBreak, uSize; uniform vec3 uFog;
   ${NOISE} ${SKY}
   const vec3 ALONG = vec3(${f(Math.cos(SURF.angle))}, 0.0, ${f(-Math.sin(SURF.angle))});
   const vec3 ACROSS = vec3(${f(Math.sin(SURF.angle))}, 0.0, ${f(Math.cos(SURF.angle))});
-  /** The surface's own ripples: long swells, chop, and wind ripples on top, each running its own way. */
-  float ripple(vec2 p, float fine) {
-    return fbm(p * 0.34 + uTime * vec2(0.05, 0.03)) * 1.5
-      + noise(p * vec2(0.9, 0.55) + uTime * vec2(-0.5, 0.35)) * 0.32
-      + (noise(p * vec2(2.3, 1.7) + uTime * vec2(0.9, 0.6)) * 0.1 + noise(p * 5.1 + uTime * vec2(-1.1, 1.3)) * 0.035) * fine;
+  /**
+   * The surface's own ripples: many small waves, long to short, each running its own way at its own speed, with sharp
+   * tops and wide hollows as water has, each one bunching up the next. Returns how high, and which way it slopes.
+   * Any too fine for the pixels here to show fade out (each measured along its own way), or they'd shimmer and speckle.
+   */
+  vec3 ripples(vec2 p, vec2 px, vec2 py) {
+    float k = 0.32, amp = 1.0, sum = 0.0, h = 0.0, a = 0.7;
+    vec2 g = vec2(0.0);
+    // The wind comes in gusts: ruffled here, glassy there.
+    float gust = 0.35 + 0.9 * smoothstep(0.3, 0.7, fbm(p * 0.05 + uTime * vec2(0.012, 0.02)));
+    // Bent this way and that, so they never line up like scales.
+    p += (vec2(noise(p * 0.21 + 9.0), noise(p * 0.21 + 47.0)) - 0.5) * 4.0 + (vec2(noise(p * 0.7 + 21.0), noise(p * 0.7 + 63.0)) - 0.5) * 1.1;
+    for (int i = 0; i < 12; i++) {
+      vec2 d = vec2(sin(a), cos(a));
+      float fade = smoothstep(1.5, 0.3, k * (abs(dot(d, px)) + abs(dot(d, py)))) * (i > 3 ? gust : 1.0);
+      float x = dot(d, p) * k + uTime * sqrt(9.8 * k) * 0.55 + a * 3.7;
+      float w = exp(sin(x) - 1.0), dw = w * cos(x);
+      h += w * amp;
+      g += d * (k * dw * amp * fade);
+      p -= d * (dw * amp * 0.38);
+      sum += amp;
+      k *= 1.41; amp *= 0.66; a += 2.39;
+    }
+    return vec3(h / sum, g * 1.5);
+  }
+  /** Sea foam: a net of bubbles, thick white where there's much of it, thinning to a lace of threads round clear holes. */
+  float froth(vec2 p, float much) {
+    vec2 i = floor(p), q = fract(p);
+    float d1 = 9.0, d2 = 9.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      vec2 c = vec2(float(x), float(y)), o = vec2(hash(i + c + 17.0), hash(i + c + 53.0));
+      float d = length(c + 0.5 + 0.42 * sin(uTime * 0.7 + 6.28 * o) - q);
+      if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    }
+    return 1.0 - smoothstep(much * 1.05 - 0.16, much * 1.05 + 0.1, d2 - d1);
   }
   /** Bright webs of light, as on the bottom of a pool: where two moving nets of ridges cross. */
   float caustic(vec2 p) {
@@ -66,11 +96,13 @@ const WATER = /* glsl */ `
     float dist = length(cameraPosition - vW);
     // Along the crest, and up the face, so nothing is stretched where it's steep.
     vec2 p = vec2(dot(vW, ALONG), dot(vW, ACROSS) + vW.y);
-    float e = 0.12 + dist * 0.004, fine = exp(-dist * 0.03);
-    float r0 = ripple(p, fine), ra = ripple(p + vec2(e, 0.0), fine), rb = ripple(p + vec2(0.0, e), fine);
+    // (Drawn out up the face, as the wave stretches the water it lifts.)
+    vec2 rp = p * vec2(1.0, mix(1.0, 0.6, clamp(vFace * 2.0, 0.0, 1.0)));
+    vec3 rip = ripples(rp, dFdx(rp), dFdy(rp));
+    float r0 = 0.3 + rip.x;
     vec3 N0 = normalize(vN), B = normalize(cross(ALONG, N0));
     if (dot(B, ACROSS) < 0.0) B = -B;
-    vec3 N = normalize(N0 - (ALONG * (ra - r0) + B * (rb - r0)) / e * 0.42 * exp(-dist * 0.007));
+    vec3 N = normalize(N0 - (ALONG * rip.y + B * rip.z) * 0.34);
     if (back) N = -N;
     float nv = max(dot(N, V), 0.0);
     float F = 0.02 + 0.98 * pow(clamp(1.0 - nv, 0.0, 1.0), 5.0);
@@ -95,25 +127,42 @@ const WATER = /* glsl */ `
     float web = caustic(q1 * 0.42) * 0.55 + caustic(q2 * 0.2 + 3.0) * 0.6;
     body += vec3(0.35, 0.85, 0.9) * web * (0.2 + 0.35 * face) * near;
     float ice = smoothstep(0.62, 0.8, fbm(q2 * 0.22 + 11.0) + noise(q2 * 1.1) * 0.12);
-    body = mix(body, vec3(0.36, 0.74, 0.82) * (0.7 + 0.5 * noise(q2 * 0.9 + 4.0)), ice * 0.4 * near);
+    body = mix(body, vec3(0.2, 0.55, 0.64) * (0.7 + 0.5 * noise(q2 * 0.9 + 4.0)), ice * 0.16 * near);
     float bubbles = smoothstep(0.86, 0.97, noise(q1 * 6.0 + vec2(0.0, -uTime * 0.5))) * smoothstep(0.45, 0.7, noise(q1 * 0.5));
     body += vec3(0.6, 0.85, 0.9) * bubbles * 0.35 * exp(-dist * 0.07);
     if (back) body *= 0.7;
-    vec3 c = mix(body, skyColor(R, uTime, true), F * mix(0.62, 0.34, face));
-    // Foam: thin webs of it left on the face, a feathering edge at the crest, and white water behind the break.
-    vec2 w = p * vec2(0.3, 0.17) + (r0 - 0.7) * 0.7;
-    float net = 1.0 - abs(fbm(w * 2.6 + 3.0) * 2.0 - 1.0);
-    float lace = smoothstep(0.86, 0.99, net) * smoothstep(0.5, 0.72, fbm(p * vec2(0.09, 0.05) + 5.0)) * smoothstep(0.02, 0.2, face) * 0.55;
-    float crest = smoothstep(0.9, 1.0, face + (noise(p * vec2(0.9, 0.5) + uTime) - 0.5) * 0.12) * 0.7 * uBreak;
-    float broken = uBreak * smoothstep(1.0, -6.0, vAhead) * (0.75 + 0.25 * noise(vW.xz * 0.6 + uTime * 0.8));
-    float foam = clamp(lace + crest + broken + vFoam, 0.0, 1.0);
-    // Foam is bubbles: pocked with holes where it's thin, and solid only where it's thick.
-    float bub = noise(p * 3.1 + vec2(0.0, uTime * 0.6)) * 0.6 + noise(p * 7.3 - uTime * 0.4) * 0.4;
-    foam *= smoothstep(0.5 - foam * 0.55, 0.75 - foam * 0.3, bub);
-    // Where it's thin the water still shows blue through it, and it is shaded by its own lumps.
-    c = mix(c, vec3(0.86, 0.95, 0.98) * (0.78 + 0.3 * bub) * (back ? 0.75 : 1.0), foam);
+    // What it reflects: the sky, but near the wave the flat water has the wave itself standing over it.
+    vec3 seen = skyColor(R, uTime, true);
+    float towards = dot(R, ACROSS), wall = ${f(SURF.height)} * uSize * (1.0 - face) / max(vAhead, 6.0);
+    float over = smoothstep(0.05, 0.25, towards) * smoothstep(wall * 1.15, wall * 0.75, R.y / max(towards, 0.05)) * step(0.0, vAhead) * smoothstep(400.0, 90.0, vAhead);
+    seen = mix(seen, mix(vec3(0.01, 0.13, 0.18), vec3(0.1, 0.48, 0.52), clamp(R.y / max(towards * wall, 0.02), 0.0, 1.0)), over);
+    vec3 c = mix(body, seen, F * mix(0.8, 0.45, face));
+    // Foam: threads of it left on the face and torn off the crest, and white water behind the break and in the heap at its foot.
+    vec2 drift = p * vec2(1.0, 0.55) + vec2(0.0, uTime * 0.5) + rip.yz * 0.25;
+    drift += (vec2(noise(p * 0.8 + 3.0), noise(p * 0.8 + 31.0)) - 0.5) * 1.6 + (vec2(noise(p * 2.7), noise(p * 2.7 + 19.0)) - 0.5) * 0.5;
+    float patches = smoothstep(0.5, 0.74, fbm(p * vec2(0.1, 0.045) + 5.0) + (r0 - 0.75) * 0.25);
+    float much = patches * smoothstep(0.02, 0.2, face) * 0.3;
+    much += smoothstep(0.86, 1.0, face + (noise(p * vec2(0.9, 0.5) + uTime) - 0.5) * 0.14) * 0.5 * uBreak;
+    much += uBreak * smoothstep(1.0, -6.0, vAhead);
+    // White water is torn: streaks of foam pouring down over blue water, thickest on the lumps.
+    float torn = fbm(vec2(p.x * 0.5, p.y * 0.22 + uTime * 0.55)) * 0.7 + noise(p * vec2(1.9, 0.8) + vec2(0.0, uTime * 1.6)) * 0.4;
+    much += vFoam * mix(0.4, 1.25, smoothstep(0.28, 0.75, torn));
+    float foam = 0.0;
+    if (much > 0.03) {
+      much = min(much, 1.15);
+      float big = froth(drift * 0.85, much), small = froth(drift * 2.6 + 9.0, min(much * 1.25, 1.15));
+      foam = clamp(big * (0.55 + 0.45 * small) + small * smoothstep(0.35, 0.9, much), 0.0, 1.0) * smoothstep(0.03, 0.2, much);
+      // Too far off to see its bubbles: just how white it is overall.
+      foam = mix(foam, min(much, 1.0) * 0.7, smoothstep(0.15, 0.7, length(fwidth(drift))));
+    }
+    // White water is heaped and churning: lit on its sunny sides, blue in the hollows between.
+    vec2 lp = p * 0.55 + vec2(uTime * 0.12, uTime * 0.5);
+    float l0 = fbm(lp) + noise(p * 2.1 + uTime * 0.6) * 0.18, lx = fbm(lp + vec2(0.14, 0.0)) + noise(p * 2.1 + uTime * 0.6 + vec2(0.5, 0.0)) * 0.18, ly = fbm(lp + vec2(0.0, 0.14)) + noise(p * 2.1 + uTime * 0.6 + vec2(0.0, 0.5)) * 0.18;
+    vec3 NF = normalize(N0 * (back ? -1.0 : 1.0) - (ALONG * (lx - l0) + B * (ly - l0)) * 6.0);
+    float lit = clamp(dot(NF, normalize(SUN + vec3(0.0, 0.7, 0.0))) * 0.75 + 0.2, 0.0, 1.0) * mix(0.55, 1.12, smoothstep(0.35, 0.75, l0));
+    c = mix(c, mix(vec3(0.2, 0.44, 0.58), vec3(0.9, 0.96, 0.98), clamp(lit, 0.0, 1.0)) * (back ? 0.75 : 1.0), foam);
     float glint = max(dot(R, SUN), 0.0);
-    c += (pow(glint, 420.0) * 3.0 + pow(glint, 40.0) * 0.16) * vec3(1.0, 0.95, 0.84) * (1.0 - foam);
+    c += (pow(glint, 420.0) * 3.0 + pow(glint, 40.0) * 0.14) * vec3(1.0, 0.95, 0.84) * (1.0 - foam);
     // Glitter: sun caught on tiny facets of the chop.
     float spark = smoothstep(0.9, 0.98, noise(p * 13.0 + vec2(uTime * 1.7, -uTime * 1.3)));
     c += spark * pow(glint, 12.0) * 1.3 * vec3(1.0, 0.97, 0.9) * (1.0 - foam) * exp(-dist * 0.03);
@@ -147,10 +196,7 @@ function createDome() {
 }
 
 /** The water's height: the sea, the wave on it, and the boils. Unlike the sim's, it stays down when the beach rises. */
-export function waterHeight(level, x, z) {
-  const k = faceShape(crestDist(level, x, z));
-  return SEA + waveSize(level, crestZ(level)) * crestRise(level, alongCrest(level, x, z)) * k + 0.25 * Math.sin(z * 0.3 + x * 0.05) * k + rampLift(level, x, z);
-}
+export const waterHeight = (level, x, z) => SEA + waveHeight(level, x, z) + rampLift(level, x, z);
 
 /** Columns along the crest: fine round him, coarse out to the sides, and out past where the fog hides it. */
 const ACROSS = (() => {
@@ -231,23 +277,25 @@ export class Face {
     // Each column's bend and height, once; then it's the same slice of wave all the way up it.
     const cols = ACROSS.map((u) => {
       const w = w0 + u, [bx, bz] = wavePoint(L, w, 0);
-      return { bx, bz, rise: crestRise(L, w) };
+      return { bx, bz, rise: crestRise(L, w), sec: sectionAt(L, w) };
     });
     // One metre ahead of the crest, wherever along it you are.
     const [ox, oz] = wavePoint(L, 0, 0), [px, pz] = wavePoint(L, 0, 1), dx = px - ox, dz = pz - oz;
     for (const d of ALONG) {
       const k = faceShape(d);
-      for (const { bx, bz, rise } of cols) {
+      for (const { bx, bz, rise, sec } of cols) {
         // The same as waterHeight there.
         const wx = bx + dx * d, wz = bz + dz * d, lift = rampLift(L, wx, wz);
-        const y = SEA + size * rise * k + 0.25 * Math.sin(wz * 0.3 + wx * 0.05) * k + lift;
+        const heap = size > 0 ? (heapHeight(sec, d) * churn(wx, wz) * size) / SURF.height : 0;
+        const y = SEA + size * rise * k + (size > 0 ? chop(wx, wz, k) : 0) + heap + lift;
         pos[i * 3] = wx;
         pos[i * 3 + 1] = y;
         pos[i * 3 + 2] = wz;
-        face[i] = (y - SEA) / (SURF.height * rise);
+        face[i] = (y - SEA - heap) / (SURF.height * rise);
         ahead[i] = d;
         // A little white water churning on the crest of each boil.
-        foam[i] = clamp((lift / 2.6) ** 4 * 0.45, 0, 0.45) * (size > 1 ? 1 : 0);
+        // The heap at the foot of the wave is white all through.
+        foam[i] = size > 1 ? Math.max(clamp((lift / 2.6) ** 4 * 0.45, 0, 0.45), smoothstep(heap, 0.3, 2.4) * 0.95) : 0;
         i++;
       }
     }
@@ -258,12 +306,12 @@ export class Face {
 
 /**
  * The lip, `t` of the way from the crest (0) to its tip (1), on a wave `size` tall, thrown `k` (1 all the way):
- * `x` is how far ahead of the crest, `y` how high. It pitches out over the face and comes down on to it at SURF.lip.
+ * `x` is how far ahead of the crest, `y` how high. It pitches out over the face and comes down on to it at `far`.
  */
-export function lipCurve(k, t, size, out) {
-  const s = size / SURF.height, reach = SURF.lip * (0.75 + 0.25 * k);
+export function lipCurve(k, t, size, out, far = SURF.lip) {
+  const s = size / SURF.height, reach = far * (0.75 + 0.25 * k);
   const a = (1 - t) ** 2, b = 2 * (1 - t) * t, c = t * t;
-  const x1 = reach * 0.75, y1 = size + (4 + 3 * k) * s;
+  const x1 = reach * 0.75, y1 = size + (4 + 3 * k + (far - SURF.lip) * 0.12) * s;
   const x2 = reach, y2 = size * faceShape(reach) - 0.5 * s;
   return out.set(b * x1 + c * x2, a * size + b * y1 + c * y2);
 }
@@ -284,9 +332,11 @@ export class Lip {
       // Fine over the course, spread wide to the sides.
       const u = (r / (LIP_ROWS - 1)) * 2 - 1, w = w0 + Math.sign(u) * Math.abs(u) ** 1.8 * 420;
       const k = 0.8 + 0.2 * Math.sin(w * 0.045 + time * 1.3) * Math.sin(w * 0.017 - time * 0.6), tall = size * crestRise(L, w);
+      // Where it's shutting down on him it throws right out, all of it: he can trust where it lands.
+      const { lip } = sectionAt(L, w), far = (lip - SURF.lip) / 15;
       for (let j = 0; j < LIP_COLS; j++) {
         const t = j / (LIP_COLS - 1);
-        lipCurve(k, t, tall, q);
+        lipCurve(lerp(k, 1, Math.min(1, far)), t, tall, q, lip);
         ahead[i] = 1 + q.x;
         const [wx, wz] = wavePoint(L, w, q.x);
         pos[i * 3] = wx;
@@ -431,7 +481,7 @@ export function createSurf(scene, source) {
   const level = buildWorld(source);
   const root = new THREE.Group();
   scene.add(root);
-  const uniforms = { ...shared, uBreak: { value: 0 }, uFog: { value: FOG } };
+  const uniforms = { ...shared, uBreak: { value: 0 }, uSize: { value: 0 }, uFog: { value: FOG } };
   const dome = createDome(), face = new Face(level, uniforms), lip = new Lip(level, uniforms), shards = new Shards(), trail = new Trail(level);
   const look = { flat: true, snowLine: 0.4 }, ice = iceMaterial(look), rng = createRng(29);
   root.add(dome, face.mesh, face.sea, lip.mesh, trail.mesh, shards.mesh, createBeach(level));
@@ -491,6 +541,7 @@ export function createSurf(scene, source) {
       level.crest = sim.level.crest;
       trail.update(sim.player, dt);
       uniforms.uBreak.value = a && waveSize(level, crestZ(level)) > SURF.breaks ? 1 : 0;
+      uniforms.uSize.value = waveSize(level, crestZ(level)) / SURF.height;
       // Only a big wave throws a lip; a small one just spills.
       if (waveSize(level, crestZ(level)) > SURF.breaks) lip.place(sim.player.x, sim.player.z, clock);
       else lip.mesh.visible = false;
