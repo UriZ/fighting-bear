@@ -44,20 +44,23 @@ import { ROCKET_TAIL, createRocket } from './rocket.js';
 import { landHeight } from '../sim/world.js';
 import { AvalancheView } from './avalanche.js';
 import { createSurf, waterHeight } from './surfworld.js';
+import { createForest } from './forestworld.js';
+import { RodentView } from './rodents.js';
+import { Crew } from './crew.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a', RAY = '#5dff3a';
 const HERO = { x: 1.35, z: -117.2 };
 const damp = THREE.MathUtils.damp;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-const BEASTS = { gull: BirdView, eagle: BirdView, roc: BirdView, flyfish: FlyfishView, penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView, mammoth: MammothView, lobster: LobsterView };
+const BEASTS = { gull: BirdView, eagle: BirdView, roc: BirdView, flyfish: FlyfishView, penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView, mammoth: MammothView, lobster: LobsterView, marmot: RodentView, squirrel: RodentView, chief: RodentView };
 const makeBeast = (e) => {
   const View = SKINS[e.skin] ?? BEASTS[e.type];
   return View ? new View(e) : createBeast(e);
 };
 /** Scenery for each kind of level, and the animals to sculpt before its first fight. */
 const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
-const CAST = { surf: ['lobster'], avalanche: ['wolf:white', 'alpha:white'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
+const CAST = { forest: ['marmot', 'squirrel', 'chief'], surf: ['lobster'], avalanche: ['wolf:white', 'alpha:white'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 // What each animal noise becomes on Mars (null: nothing).
 const MARS_SOUNDS = { growl: ['martian'], squawk: ['charge'], screech: ['charge', 'martian'], trumpet: ['charge', 'slam'], bigcat: ['slam'], bolt: ['raygun'], whale: ['slam'], splash: null };
@@ -231,13 +234,14 @@ export class GameView {
       this.bubbles.mat.uniforms.uScale.value = h;
     };
     stage.resize();
+    this.crew = new Crew(this);
     this.buildHeroSet();
     this.placeCubs();
     this.warmUp();
   }
 
   envFor(level) {
-    if (!this.envs.has(level.id)) this.envs.set(level.id, (level.space ? createSpace : level.surf ? createSurf : BUILD[level.kind] ?? createEnvironment)(this.scene, level));
+    if (!this.envs.has(level.id)) this.envs.set(level.id, (level.forest ? createForest : level.space ? createSpace : level.surf ? createSurf : BUILD[level.kind] ?? createEnvironment)(this.scene, level));
     return this.envs.get(level.id);
   }
   /** Change scenery. The first visit builds it, which takes a moment. */
@@ -272,7 +276,7 @@ export class GameView {
       this.ava.visible = true;
     }
     this.stage.resize();
-    if (fresh) this.warmUp(CAST[level.surf ? 'surf' : level.avalanche ? 'avalanche' : level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
+    if (fresh) this.warmUp(CAST[level.forest ? 'forest' : level.surf ? 'surf' : level.avalanche ? 'avalanche' : level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
   }
   placeCubs() {
     const { home } = this.level;
@@ -361,6 +365,7 @@ export class GameView {
     this.env.heroLight = true;
     this.env.gates.forEach((g) => (g.group.visible = false));
     this.env.beacon.visible = false;
+    if (this.crew.on) this.crew.off();
     for (const cub of this.cubs) cub.group.visible = false;
     const t = shared.uTime.value;
     const bear = this.bear;
@@ -430,6 +435,7 @@ export class GameView {
     this.env.beacon.visible = true;
     this.env.gates.forEach((g, i) => (g.group.visible = i >= sim.cleared));
     this.reset();
+    this.crew.start(sim);
     this.frameShot(sim);
     this.stage.camera.updateProjectionMatrix();
     this.snapCamera(sim);
@@ -474,7 +480,7 @@ export class GameView {
     if (this.env.deep) return;
     const g = this.bear.group, L = sim.level, up = this.wasUp;
     this.wasUp = !p.grounded && !p.swimming;
-    if (!p.riding && !p.swimming && p.grounded && sim.phase !== 'dead') {
+    if (!sim.team && !p.riding && !p.swimming && p.grounded && sim.phase !== 'dead') {
       const steps = up ? [{ side: 1, x: 0.4, z: 0.1 }, { side: -1, x: -0.4, z: -0.15 }] : this.bear.steps;
       // Toes turned in a little, as a bear walks.
       for (const f of steps) {
@@ -593,7 +599,8 @@ export class GameView {
     const ax = THREE.MathUtils.clamp((aim.x - p.x) * 0.16, -2.4, 2.4);
     const az = THREE.MathUtils.clamp((aim.z - p.z) * 0.12, -1.5, 2.2);
     if (this.env.deep) return this.composeDive(sim, p, ax, az);
-    if (sim.phase === 'won') return this.composeReunion(p);
+    if (sim.phase === 'won') return this.composeReunion(this.meetAt(sim));
+    if (sim.team) return this.crew.shot(sim, ax, az);
     if (p.under) return this.composeUnder(p, ax, az);
     const slope = this.world.kind === 'slope';
     const floor = slope || this.env.sea ? rideHeight(this.world, p.x, p.z) : 0;
@@ -673,7 +680,7 @@ export class GameView {
   /** From the side while the cubs run, then close in on the hug. */
   composeReunion(p) {
     const y = this.bear.group.position.y, wrap = this.meet?.wrap ?? 0, deep = this.env.deep ? 1 : 0;
-    const yaw = facing(p, this.level.home), s = Math.sin(yaw), c = Math.cos(yaw);
+    const yaw = p.facing ?? facing(p, this.level.home), s = Math.sin(yaw), c = Math.cos(yaw);
     const at = (out, side, up) => V(p.x + s * out - c * side, y + up, p.z + c * out + s * side);
     // Low in front of where he ends up, with the light of the den behind him.
     const end = yaw + TURN + 0.2, front = V(p.x + Math.sin(end) * 3.7, y + 1.9, p.z + Math.cos(end) * 3.7);
@@ -745,6 +752,7 @@ export class GameView {
       if (dent) this.tracks.dents.add(sim.level, ev.x, ev.z, ...dent);
     }
     if (this.ava?.handle(ev, this, hud, sim)) return;
+    if (sim.team && this.crew.handle(ev, sim, hud)) return;
     switch (ev.type) {
       case 'shot': {
         const r = this.rounds[(this.nextRound = ((this.nextRound ?? 0) + 1) % this.rounds.length)];
@@ -1323,6 +1331,7 @@ export class GameView {
       this.audio.play('shatter');
       return;
     }
+    if (view.mound) view.mound.visible = false;
     this.dying.push({ view, t: 0, y: ev.y, life: boss ? 3.4 : 1.7, wolf: !view.aquatic && !ENEMY[ev.kind].flies, flier: ENEMY[ev.kind].flies, vy: 2, boss });
     const at = V(ev.x, ev.y + 0.8, ev.z);
     this.explode(at, boss ? 2.6 : 1);
@@ -1346,8 +1355,24 @@ export class GameView {
     this.puffs.burst(at, 12 * s, { color: '#262c38', speed: 2.4 * s, up: 3, size: 0.75 * s, life: 1.5, gravity: -1.4, drag: 1.6, alpha: 0.42, grow: 1.8 });
   }
 
+  /** What the animals leave behind for him to eat: a fish, or in the forest a bunch of berries. */
   fishView() {
     const g = new THREE.Group();
+    if (this.level.forest) {
+      const red = new THREE.MeshPhysicalMaterial({ color: '#e01228', roughness: 0.22, clearcoat: 0.8, emissive: '#7a0412', emissiveIntensity: 0.6 }), leaf = new THREE.MeshStandardMaterial({ color: '#3f8a3a', roughness: 0.7, side: THREE.DoubleSide });
+      for (const [x, y, z, r] of [[0, 0, 0.09, 0.13], [0.13, 0.03, -0.05, 0.12], [-0.13, 0.02, -0.05, 0.12], [0, 0.14, 0, 0.11]]) {
+        const b = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), red);
+        b.position.set(x, y, z);
+        g.add(b);
+      }
+      for (const s of [-1, 1]) {
+        const l = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 6).scale(1, 0.12, 0.5), leaf);
+        l.position.set(s * 0.13, 0.25, 0);
+        l.rotation.z = s * 0.5;
+        g.add(l);
+      }
+      return g;
+    }
     const m = new THREE.MeshStandardMaterial({ color: '#ff9a78', roughness: 0.25, metalness: 0.4, emissive: '#ff6a3c', emissiveIntensity: 0.5 });
     const b = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 10), m);
     b.scale.set(0.35, 0.62, 1.25);
@@ -1376,6 +1401,248 @@ export class GameView {
     const cam = this.stage.camera;
     const bear = this.bear;
 
+    if (sim.team) this.crew.update(sim, dt, rawDt, t);
+    else this.playBear(sim, dt, rawDt, t);
+    if (sim.team) {
+      this.boomLight(dt);
+      this.pressPrints(sim, p, dt);
+      this.stars.update(this.crew.dizzy(sim), t);
+    }
+
+    // Enemies.
+    let laser = false, mammoth = null;
+    for (const e of sim.enemies) {
+      let v = this.beasts.get(e.id);
+      if (!v) {
+        v = makeBeast(e);
+        v.aquatic = e.aquatic;
+        this.beasts.set(e.id, v);
+        this.scene.add(v.group);
+        if (!e.aquatic && !e.def.flies && !e.hidden) this.puffs.burst(V(e.x, e.y + 0.4, e.z), 24, { color: '#eef6fb', speed: 4, up: 4, size: 0.35, life: 0.9, alpha: 0.7, grow: 1 });
+      }
+      if (e.frozen > 0) v.still ??= t;
+      else v.still = undefined;
+      // Take last frame's sway off first: not every animal sets its own tilt, and it would add up.
+      v.group.rotation.x -= v.swayX ?? 0;
+      v.group.rotation.z -= v.swayZ ?? 0;
+      v.swayX = v.swayZ = 0;
+      v.aim = Math.atan2(p.x - e.x, p.z - e.z);
+      if (sim.team) v.floor = landHeight(sim.level, e.x, e.z);
+      v.update(e, v.still ? 0 : dt, v.still ?? t);
+      this.encase(e, v);
+      if (e.shock > 0 && !e.speed) {
+        // Reeling, with the odd spark still running over him.
+        v.group.rotation.z += v.swayZ = Math.sin(t * 4.5 + e.id) * 0.13;
+        v.group.rotation.x += v.swayX = Math.sin(t * 3.1 + e.id * 2) * 0.07;
+        if (Math.random() < 0.22) this.sparks.burst(V(e.x, e.y + e.def.center, e.z), 2, { color: Math.random() < 0.5 ? SHOCK : '#7cc8ff', power: 5, speed: 3, up: 2, size: 0.09, life: 0.25, spread: e.r, gravity: 0 });
+      }
+      v.flash = Math.max(0, (v.flash ?? 0) - rawDt * 6);
+      // Above zero glows hot from a hit; below zero turns icy blue.
+      const hot = v.flash * 0.45, cold = e.frozen > 0 ? 0.3 : e.frost * 0.25;
+      v.uniforms.uFlash.value = hot > cold ? hot : -cold;
+      v.rig.warmth.value = e.frozen > 0 ? 0.1 : 0.85 - e.frost * 0.5 + v.flash * 0.3;
+      if (this.env.deep && (e.speed ?? 0) > 4 && Math.random() < (e.speed > 12 ? 0.9 : 0.18)) this.fizz(V(e.x - Math.sin(e.yaw) * e.r, e.y + e.def.center, e.z - Math.cos(e.yaw) * e.r), e.speed > 12 ? 3 : 1, { speed: 0.8, size: 0.14, spread: e.r * 0.6 });
+      else if (e.aquatic && !this.env.deep && Math.abs(e.y + 0.4 - this.seaY(e.x, e.z)) < 0.8 && e.speed > 2 && Math.random() < 0.5)
+        this.puffs.burst(V(e.x + Math.sin(e.yaw) * (e.def.half ?? e.r), this.seaY(e.x, e.z) + 0.02, e.z + Math.cos(e.yaw) * (e.def.half ?? e.r)), e.def.boss ? 4 : 2, { color: '#d8ecf6', speed: 1.6 + (e.speed > 15) * 3, up: 2.2 + (e.speed > 15) * 5, size: e.def.boss ? 0.26 : 0.13, life: 0.6, spread: e.r * 0.6 });
+      if (e.state === 'windup' && e.type === 'shark' && Math.random() < 0.6) this.sparks.burst(V(e.x, this.seaY(e.x, e.z) + 0.3, e.z), 1, { color: RED, power: 4, speed: 2, up: 3, size: 0.14, life: 0.4, spread: 1 });
+      if (e.type === 'mammoth') {
+        mammoth = e;
+        const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+        if (e.state === 'charge') {
+          this.shake = Math.max(this.shake, 0.22);
+          if (Math.random() < 0.7) this.snowKick(V(e.x - fx * 2 + (Math.random() - 0.5) * 3, e.y, e.z - fz * 2), 8);
+        } else if (e.state === 'scrape' && Math.random() < 0.35) this.snowKick(V(e.x + fx * 1.6 - fz * 0.9, e.y, e.z + fz * 1.6 + fx * 0.9), 4);
+        if (e.wave !== undefined)
+          for (let i = 0; i < 3; i++) {
+            const a = Math.random() * Math.PI * 2, x = e.wx + Math.sin(a) * e.wave, z = e.wz + Math.cos(a) * e.wave;
+            const y = surfaceAt(this.world, x, z).height;
+            this.puffs.burst(V(x, y + 0.2, z), 3, { color: '#eef2f4', speed: 2, up: 5, size: 0.25, life: 0.6, gravity: 12, spread: 0.4 });
+            if (i === 0) this.sparks.burst(V(x, y + 0.2, z), 2, { color: '#ff8a3a', power: 4, speed: 2, up: 4, size: 0.09, life: 0.4, gravity: 8 });
+          }
+      }
+      if (e.type === 'lobster') {
+        mammoth = e;
+        if (e.state === 'snap' || e.state === 'flip') this.shake = Math.max(this.shake, 0.2);
+        if (e.speed > 3 && Math.random() < 0.35) this.sand(V(e.x + (Math.random() - 0.5) * 4, e.y, e.z + (Math.random() - 0.5) * 4), 4);
+        // The ring is a wall of spray running out over the sand.
+        if (e.wave !== undefined)
+          for (let i = 0; i < 7; i++) {
+            const a = Math.random() * Math.PI * 2, x = e.wx + Math.sin(a) * e.wave, z = e.wz + Math.cos(a) * e.wave;
+            this.puffs.burst(V(x, surfaceAt(this.world, x, z).height + 0.15, z), 3, { color: '#dff4fb', speed: 1.5, up: 5, size: 0.2, life: 0.6, gravity: 12, spread: 0.4 });
+          }
+      }
+      if (e.type === 'orca' && e.state === 'laser' && !(e.frozen > 0)) {
+        laser = true;
+        const m = v.mouth(V());
+        const L = e.laserLen ?? 40;
+        const to = V(e.x + Math.sin(e.yaw) * L, FLOE_TOP + 0.75, e.z + Math.cos(e.yaw) * L);
+        // Dip quickly to skim height, matching the sim's flat hit test.
+        const knee = V(e.x + Math.sin(e.yaw) * 6, FLOE_TOP + 0.95, e.z + Math.cos(e.yaw) * 6);
+        this.beamE.set(m, to.lerp(knee, 0), cam, 1.15);
+        this.sparks.burst(V(p.x + (Math.random() - 0.5) * 2, FLOE_TOP, p.z), 0);
+        const k = 5 + Math.random() * Math.max(1, L - 6);
+        const sx = e.x + Math.sin(e.yaw) * k, sz = e.z + Math.cos(e.yaw) * k;
+        if (surfaceAt(this.world, sx, sz).kind !== 'water') this.sparks.burst(V(sx, FLOE_TOP + 0.2, sz), 3, { color: '#ff7a3a', power: 4, speed: 4, up: 5, size: 0.08, life: 0.4 });
+      }
+    }
+    this.shock.update(mammoth, mammoth ? surfaceAt(this.world, mammoth.wx ?? mammoth.x, mammoth.wz ?? mammoth.z).height : 0);
+    // Anyone left far behind leaves without a fight.
+    for (const [id, v] of this.beasts)
+      if (!sim.enemies.some((e) => e.id === id)) {
+        this.scene.remove(v.group);
+        this.beasts.delete(id);
+      }
+    if (!laser) this.beamE.hide();
+    const roc = sim.enemies.find((e) => e.type === 'roc' && e.wave);
+    this.gust.visible = !!roc;
+    if (roc) {
+      this.gust.position.set(roc.wx, roc.wy, roc.wz);
+      this.gust.scale.set(roc.wave, 1 + roc.wave * 0.04, roc.wave);
+      this.gust.material.opacity = 0.75 * (1 - roc.wave / GUST.reach);
+      if (Math.random() < 0.8) {
+        const a = Math.random() * Math.PI * 2;
+        this.puffs.burst(V(roc.wx + Math.cos(a) * roc.wave, roc.wy + (Math.random() - 0.5) * 2, roc.wz + Math.sin(a) * roc.wave), 3, { color: '#eef7fc', speed: 2, size: 0.6, life: 0.5, gravity: 0, alpha: 0.4, grow: 1.4 });
+      }
+    }
+    const balls = sim.bolts.filter((o) => o.snow), bolts = sim.bolts.filter((o) => !o.snow && !o.ray && !o.cone), rays = sim.bolts.filter((o) => o.ray);
+    this.snowballs.forEach((m, i) => {
+      m.visible = !!balls[i];
+      if (balls[i]) m.position.copy(balls[i]);
+    });
+    this.boltBeams.forEach((b, i) => {
+      const o = bolts[i];
+      if (!o) return b.hide();
+      b.set(V(o.x - o.vx * 0.075, o.y - o.vy * 0.075, o.z - o.vz * 0.075), V(o.x, o.y, o.z), cam, 1.3);
+    });
+    this.rayBeams.forEach((b, i) => {
+      const o = rays[i];
+      if (!o) return b.hide();
+      // A long streak, so you see it coming.
+      const k = Math.min(0.13, o.t);
+      b.set(V(o.x - o.vx * k, o.y - o.vy * k, o.z - o.vz * k), V(o.x, o.y, o.z), cam, 2);
+    });
+    this.dying = this.dying.filter((d) => {
+      d.t += dt;
+      const k = d.t / d.life;
+      const q = d.view.group;
+      d.view.uniforms.uFlash.value = Math.max(0, 0.4 - d.t * 3);
+      d.view.rig.warmth.value = Math.max(0, 0.8 * (1 - k));
+      if (d.flier) {
+        // Tumbling out of the sky, trailing smoke, into the sea.
+        d.vy -= 16 * dt;
+        q.position.y += d.vy * dt;
+        q.rotation.z += dt * (d.boss ? 2 : 9);
+        q.rotation.x += dt * 3;
+        if (Math.random() < 0.6) this.puffs.burst(q.position, 1, { color: '#4a4a52', speed: 0.5, up: 1, size: d.boss ? 1.2 : 0.4, life: 0.9, gravity: 0, alpha: 0.5, grow: 1.5 });
+        const sea = this.seaY(q.position.x, q.position.z);
+        if (q.position.y < sea && !d.wet) {
+          d.wet = true;
+          this.splash(q.position, d.boss ? 3 : 0.7, d.boss ? 160 : 24);
+          d.t = Math.max(d.t, d.life - 0.15);
+        }
+      } else if (d.wolf) {
+        q.rotation.z = Math.min(1, d.t * 3.4) * 1.5;
+        q.position.y = d.y - Math.max(0, k - 0.5) * 2.4;
+      } else {
+        q.rotation.z += dt * (d.boss ? 0.9 : 2.2);
+        q.position.y = d.y - d.t * d.t * 1.5;
+        if (this.env.deep && Math.random() < 0.5) this.fizz(q.position, 2, { spread: 0.8 });
+      }
+      if (d.boss && Math.random() < dt * 7) this.explode(q.position.clone().add(V((Math.random() - 0.5) * 5, 1.5, (Math.random() - 0.5) * 5)), 1.2);
+      if (k < 1) return true;
+      this.scene.remove(q);
+      return false;
+    });
+
+    // The ice goes with whoever was inside it.
+    for (const [id, m] of this.shells)
+      if (!sim.enemies.some((e) => e.id === id)) {
+        this.scene.remove(m);
+        this.shells.delete(id);
+      }
+    this.env.shards.eye = cam.position;
+    this.env.syncIce(sim.level, dt);
+    this.env.syncSim?.(sim, dt);
+    this.spikes.update(sim, dt);
+    this.wake.update(sim.level, this.jet && p.riding && (!p.flying || p.grounded) ? p : null, dt);
+    this.showPickups(sim, t);
+
+    // Fish.
+    const live = new Set();
+    for (const f of sim.fish) {
+      live.add(f.id);
+      let v = this.fishViews.get(f.id);
+      if (!v) {
+        v = this.fishView();
+        this.fishViews.set(f.id, v);
+        this.scene.add(v);
+      }
+      v.position.set(f.x, f.y + Math.sin(t * 5 + f.id) * 0.12, f.z);
+      v.rotation.set(0, t * 2 + f.id, Math.sin(t * 13 + f.id) * 0.25);
+    }
+    for (const [id, v] of this.fishViews)
+      if (!live.has(id)) {
+        this.scene.remove(v);
+        this.fishViews.delete(id);
+      }
+
+    // Cubs notice you.
+    const homeNear = sim.team ? sim.phase === 'won' : p.z < this.level.home.z + 47;
+    if (!sim.team) for (const cub of this.cubs) cub.group.visible = homeNear;
+    if (homeNear)
+      this.cubs.forEach((cub, i) => {
+        const q = cub.group.position;
+        const deep = this.env.deep;
+        const m = this.meet?.cubs[i], far = Math.hypot(p.x - q.x, p.z - q.z);
+        if (m) q.set(m.x, 0, m.z);
+        const hold = m?.hold ?? 0, size = cub.group.scale.x;
+        const eager = m ? (1 - hold) * (m.speed ? 0 : 1) : THREE.MathUtils.smoothstep(22 - far, 0, 10);
+        const hop = Math.max(0, Math.sin(t * 7.5 + i * 1.3)) * 0.22 * eager;
+        const floor = deep ? DIVE.cruise + 0.6 + Math.sin(t * 0.9 + i * 2) * 0.35 * (1 - hold) : surfaceAt(this.world, q.x, q.z).height;
+        q.y = floor + (deep ? 0 : hop + (m?.hop ?? 0));
+        // Once they have hold of him they go where he goes.
+        if (hold) q.y += (bear.group.position.y + (deep ? 0.5 * (1 - this.meet.lift) : 0.02) + m.up - q.y) * hold;
+        cub.group.rotation.y = m?.yaw ?? Math.atan2(p.x - q.x, p.z - q.z);
+        // On all fours, flat out. Speeds are in their own, smaller, strides.
+        // Going round with him as he turns, they walk.
+        const moved = m && cub.group.userData.was && !m.up ? Math.hypot(q.x - cub.group.userData.was.x, q.z - cub.group.userData.was.z) / Math.max(dt, 1e-3) : 0;
+        cub.group.userData.was = m && { x: q.x, z: q.z };
+        const pace = m ? (Math.max(m.speed, hold > 0.99 ? moved : 0) / size) * 0.62 : 0;
+        cub.update(dt, { vx: 0, vz: deep ? Math.max(1.5 * (1 - hold), pace) : pace, time: t + i * 1.7, swim: deep, dash: pace > 4 && !m.leaping, air: !deep && (m?.leaping || hop > 0.05 || m?.up > 0.3), hug: hold ? { hold, turn: CUBS[i].perch[0] < 0 ? -1 : 1 } : null });
+        if (m?.speed && !m.leaping && Math.random() < dt * 14) deep ? this.fizz(q.clone(), 3) : this.snowKick(q.clone(), 3);
+      });
+
+    if (sim.team) this.crew.calls(this.calls.update(rawDt, sim.phase), sim);
+    else for (const call of this.calls.update(rawDt, sim.phase)) this.audio.play('papa', { ...call, ...heard(p, this.level.home, this.level.start) });
+
+    this.ava?.update(sim, this, dt, t);
+    // Camera.
+    const goal = this.cameraGoal(sim, aim);
+    // Down through the water he is followed, but not through the ice: a camera inside a floe sees nothing.
+    const iced = this.wasUnder !== undefined && this.wasUnder !== !!p.under && !this.env.deep && surfaceAt(sim.level, this.camPos.x, this.camPos.z).kind === 'floe';
+    this.wasUnder = !!p.under;
+    if (goal.snap || iced) {
+      this.camPos.copy(goal.pos);
+      this.camLook.copy(goal.look);
+    }
+    const follow = sim.phase === 'won' ? 2 : sim.enemies.some((e) => e.def.boss) && !p.riding ? 3.2 : p.riding ? 9 : 7;
+    this.camPos.x = damp(this.camPos.x, goal.pos.x, follow, rawDt);
+    this.camPos.y = damp(this.camPos.y, goal.pos.y, follow * 0.6, rawDt);
+    this.camPos.z = damp(this.camPos.z, goal.pos.z, follow, rawDt);
+    this.camLook.x = damp(this.camLook.x, goal.look.x, follow, rawDt);
+    this.camLook.y = damp(this.camLook.y, goal.look.y, follow * 0.6, rawDt);
+    this.camLook.z = damp(this.camLook.z, goal.look.z, follow, rawDt);
+    this.shake = Math.max(0, this.shake - rawDt * 2.2);
+    const k = this.shake ** 2 * 0.22;
+    cam.position.copy(this.camPos).add(V(Math.sin(t * 61) * k, Math.sin(t * 73 + 1) * k, 0));
+    cam.lookAt(this.camLook);
+    this.submerge(sim);
+    this.finish(dt, rawDt, V(p.x, Math.max(0, p.y), p.z - 4));
+  }
+
+  /** Him: how he stands, and everything that comes out of his weapons. */
+  playBear(sim, dt, rawDt, t) {
+    const p = sim.player, bear = this.bear, cam = this.stage.camera;
     // Bear.
     const g = bear.group;
     const down = sim.phase === 'dead' ? (this.fall = Math.min(1, (this.fall ?? 0) + dt * 1.6)) : (this.fall = 0);
@@ -1492,13 +1759,7 @@ export class GameView {
       this.beamR.hide();
       this.lightE.intensity = 0;
     }
-    // One light does for laser hits and explosions, so no new light means no recompiled materials.
-    this.boomT = Math.max(0, (this.boomT ?? 0) - dt * 5);
-    if (this.boomT > 0) {
-      this.lightE.position.copy(this.boomAt);
-      this.lightE.color.set(this.boomColor);
-      this.lightE.intensity = this.boomPower * this.boomT ** 2;
-    } else this.lightE.color.set(CYAN);
+    this.boomLight(dt);
     const pulse = sim.pulse;
     this.wave.update(_p.set(p.x, Math.max(p.y, 0) + 0.05, p.z), pulse?.r ?? 0, BELT.radius);
     this.stars.update(sim.enemies.filter((e) => (e.shock > 0 || (['mammoth', 'lobster'].includes(e.type) && e.state === 'tired')) && !(e.frozen > 0)), t);
@@ -1517,242 +1778,35 @@ export class GameView {
     this.lightL.position.copy(fl);
     this.lightL.intensity = this.blastT * 26;
     if (this.blastT > 0.85) this.sparks.burst(fl, 8, { color: MAGENTA, power: 4, speed: 6, size: 0.08, life: 0.4 });
-
-    // Enemies.
-    let laser = false, mammoth = null;
-    for (const e of sim.enemies) {
-      let v = this.beasts.get(e.id);
-      if (!v) {
-        v = makeBeast(e);
-        v.aquatic = e.aquatic;
-        this.beasts.set(e.id, v);
-        this.scene.add(v.group);
-        if (!e.aquatic && !e.def.flies) this.puffs.burst(V(e.x, e.y + 0.4, e.z), 24, { color: '#eef6fb', speed: 4, up: 4, size: 0.35, life: 0.9, alpha: 0.7, grow: 1 });
-      }
-      if (e.frozen > 0) v.still ??= t;
-      else v.still = undefined;
-      // Take last frame's sway off first: not every animal sets its own tilt, and it would add up.
-      v.group.rotation.x -= v.swayX ?? 0;
-      v.group.rotation.z -= v.swayZ ?? 0;
-      v.swayX = v.swayZ = 0;
-      v.aim = Math.atan2(p.x - e.x, p.z - e.z);
-      v.update(e, v.still ? 0 : dt, v.still ?? t);
-      this.encase(e, v);
-      if (e.shock > 0 && !e.speed) {
-        // Reeling, with the odd spark still running over him.
-        v.group.rotation.z += v.swayZ = Math.sin(t * 4.5 + e.id) * 0.13;
-        v.group.rotation.x += v.swayX = Math.sin(t * 3.1 + e.id * 2) * 0.07;
-        if (Math.random() < 0.22) this.sparks.burst(V(e.x, e.y + e.def.center, e.z), 2, { color: Math.random() < 0.5 ? SHOCK : '#7cc8ff', power: 5, speed: 3, up: 2, size: 0.09, life: 0.25, spread: e.r, gravity: 0 });
-      }
-      v.flash = Math.max(0, (v.flash ?? 0) - rawDt * 6);
-      // Above zero glows hot from a hit; below zero turns icy blue.
-      const hot = v.flash * 0.45, cold = e.frozen > 0 ? 0.3 : e.frost * 0.25;
-      v.uniforms.uFlash.value = hot > cold ? hot : -cold;
-      v.rig.warmth.value = e.frozen > 0 ? 0.1 : 0.85 - e.frost * 0.5 + v.flash * 0.3;
-      if (this.env.deep && (e.speed ?? 0) > 4 && Math.random() < (e.speed > 12 ? 0.9 : 0.18)) this.fizz(V(e.x - Math.sin(e.yaw) * e.r, e.y + e.def.center, e.z - Math.cos(e.yaw) * e.r), e.speed > 12 ? 3 : 1, { speed: 0.8, size: 0.14, spread: e.r * 0.6 });
-      else if (e.aquatic && !this.env.deep && Math.abs(e.y + 0.4 - this.seaY(e.x, e.z)) < 0.8 && e.speed > 2 && Math.random() < 0.5)
-        this.puffs.burst(V(e.x + Math.sin(e.yaw) * (e.def.half ?? e.r), this.seaY(e.x, e.z) + 0.02, e.z + Math.cos(e.yaw) * (e.def.half ?? e.r)), e.def.boss ? 4 : 2, { color: '#d8ecf6', speed: 1.6 + (e.speed > 15) * 3, up: 2.2 + (e.speed > 15) * 5, size: e.def.boss ? 0.26 : 0.13, life: 0.6, spread: e.r * 0.6 });
-      if (e.state === 'windup' && e.type === 'shark' && Math.random() < 0.6) this.sparks.burst(V(e.x, this.seaY(e.x, e.z) + 0.3, e.z), 1, { color: RED, power: 4, speed: 2, up: 3, size: 0.14, life: 0.4, spread: 1 });
-      if (e.type === 'mammoth') {
-        mammoth = e;
-        const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
-        if (e.state === 'charge') {
-          this.shake = Math.max(this.shake, 0.22);
-          if (Math.random() < 0.7) this.snowKick(V(e.x - fx * 2 + (Math.random() - 0.5) * 3, e.y, e.z - fz * 2), 8);
-        } else if (e.state === 'scrape' && Math.random() < 0.35) this.snowKick(V(e.x + fx * 1.6 - fz * 0.9, e.y, e.z + fz * 1.6 + fx * 0.9), 4);
-        if (e.wave !== undefined)
-          for (let i = 0; i < 3; i++) {
-            const a = Math.random() * Math.PI * 2, x = e.wx + Math.sin(a) * e.wave, z = e.wz + Math.cos(a) * e.wave;
-            const y = surfaceAt(this.world, x, z).height;
-            this.puffs.burst(V(x, y + 0.2, z), 3, { color: '#eef2f4', speed: 2, up: 5, size: 0.25, life: 0.6, gravity: 12, spread: 0.4 });
-            if (i === 0) this.sparks.burst(V(x, y + 0.2, z), 2, { color: '#ff8a3a', power: 4, speed: 2, up: 4, size: 0.09, life: 0.4, gravity: 8 });
-          }
-      }
-      if (e.type === 'lobster') {
-        mammoth = e;
-        if (e.state === 'snap' || e.state === 'flip') this.shake = Math.max(this.shake, 0.2);
-        if (e.speed > 3 && Math.random() < 0.35) this.sand(V(e.x + (Math.random() - 0.5) * 4, e.y, e.z + (Math.random() - 0.5) * 4), 4);
-        // The ring is a wall of spray running out over the sand.
-        if (e.wave !== undefined)
-          for (let i = 0; i < 7; i++) {
-            const a = Math.random() * Math.PI * 2, x = e.wx + Math.sin(a) * e.wave, z = e.wz + Math.cos(a) * e.wave;
-            this.puffs.burst(V(x, surfaceAt(this.world, x, z).height + 0.15, z), 3, { color: '#dff4fb', speed: 1.5, up: 5, size: 0.2, life: 0.6, gravity: 12, spread: 0.4 });
-          }
-      }
-      if (e.type === 'orca' && e.state === 'laser' && !(e.frozen > 0)) {
-        laser = true;
-        const m = v.mouth(V());
-        const L = e.laserLen ?? 40;
-        const to = V(e.x + Math.sin(e.yaw) * L, FLOE_TOP + 0.75, e.z + Math.cos(e.yaw) * L);
-        // Dip quickly to skim height, matching the sim's flat hit test.
-        const knee = V(e.x + Math.sin(e.yaw) * 6, FLOE_TOP + 0.95, e.z + Math.cos(e.yaw) * 6);
-        this.beamE.set(m, to.lerp(knee, 0), cam, 1.15);
-        this.sparks.burst(V(p.x + (Math.random() - 0.5) * 2, FLOE_TOP, p.z), 0);
-        const k = 5 + Math.random() * Math.max(1, L - 6);
-        const sx = e.x + Math.sin(e.yaw) * k, sz = e.z + Math.cos(e.yaw) * k;
-        if (surfaceAt(this.world, sx, sz).kind !== 'water') this.sparks.burst(V(sx, FLOE_TOP + 0.2, sz), 3, { color: '#ff7a3a', power: 4, speed: 4, up: 5, size: 0.08, life: 0.4 });
-      }
-    }
-    this.shock.update(mammoth, mammoth ? surfaceAt(this.world, mammoth.wx ?? mammoth.x, mammoth.wz ?? mammoth.z).height : 0);
-    // Anyone left far behind leaves without a fight.
-    for (const [id, v] of this.beasts)
-      if (!sim.enemies.some((e) => e.id === id)) {
-        this.scene.remove(v.group);
-        this.beasts.delete(id);
-      }
-    if (!laser) this.beamE.hide();
-    const roc = sim.enemies.find((e) => e.type === 'roc' && e.wave);
-    this.gust.visible = !!roc;
-    if (roc) {
-      this.gust.position.set(roc.wx, roc.wy, roc.wz);
-      this.gust.scale.set(roc.wave, 1 + roc.wave * 0.04, roc.wave);
-      this.gust.material.opacity = 0.75 * (1 - roc.wave / GUST.reach);
-      if (Math.random() < 0.8) {
-        const a = Math.random() * Math.PI * 2;
-        this.puffs.burst(V(roc.wx + Math.cos(a) * roc.wave, roc.wy + (Math.random() - 0.5) * 2, roc.wz + Math.sin(a) * roc.wave), 3, { color: '#eef7fc', speed: 2, size: 0.6, life: 0.5, gravity: 0, alpha: 0.4, grow: 1.4 });
-      }
-    }
-    const balls = sim.bolts.filter((o) => o.snow), bolts = sim.bolts.filter((o) => !o.snow && !o.ray), rays = sim.bolts.filter((o) => o.ray);
-    this.snowballs.forEach((m, i) => {
-      m.visible = !!balls[i];
-      if (balls[i]) m.position.copy(balls[i]);
-    });
-    this.boltBeams.forEach((b, i) => {
-      const o = bolts[i];
-      if (!o) return b.hide();
-      b.set(V(o.x - o.vx * 0.075, o.y - o.vy * 0.075, o.z - o.vz * 0.075), V(o.x, o.y, o.z), cam, 1.3);
-    });
-    this.rayBeams.forEach((b, i) => {
-      const o = rays[i];
-      if (!o) return b.hide();
-      // A long streak, so you see it coming.
-      const k = Math.min(0.13, o.t);
-      b.set(V(o.x - o.vx * k, o.y - o.vy * k, o.z - o.vz * k), V(o.x, o.y, o.z), cam, 2);
-    });
-    this.dying = this.dying.filter((d) => {
-      d.t += dt;
-      const k = d.t / d.life;
-      const q = d.view.group;
-      d.view.uniforms.uFlash.value = Math.max(0, 0.4 - d.t * 3);
-      d.view.rig.warmth.value = Math.max(0, 0.8 * (1 - k));
-      if (d.flier) {
-        // Tumbling out of the sky, trailing smoke, into the sea.
-        d.vy -= 16 * dt;
-        q.position.y += d.vy * dt;
-        q.rotation.z += dt * (d.boss ? 2 : 9);
-        q.rotation.x += dt * 3;
-        if (Math.random() < 0.6) this.puffs.burst(q.position, 1, { color: '#4a4a52', speed: 0.5, up: 1, size: d.boss ? 1.2 : 0.4, life: 0.9, gravity: 0, alpha: 0.5, grow: 1.5 });
-        const sea = this.seaY(q.position.x, q.position.z);
-        if (q.position.y < sea && !d.wet) {
-          d.wet = true;
-          this.splash(q.position, d.boss ? 3 : 0.7, d.boss ? 160 : 24);
-          d.t = Math.max(d.t, d.life - 0.15);
-        }
-      } else if (d.wolf) {
-        q.rotation.z = Math.min(1, d.t * 3.4) * 1.5;
-        q.position.y = d.y - Math.max(0, k - 0.5) * 2.4;
-      } else {
-        q.rotation.z += dt * (d.boss ? 0.9 : 2.2);
-        q.position.y = d.y - d.t * d.t * 1.5;
-        if (this.env.deep && Math.random() < 0.5) this.fizz(q.position, 2, { spread: 0.8 });
-      }
-      if (d.boss && Math.random() < dt * 7) this.explode(q.position.clone().add(V((Math.random() - 0.5) * 5, 1.5, (Math.random() - 0.5) * 5)), 1.2);
-      if (k < 1) return true;
-      this.scene.remove(q);
-      return false;
-    });
-
-    // The ice goes with whoever was inside it.
-    for (const [id, m] of this.shells)
-      if (!sim.enemies.some((e) => e.id === id)) {
-        this.scene.remove(m);
-        this.shells.delete(id);
-      }
-    this.env.shards.eye = cam.position;
-    this.env.syncIce(sim.level, dt);
-    this.env.syncSim?.(sim, dt);
-    this.spikes.update(sim, dt);
-    this.wake.update(sim.level, this.jet && p.riding && (!p.flying || p.grounded) ? p : null, dt);
-    this.showPickups(sim, t);
-
-    // Fish.
-    const live = new Set();
-    for (const f of sim.fish) {
-      live.add(f.id);
-      let v = this.fishViews.get(f.id);
-      if (!v) {
-        v = this.fishView();
-        this.fishViews.set(f.id, v);
-        this.scene.add(v);
-      }
-      v.position.set(f.x, f.y + Math.sin(t * 5 + f.id) * 0.12, f.z);
-      v.rotation.set(0, t * 2 + f.id, Math.sin(t * 13 + f.id) * 0.25);
-    }
-    for (const [id, v] of this.fishViews)
-      if (!live.has(id)) {
-        this.scene.remove(v);
-        this.fishViews.delete(id);
-      }
-
-    // Cubs notice you.
-    const homeNear = p.z < this.level.home.z + 47;
-    for (const cub of this.cubs) cub.group.visible = homeNear;
-    if (homeNear)
-      this.cubs.forEach((cub, i) => {
-        const q = cub.group.position;
-        const deep = this.env.deep;
-        const m = this.meet?.cubs[i], far = Math.hypot(p.x - q.x, p.z - q.z);
-        if (m) q.set(m.x, 0, m.z);
-        const hold = m?.hold ?? 0, size = cub.group.scale.x;
-        const eager = m ? (1 - hold) * (m.speed ? 0 : 1) : THREE.MathUtils.smoothstep(22 - far, 0, 10);
-        const hop = Math.max(0, Math.sin(t * 7.5 + i * 1.3)) * 0.22 * eager;
-        const floor = deep ? DIVE.cruise + 0.6 + Math.sin(t * 0.9 + i * 2) * 0.35 * (1 - hold) : surfaceAt(this.world, q.x, q.z).height;
-        q.y = floor + (deep ? 0 : hop + (m?.hop ?? 0));
-        // Once they have hold of him they go where he goes.
-        if (hold) q.y += (bear.group.position.y + (deep ? 0.5 * (1 - this.meet.lift) : 0.02) + m.up - q.y) * hold;
-        cub.group.rotation.y = m?.yaw ?? Math.atan2(p.x - q.x, p.z - q.z);
-        // On all fours, flat out. Speeds are in their own, smaller, strides.
-        // Going round with him as he turns, they walk.
-        const moved = m && cub.group.userData.was && !m.up ? Math.hypot(q.x - cub.group.userData.was.x, q.z - cub.group.userData.was.z) / Math.max(dt, 1e-3) : 0;
-        cub.group.userData.was = m && { x: q.x, z: q.z };
-        const pace = m ? (Math.max(m.speed, hold > 0.99 ? moved : 0) / size) * 0.62 : 0;
-        cub.update(dt, { vx: 0, vz: deep ? Math.max(1.5 * (1 - hold), pace) : pace, time: t + i * 1.7, swim: deep, dash: pace > 4 && !m.leaping, air: !deep && (m?.leaping || hop > 0.05 || m?.up > 0.3), hug: hold ? { hold, turn: CUBS[i].perch[0] < 0 ? -1 : 1 } : null });
-        if (m?.speed && !m.leaping && Math.random() < dt * 14) deep ? this.fizz(q.clone(), 3) : this.snowKick(q.clone(), 3);
-      });
-
-    for (const call of this.calls.update(rawDt, sim.phase)) this.audio.play('papa', { ...call, ...heard(p, this.level.home, this.level.start) });
-
-    this.ava?.update(sim, this, dt, t);
-    // Camera.
-    const goal = this.cameraGoal(sim, aim);
-    // Down through the water he is followed, but not through the ice: a camera inside a floe sees nothing.
-    const iced = this.wasUnder !== undefined && this.wasUnder !== !!p.under && !this.env.deep && surfaceAt(sim.level, this.camPos.x, this.camPos.z).kind === 'floe';
-    this.wasUnder = !!p.under;
-    if (goal.snap || iced) {
-      this.camPos.copy(goal.pos);
-      this.camLook.copy(goal.look);
-    }
-    const follow = sim.phase === 'won' ? 2 : sim.enemies.some((e) => e.def.boss) && !p.riding ? 3.2 : p.riding ? 9 : 7;
-    this.camPos.x = damp(this.camPos.x, goal.pos.x, follow, rawDt);
-    this.camPos.y = damp(this.camPos.y, goal.pos.y, follow * 0.6, rawDt);
-    this.camPos.z = damp(this.camPos.z, goal.pos.z, follow, rawDt);
-    this.camLook.x = damp(this.camLook.x, goal.look.x, follow, rawDt);
-    this.camLook.y = damp(this.camLook.y, goal.look.y, follow * 0.6, rawDt);
-    this.camLook.z = damp(this.camLook.z, goal.look.z, follow, rawDt);
-    this.shake = Math.max(0, this.shake - rawDt * 2.2);
-    const k = this.shake ** 2 * 0.22;
-    cam.position.copy(this.camPos).add(V(Math.sin(t * 61) * k, Math.sin(t * 73 + 1) * k, 0));
-    cam.lookAt(this.camLook);
-    this.submerge(sim);
-    this.finish(dt, rawDt, V(p.x, Math.max(0, p.y), p.z - 4));
+  }
+  /** Lights up explosions. */
+  boomLight(dt) {
+    // One light does for laser hits and explosions, so no new light means no recompiled materials.
+    this.boomT = Math.max(0, (this.boomT ?? 0) - dt * 5);
+    if (this.boomT > 0) {
+      this.lightE.position.copy(this.boomAt);
+      this.lightE.color.set(this.boomColor);
+      this.lightE.intensity = this.boomPower * this.boomT ** 2;
+    } else this.lightE.color.set(CYAN);
   }
 
+  /** Where they meet, and which way he faces: at home with the cubs, or where he was locked up. */
+  meetAt(sim) {
+    if (!sim.team) return { ...sim.player, facing: facing(sim.player, this.level.home) };
+    return { ...this.crew.papa(sim), yaw: this.wonYaw ?? 0, facing: 0 };
+  }
   /** Work out where everyone is in the reunion, and turn him towards the cubs the short way round. */
   reunite(sim, dt) {
-    const p = sim.player, to = facing(p, this.level.home);
+    const p = this.meetAt(sim), to = p.facing;
     if (!this.meet) {
       this.meetT = 0;
       this.meetFrom = this.cubs.map((q) => ({ x: q.group.position.x, z: q.group.position.z }));
+      if (sim.team)
+        // However far they had strayed, they come running from just out of the picture.
+        for (const q of this.meetFrom) {
+          const d = Math.hypot(q.x - p.x, q.z - p.z) || 1, far = Math.min(6.5, Math.max(d, 3.2));
+          Object.assign(q, { x: p.x + ((q.x - p.x) / d) * far, z: p.z + ((q.z - p.z) / d) * far });
+        }
       this.wonYaw = to + Math.atan2(Math.sin(p.yaw - to), Math.cos(p.yaw - to));
     }
     const was = this.meet;

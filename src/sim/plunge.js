@@ -7,7 +7,7 @@ import { SWIM_Y, landHeight, surfaceAt } from './world.js';
 import { seaHeight } from './sea.js';
 
 /** Is there a sea here to dive into on foot? (Under the ice he is always diving; see dive.js.) */
-export const hasSea = (L) => !L.space && !L.fire && !['slope', 'deep', 'cave'].includes(L.kind);
+export const hasSea = (L) => !L.space && !L.fire && !L.forest && !['slope', 'deep', 'cave'].includes(L.kind);
 
 /** The sea floor: it falls away from the shore, then rolls gently. */
 export function bedHeight(L, x, z) {

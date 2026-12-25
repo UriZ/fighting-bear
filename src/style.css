@@ -43,6 +43,18 @@ body.playing { cursor: none; }
 #vitals { position: absolute; left: 32px; bottom: 28px; width: min(360px, 42vw); }
 .row { margin-bottom: 8px; }
 .row span { font-size: 17px; }
+#crew { display: flex; gap: 8px; }
+#crew[hidden], .cubs .solo, .cubs #guns { display: none; }
+#crew > div { position: relative; flex: 1; padding: 8px 8px 9px; text-align: center; background: #061424a0; opacity: .78; transition: opacity .2s, transform .2s; }
+#crew > div.on { opacity: 1; transform: translateY(-8px); background: #17446ad0; box-shadow: inset 0 -4px 0 var(--scarf); }
+#crew [data-c="0"] { --scarf: #ff4d7d; } #crew [data-c="1"] { --scarf: #4d9dff; } #crew [data-c="2"] { --scarf: #ffc62e; }
+#crew kbd { position: absolute; left: 8px; top: 5px; }
+#crew svg { display: block; width: 52px; margin: 0 auto 2px; fill: #f4f1ea; filter: drop-shadow(0 3px 0 var(--scarf)); }
+#crew .m { fill: #ddd3c4; } #crew .d { fill: #15121a; }
+#crew span { display: block; font-size: 19px; line-height: 1.1; margin-bottom: 5px; }
+#crew .bar { height: 9px; } #crew .bar b { background: linear-gradient(#fff, #bfe6f7); }
+#crew .down svg { opacity: .35; transform: rotate(90deg); } #crew .down .bar b { background: #7d93a6; }
+.touch #crew > div { padding: 4px 4px 5px; } .touch #crew svg { width: 30px; } .touch #crew span, .touch #crew kbd { display: none; } .touch #crew .bar { height: 6px; }
 #skills { display: flex; gap: 8px; margin-top: 14px; }
 #skills div { --k: 1; flex: 1 1 auto; padding: 6px 8px 5px; font-size: 18px; line-height: 1.15; background: linear-gradient(90deg, #17446ab8 calc(var(--k) * 100%), #061424a0 0); box-shadow: inset 0 -3px 0 #dff1fb33; }
 #skills kbd { white-space: nowrap; }
@@ -94,6 +106,8 @@ button:disabled { background: #7fa6bb; cursor: wait; box-shadow: none; }
 dl { display: grid; grid-template-columns: repeat(5, auto); gap: 8px 26px; font-size: 17px; }
 dt { opacity: .82; font-weight: 500; }
 @media (max-width: 800px), (max-height: 620px) { h1 { font-size: 72px; } dl { grid-template-columns: repeat(2, auto); font-size: 15px; gap: 4px 20px; } .lead { font-size: 18px; } #objective { display: none; } }
+/* Three rows of levels leave less room on a laptop: the name goes on one line. */
+@media (max-height: 820px) and (min-width: 801px) and (orientation: landscape) { h1 { font-size: min(72px, 17vh); } h1 br { display: none; } }
 @media (prefers-reduced-motion: reduce) { #banner.show { animation-timing-function: step-end; } }
 
 /* ── Touch ── */
@@ -154,6 +168,7 @@ dt { opacity: .82; font-weight: 500; }
 @media (max-height: 480px) {
   .touch .screen { gap: 12px; }
   .touch h1 { font-size: min(64px, 17vh); }
+  .touch h1 br { display: none; }
   .touch .picks button { font-size: 23px; padding: 13px 22px 14px; }
   .touch .levels { gap: 8px; }
   .touch .levels button { font-size: 17px; padding: 10px 12px 11px; }

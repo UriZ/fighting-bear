@@ -33,7 +33,8 @@ describe('finding things', () => {
     }
   });
   it('every level can arm him fully, a bit at a time, the last of it well into the journey', () => {
-    for (const level of LEVELS)
+    // On the rescue it's the cubs who play, and they fight with snowballs.
+    for (const level of LEVELS.filter((l) => !l.cubs))
       for (const seed of [1, 2, 3]) {
         const s = new Sim(level, { seed }), at = [];
         for (let i = 0; i < 60 * 300 && s.phase !== 'won'; i++) {

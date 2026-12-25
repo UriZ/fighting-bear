@@ -637,6 +637,21 @@ export class Gate {
   }
 }
 
+/** A shaft of light, so that home is visible from the very first step. */
+export function createBeacon() {
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 1.5, 130, 24, 1, true),
+    new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { ...shared },
+      vertexShader: `varying vec2 vU; varying vec3 vN, vV; void main() { vU = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying vec2 vU; varying vec3 vN, vV; uniform float uTime;
+        void main() { float f = pow(abs(dot(vN, vV)), 2.0); gl_FragColor = vec4(vec3(1.0, 0.42, 0.12) * f * pow(max(1.0 - vU.y, 0.0), 2.0) * (0.5 + 0.06 * sin(uTime * 2.0)), 1.0); }`,
+    }),
+  );
+  beam.layers.enable(HEAT); // the way home must show through infrared shades too
+  return beam;
+}
+
 export function createDen(home, ground) {
   const g = new THREE.Group();
   const bones = [{ name: 'a', pos: [0, 0, 0] }];
@@ -652,18 +667,8 @@ export function createDen(home, ground) {
   ember.position.set(0, 0.35, -2.1);
   const light = new THREE.PointLight('#ff9d4a', 45, 30, 1.6);
   light.position.set(0, 1.8, 0.4);
-  // A beacon, so that home is visible from the very first step.
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.9, 1.5, 130, 24, 1, true),
-    new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { ...shared },
-      vertexShader: `varying vec2 vU; varying vec3 vN, vV; void main() { vU = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec2 vU; varying vec3 vN, vV; uniform float uTime;
-        void main() { float f = pow(abs(dot(vN, vV)), 2.0); gl_FragColor = vec4(vec3(1.0, 0.42, 0.12) * f * pow(max(1.0 - vU.y, 0.0), 2.0) * (0.5 + 0.06 * sin(uTime * 2.0)), 1.0); }`,
-    }),
-  );
+  const beam = createBeacon();
   beam.position.set(0, 66, -1);
-  beam.layers.enable(HEAT); // the way home must show through infrared shades too
   g.add(dome, ember, light, beam);
   g.position.set(home.x, ground - 0.2, home.z - 8);
   g.userData.beacon = beam;

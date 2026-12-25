@@ -15,6 +15,7 @@ import { openCrack, riverAt, updateLava } from './lava.js';
 import { updateSword } from './sword.js';
 import { shakeIcicles, updateIcicles } from './cavebeasts.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
+import { CREW, faint, fell, gather, hurtCub, standing, updateBalls, updateCubWeapons, updateFalls, updateMates } from './team.js';
 import { crackCheck, startAvalanche, updateAvalanche } from './avalanche.js';
 
 export const STEP = 1 / 60;
@@ -51,13 +52,19 @@ export class Sim {
     this.waveDelay = 0;
     this.stats = { kills: 0, deaths: 0, time: 0 };
     this.score = 0;
-    this.weapons = [...weapons];
+    /** On the rescue he plays one of the cubs, `cub`, and the others are `mates`: see team.js. They carry no guns. */
+    this.team = !!level.cubs;
+    this.cub = 0;
+    this.mates = [];
+    this.balls = [];
+    this.falls = [];
+    this.weapons = this.team ? ['snow'] : [...weapons];
     this.weapon = this.weapons.at(-1);
     /** Infrared shades: whether he has found them, and whether they're over his eyes. */
-    this.shades = shades;
+    this.shades = shades && !this.team;
     this.infrared = false;
     /** The shock belt, and the wave running out from it: `{ r, hit }`. */
-    this.belt = belt;
+    this.belt = belt && !this.team;
     this.pulse = null;
     /** The mini sub he holds on to under water. Once found it's his for the rest of the dive. */
     this.sub = false;
@@ -98,6 +105,7 @@ export class Sim {
       ammo: MISSILE.salvo, reload: 0, salvo: false, launchT: 0, trigger: null,
       diving: false, under: false,
     };
+    if (this.team) gather(this);
     if (this.level.kind !== 'deep') return;
     Object.assign(this.player, { diving: true, swimming: true, grounded: false, y: Math.max(DIVE.cruise, diveRange(this.level, x, z)[0]) });
   }
@@ -162,6 +170,11 @@ export class Sim {
     this.enemies = this.enemies.filter((e) => e.hp > 0);
     this.updateBolts(dt);
     this.updateFalling(dt);
+    if (this.team) {
+      updateMates(this, dt);
+      updateBalls(this, dt);
+      updateFalls(this, dt);
+    }
     if (this.level.avalanche) {
       // The mountain wakes when he sets off down it.
       if (this.player.riding && !this.avalanche) startAvalanche(this);
@@ -217,7 +230,7 @@ export class Sim {
       p.vx = p.dashX * s;
       p.vz = p.dashZ * s;
     } else {
-      const speed = deep ? (this.sub ? SUB : DIVE).speed : p.swimming ? PLAYER.swimSpeed : PLAYER.speed;
+      const speed = deep ? (this.sub ? SUB : DIVE).speed : p.swimming ? PLAYER.swimSpeed : this.team ? CREW[this.cub].speed : PLAYER.speed;
       const accel = deep ? (this.sub ? SUB : DIVE).accel : PLAYER.accel * (p.grounded || p.swimming ? 1 : 0.5);
       p.vx = approach(p.vx, mx * speed, accel * dt);
       p.vz = approach(p.vz, mz * speed, accel * dt);
@@ -281,7 +294,7 @@ export class Sim {
     p.vx += ((p.x - from.x) / d) * 8;
     p.vz += ((p.z - from.z) / d) * 8;
     this.emit('hurt', { damage, x: from.x, z: from.z });
-    if (p.hp <= 0) {
+    if (p.hp <= 0 && !(this.team && faint(this))) {
       this.phase = 'dead';
       p.firing = false;
       this.stats.deaths++;
@@ -291,8 +304,9 @@ export class Sim {
   }
 
   // ── Ice ─────────────────────────────────────────────────────────────────
-  damageBlock(block, amount, loot = true) {
-    if (block.hp <= 0) return;
+  damageBlock(block, amount, loot = true, from = this.player) {
+    // The cage holds until its keeper is beaten.
+    if (block.hp <= 0 || (block.look === 'cage' && this.encounter)) return;
     block.hp -= amount;
     if (block.hp > 0) {
       // Chips fly off it with every real knock (a beam's steady burn adds up to one now and then).
@@ -305,6 +319,7 @@ export class Sim {
     }
     block.hp = 0;
     this.level.obstacles = this.level.obstacles.filter((o) => o !== block);
+    if (block.look === 'pine') return fell(this, block, from);
     this.emit('iceBreak', { id: block.id, x: block.x, y: block.y ?? 0, z: block.z, size: block.w, h: block.h, look: block.look });
     // A fuel tank goes up, and takes any martians near it with it.
     if (block.look === 'tank') {
@@ -322,7 +337,7 @@ export class Sim {
   /** A hard landing: cracks spread, then the ice gives way. */
   crackAt(x, z, force = 1) {
     const L = this.level;
-    if (L.kind === 'slope' || L.kind === 'cave' || surfaceAt(L, x, z).kind === 'water') return;
+    if (L.kind === 'slope' || L.kind === 'cave' || L.forest || surfaceAt(L, x, z).kind === 'water') return;
     let c = L.cracks.find((o) => Math.hypot(o.x - x, o.z - z) < ICE.spotRadius);
     if (!c) L.cracks.push((c = { id: this.nextId++, x, z, n: 0, t: 0 }));
     c.n += force;
@@ -395,6 +410,10 @@ export class Sim {
     const dx = Math.sin(p.yaw);
     const dz = Math.cos(p.yaw);
 
+    if (this.team) {
+      updateCubWeapons(this, dt, input);
+      return this.updatePaws(dt, input, dx, dz);
+    }
     if (input.weapon && input.weapon !== this.weapon && this.weapons.includes(input.weapon)) this.equip(input.weapon);
     if (input.swap && this.weapons.length > 1) {
       const n = this.weapons.length;
@@ -438,6 +457,12 @@ export class Sim {
       for (const { e } of hits) this.damage(e, BLAST.damage, { kx: dx * BLAST.knock, kz: dz * BLAST.knock });
     }
 
+    this.updatePaws(dt, input, dx, dz);
+  }
+
+  /** Claws and roar: these every bear has, big or small. */
+  updatePaws(dt, input, dx, dz) {
+    const p = this.player;
     if (p.riding && !p.grounded) input = { ...input, claw: false }; // that's a grab
     // The paws take a moment to come down: damage lands with them, where he faces by then.
     if (p.clawT > 0 && (p.clawT -= dt) < 1e-6) this.clawStrike(dx, dz);
@@ -453,6 +478,8 @@ export class Sim {
       if (this.level.icicles) shakeIcicles(this, p.x, p.z);
       shakeFinds(this, p.x, p.z);
       for (const e of this.enemies) {
+        // A roar brings a marmot up out of the snow.
+        if (e.hidden && !e.def.boss && Math.hypot(e.x - p.x, e.z - p.z) < ROAR.radius) e.hidden = false;
         if (Math.hypot(e.x - p.x, e.z - p.z) > ROAR.radius + e.r || !targetable(e)) continue;
         if (!e.def.boss) e.stun = ROAR.stun;
         this.damage(e, ROAR.damage);
@@ -695,10 +722,15 @@ export class Sim {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.z += b.vz * dt;
-      const near = Math.hypot(b.x - p.x, b.z - p.z) < p.radius + 0.3 && b.y > p.y - 0.1 && b.y < p.y + 2.7;
+      if (b.g) b.vy -= b.g * dt;
+      if (this.team) {
+        const c = standing(this).find((o) => Math.hypot(b.x - o.x, b.z - o.z) < 0.45 + 0.3 && b.y > o.y - 0.1 && b.y < o.y + 1.5);
+        if (c && hurtCub(this, c, b.damage, { x: b.x - b.vx, z: b.z - b.vz })) b.dead = true;
+      }
+      const near = !this.team && Math.hypot(b.x - p.x, b.z - p.z) < p.radius + 0.3 && b.y > p.y - 0.1 && b.y < p.y + 2.7;
       if (near && this.hurtPlayer(b.damage, { x: b.x - b.vx, z: b.z - b.vz })) b.dead = true;
       if (blocked || b.y < surfaceAt(this.level, b.x, b.z).height) b.dead = true;
-      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray });
+      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray, cone: b.cone });
     }
     this.bolts = this.bolts.filter((b) => !b.dead && b.t < 2.5);
   }
@@ -733,6 +765,8 @@ export class Sim {
     const p = this.player;
     if (!enc) {
       const h = this.level.home;
+      // The rescue isn't over till the cage is open.
+      if (this.team && this.level.obstacles.some((o) => o.look === 'cage')) return;
       if (Math.hypot(p.x - h.x, p.z - h.z) < h.r) {
         this.phase = 'won';
         p.firing = false;

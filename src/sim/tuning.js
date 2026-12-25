@@ -8,6 +8,8 @@ export const BLAST = { damage: 95, range: 42, cooldown: 0.75, width: 1.2, knock:
 /** What the fire button shoots. The laser's own numbers are in BEAM. */
 export const WEAPONS = {
   laser: { name: 'Laser', heat: BEAM.heat },
+  /** What the cubs throw: see TEAM. */
+  snow: { name: 'Snowballs', short: 'Switch', heat: 0 },
   mega: { name: 'Mega blaster', heat: 0.3, damage: 8, gap: 4 / 60, range: 40, width: 0.75, spread: 0.035, knock: 0.7 },
   freeze: { name: 'Freeze blaster', heat: 0.22, dps: 18, range: 26, width: 1.1, pierce: 3 },
   missile: { name: 'Heat seekers', short: 'Missiles', heat: 0 },
@@ -140,7 +142,7 @@ export const FISH = { heal: 9, life: 14 };
 export const FIND = { caseR: 1.25, caseHp: 110, airOut: 6, airUp: 3.6, shake: 11, fall: 0.6, hint: 13 };
 
 export const ICE = {
-  coverHp: 130, pillarHp: 260, bergHpPerMetre: 30, boltDamage: 14, laserDps: 55,
+  coverHp: 130, pineHp: 110, cageHp: 260, pillarHp: 260, bergHpPerMetre: 30, boltDamage: 14, laserDps: 55,
   /** Landings on one spot before it gives way, and how close counts as "one spot". */
   spotLandings: 3, spotRadius: 1.9, holeRadius: 1.9,
   /** Small floes break up entirely after this many landings anywhere on them. */
@@ -181,6 +183,10 @@ export const ENEMY = {
     hp: 230, r: 1.4, speed: 8.5, turn: 2.2, damage: 18, windup: 0.8, ram: 18, ramTime: 1.1, center: 0.2, fish: 2,
     aim: 0.85, shots: 3, shotGap: 0.22, boltDamage: 8, boltSpeed: 19,
   },
+  // In the pine forest: small, quick, and plenty of them.
+  marmot: { hp: 64, r: 0.6, speed: 7, damage: 9, windup: 0.55, recover: 1.7, center: 0.55, scale: 1, fish: 1 },
+  squirrel: { hp: 52, r: 0.5, speed: 9.5, damage: 7, boltDamage: 6, windup: 0.45, recover: 0.9, center: 0.5, scale: 1, fish: 1 },
+  chief: { boss: true, hp: 2700, r: 1.5, speed: 3.6, damage: 16, windup: 0.95, center: 1.4, scale: 1, fish: 0 },
   // In the sky. Birds keep pace with the plane, then dive at him.
   gull: { hp: 38, r: 0.7, speed: 11, damage: 7, windup: 0.9, diveTime: 1.3, lead: 12, up: 1, center: 0, fish: 0, flies: true },
   eagle: { hp: 180, r: 1.2, speed: 11, damage: 15, windup: 1.3, diveTime: 1.6, lead: 16, up: 6, center: 0, fish: 1, flies: true },
@@ -212,3 +218,23 @@ export const MAX_DEEP_ATTACKERS = 2;
 
 /** Wolves running down the mountain beside the board. */
 export const RUNNER = { leapTime: 0.6, sprint: 12, leaps: 3 };
+
+/** How a marmot pops up, how a squirrel fights from a tree, and what their king does. */
+export const MARMOT = { attackers: 2, lunge: 10.5, lungeTime: 0.42, dig: 0.4 };
+export const SQUIRREL = { low: 2.6, high: 3.9, climb: 6, cones: 3, aim: 0.4, gap: 0.9, dizzy: 1.8 };
+export const CHIEF = { roll: 14.5, rollTime: 2.2, steer: 0.9, dizzy: 3.4, breath: 1.3, under: 7.5, warn: 0.85, burst: 18, burstR: 3.3 };
+/**
+ * The three cubs. Each throws in its own way and has one big thing it can do: the sister a whole fan of snowballs,
+ * the brother a boulder that grows as it rolls, the baby a belly slide nothing can stop. `nap` is how long one who
+ * was knocked flat sits out; `mate...` is how much less the two who come along do, and are hurt, by themselves.
+ */
+export const TEAM = {
+  radius: 0.45, gravity: 15, cooldown: 5, nap: 8, wake: 60, rest: 6, mateHurt: 0.6, mateDamage: 0.6, mateGap: 2.6,
+  cubs: [
+    { name: 'Sister', speed: 8.2, tall: 1.35, special: 'Snowball storm!', ball: { damage: 14, gap: 0.24, speed: 27, size: 0.15 } },
+    { name: 'Brother', speed: 7.5, tall: 1.1, special: 'Snow boulder!', ball: { damage: 30, gap: 0.52, speed: 23, size: 0.25 } },
+    { name: 'Baby', speed: 9.4, tall: 0.8, special: 'Belly slide!', ball: { damage: 9, gap: 0.17, speed: 25, size: 0.11 } },
+  ],
+  flurry: 26, boulder: { speed: 15, size: 1.5, time: 1.7, damage: 85 }, slide: { speed: 19, time: 0.55, damage: 70 },
+  timber: { time: 0.95, damage: 70 },
+};

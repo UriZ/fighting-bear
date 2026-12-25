@@ -346,6 +346,50 @@ export class Audio {
       case 'blast': t({ f: 900, f2: 60, t: 0.55, g: 0.4 }); n({ f: 2600, f2: 180, t: 0.6, g: 0.5 }); t({ f: 120, f2: 34, t: 0.5, g: 0.5, type: 'sine' }); break;
       case 'roar': this.roar(); break;
       case 'papa': this.papa(opts ?? {}); break;
+      case 'toss': {
+        const g = opts?.gain ?? 1, f = [1500, 950, 2000][opts?.who ?? 0];
+        n({ f: f * 0.6, f2: f * 1.8, t: 0.12, g: 0.22 * g, q: 1.2 });
+        break;
+      }
+      case 'snowhit': {
+        const g = opts?.gain ?? 1;
+        n({ f: opts?.big ? 900 : 2300, f2: opts?.big ? 90 : 500, t: opts?.big ? 0.6 : 0.12, g: (opts?.big ? 0.7 : 0.32) * g, q: 0.6 });
+        t({ f: opts?.big ? 120 : 260, f2: 60, t: opts?.big ? 0.4 : 0.08, g: 0.25 * g, type: 'sine' });
+        break;
+      }
+      // A marmot's alarm: one piercing note, bent up at the end. The king's is longer, and lower.
+      case 'whistle': {
+        const k = opts?.king ? 0.72 : 1;
+        for (let i = 0; i < (opts?.king ? 3 : 1); i++) t({ f: 2250 * k, f2: 2750 * k, t: opts?.king ? 0.3 : 0.24, g: 0.2, type: 'sine', at: i * 0.34, attack: 0.02 });
+        break;
+      }
+      case 'squeak': {
+        const k = opts?.low ? 0.4 : 1, m = opts?.short ? 1 : 3;
+        for (let i = 0; i < m; i++) t({ f: (1500 + Math.random() * 500) * k, f2: (2500 + Math.random() * 600) * k, t: 0.07, g: 0.13, type: 'triangle', at: i * 0.08 });
+        break;
+      }
+      case 'chitter': {
+        const k = opts?.king ? 0.3 : 1;
+        for (let i = 0; i < 6; i++) t({ f: 900 * k, f2: 620 * k, t: 0.055, g: 0.24, type: 'square', cut: 2400 * k, at: i * 0.07 });
+        if (opts?.king) t({ f: 82, f2: 128, t: 0.6, g: 0.3, cut: 500, attack: 0.1 });
+        break;
+      }
+      case 'cubroar': {
+        // Trying to sound like their father, and very nearly managing.
+        const k = [1, 0.85, 1.35][opts?.who ?? 0];
+        for (const m of [1, 1.02]) t({ f: 230 * k * m, f2: 165 * k * m, t: 0.75, g: 0.26, cut: 1700, attack: 0.06 });
+        n({ f: 800 * k, f2: 480 * k, t: 0.75, g: 0.5, q: 1.6, attack: 0.05 });
+        break;
+      }
+      case 'knock': t({ f: 240, f2: 130, t: 0.09, g: 0.35, type: 'triangle' }); n({ f: 1100, f2: 400, t: 0.07, g: 0.22 }); break;
+      case 'thud': t({ f: 120, f2: 42, t: 0.28, g: 0.5, type: 'sine' }); n({ f: 700, f2: 120, t: 0.25, g: 0.3, q: 0.6 }); break;
+      case 'rumble': t({ f: 46, f2: 70, t: 0.8, g: 0.5, type: 'sine', attack: 0.15 }); n({ f: 160, f2: 340, t: 0.8, g: 0.35, q: 0.8, attack: 0.2 }); break;
+      case 'timber':
+        // Fibres giving way, then the long groan of it going over.
+        for (let i = 0; i < 6; i++) n({ f: 1800 + Math.random() * 1500, f2: 500, t: 0.05, g: 0.45, at: i * 0.07 + Math.random() * 0.03 });
+        t({ f: 150, f2: 70, t: 0.8, g: 0.2, cut: 700, attack: 0.15, at: 0.15 });
+        n({ f: 300, f2: 1400, t: 0.85, g: 0.3, q: 0.7, attack: 0.4, at: 0.1 });
+        break;
       case 'claw':
         // One rip per paw, the slap where they land, and a short snarl behind them.
         for (const [at, f, g] of [[0, 1100, 0.9], [0.075, 800, 1.1]]) {

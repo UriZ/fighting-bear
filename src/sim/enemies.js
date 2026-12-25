@@ -4,6 +4,7 @@ import { SKY, updateSky } from './skybeasts.js';
 import { updateSabre, updateSeal } from './cavebeasts.js';
 import { updateMammoth } from './firebeasts.js';
 import { updateLobster } from './lobster.js';
+import { updateChief, updateMarmot, updateSquirrel } from './forestbeasts.js';
 import { updatePenguin, updateRunner, updateWalrus } from './slopebeasts.js';
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { FLOE_TOP, isWater, pushOut, rayHit, surfaceAt } from './world.js';
@@ -12,8 +13,8 @@ import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS, SKIN_STATS } from './tunin
 /** Those that live under the ice, and have the run of all three dimensions. */
 const DEEP = ['diver', 'eel', 'hunter', 'storm'];
 const SEALS = ['seal', 'hooded', 'bull'];
-const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre', 'mammoth', 'lobster'];
-const START = { penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle' };
+const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre', 'mammoth', 'lobster', 'marmot', 'squirrel', 'chief'];
+const START = { marmot: 'burrow', squirrel: 'run', chief: 'circle', penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle' };
 const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
 const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
 const enter = (e, state) => {
@@ -35,8 +36,8 @@ export function createEnemy(sim, spec) {
   };
 }
 
-/** Deeply submerged animals can't be hit. */
-export const targetable = (e) => e.hp > 0 && (!e.aquatic || e.y > -1.5);
+/** Deeply submerged animals can't be hit, nor those under the snow. */
+export const targetable = (e) => e.hp > 0 && !e.hidden && (!e.aquatic || e.y > -1.5);
 export const damageScale = (e) => (e.frozen > 0 ? FROST.brittle : 1) * (e.state === 'beached' || e.state === 'tired' || (e.state === 'leap' && !e.def.boss) ? 1.5 : 1);
 
 const FLYING = ['leap', 'lunge', 'hop', 'dart', 'ram', 'slide', 'climb', 'perch', 'drop'];
@@ -100,6 +101,9 @@ export function updateEnemy(sim, e, dt) {
   else if (e.type === 'sabre') updateSabre(sim, e, dt);
   else if (e.type === 'mammoth') updateMammoth(sim, e, dt);
   else if (e.type === 'lobster') updateLobster(sim, e, dt);
+  else if (e.type === 'marmot') updateMarmot(sim, e, dt);
+  else if (e.type === 'squirrel') updateSquirrel(sim, e, dt);
+  else if (e.type === 'chief') updateChief(sim, e, dt);
   else if (sim.level.kind === 'ocean' && sim.player.riding && !sim.active) updateChaser(sim, e, dt);
   else if (e.type === 'orca') updateOrca(sim, e, dt);
   else if (e.type === 'penguin') updatePenguin(sim, e, dt);

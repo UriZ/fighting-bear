@@ -5,6 +5,7 @@ import { courseX, slopeHeight, snowHeight } from './slope.js';
 import { laneHalf, seaHeight } from './sea.js';
 import { caveFloor, caveHalf } from './cave.js';
 import { marsRelief } from './relief.js';
+import { drifts, plantForest } from './forest.js';
 
 export const FLOE_TOP = 0.55;
 export const SWIM_Y = -1.05;
@@ -33,6 +34,7 @@ export function landHeight(level, x, z) {
     const h = -3 + smoothstep(0, 1.4, edge) * 3.6 + bumps * inland + Math.min(Math.pow(side, 1.25) * 0.3, 5 + side * 0.06) * smoothstep(0, 34, edge);
     if (h > best) best = h;
   }
+  if (level.forest) return best + drifts(level, x, z);
   return level.relief ? best + marsRelief(level, x, z, RELIEF).h : best;
 }
 const RELIEF = { h: 0, crater: 0, rim: 0 };
@@ -47,6 +49,7 @@ export function buildWorld(level) {
   if (level.kind === 'deep') return buildDeep(level);
   if (level.kind === 'ocean') return buildOcean(level);
   if (level.kind === 'cave') return buildCave(level);
+  if (level.forest) return buildForest(level);
   const rng = createRng(21);
   const blocks = level.obstacles.map((o) => ({ ...o, kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.7 + rng() * 1.2, hp: ICE.coverHp }));
   const arenas = level.encounters.filter((e) => e.arena).map((e) => e.arena);
@@ -105,6 +108,16 @@ function buildOcean(level) {
     floes: level.floes.map((f, i) => ({ ...f, id: i, strain: 0, gone: 0 })),
     spawns: level.spawns.map(place), checkpoints: level.checkpoints.map(place),
   };
+}
+
+/** A forest: every tree he can reach can be felled, and at the far end stands the cage. */
+let planted = null;
+export const forestOf = (level) => (planted?.id === level.id ? planted : (planted = { id: level.id, ...plantForest(level) }));
+function buildForest(level) {
+  const blocks = forestOf(level).inside.map((o, i) => ({ ...o, id: i + 1, kind: 'cover', look: 'pine', w: o.r * 2, d: o.r * 2, y: landHeight(level, o.x, o.z), hp: ICE.pineHp, maxHp: ICE.pineHp }));
+  const { x, z } = level.home;
+  blocks.push({ x, z, r: 2.3, id: blocks.length + 1, kind: 'cover', look: 'cage', w: 4.6, d: 4.6, h: 3.6, y: landHeight(level, x, z), hp: ICE.cageHp, maxHp: ICE.cageHp });
+  return { ...level, obstacles: blocks, cracks: [], holes: [], floes: [], lava: [] };
 }
 
 /** Under water: pillars only, each reaching from the seabed into the ice above. */

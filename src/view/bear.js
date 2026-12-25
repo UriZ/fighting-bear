@@ -221,7 +221,7 @@ export class BearView {
       this.group.add(this.sub);
       this.dive(false);
     }
-    this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, press: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0, hold: 0, ride: 0, front: -1, grab: 0, kick: 0 };
+    this.s = { gallop: 0, fireR: 0, fireL: 0, claw: 0, roar: 0, hurt: 0, press: 0, toss: 0, air: 0, swim: 0, speed: 0, mouth: 0.5, vx: 0, vz: 0, cruise: 0, turn: 0, hold: 0, ride: 0, front: -1, grab: 0, kick: 0 };
     this.guns = {};
     this.holder = new THREE.Group();
     this.group.add(this.holder);
@@ -282,8 +282,10 @@ export class BearView {
       upper.push({ p: [i * 0.03, 2.27, 0.955], dir: [0, -1, 0], len: 0.042, r: 0.013 });
       lower.push({ p: [i * 0.026, 2.095, 0.865], dir: [0, 1, 0.1], len: 0.036, r: 0.012 });
     }
-    rig.attach('head', spikes(upper, ivo), [0, 0, 0]);
-    rig.attach('jaw', spikes(lower, ivo), [0, 0, 0]);
+    this.teeth = [spikes(upper, ivo), spikes(lower, ivo)];
+    for (const f of this.teeth) f.userData.keep = true;
+    rig.attach('head', this.teeth[0], [0, 0, 0]);
+    rig.attach('jaw', this.teeth[1], [0, 0, 0]);
     const tongue = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), new THREE.MeshStandardMaterial({ color: '#b04a5c', roughness: 0.35 }));
     tongue.scale.set(0.05, 0.02, 0.15);
     tongue.rotation.x = 0.35;
@@ -507,7 +509,7 @@ export class BearView {
 
   trigger(name) {
     this.s[name] = 1;
-    if (name === 'claw') this.lead *= -1;
+    if (name === 'claw' || name === 'toss') this.lead *= -1;
   }
 
   /** Seconds into the claw attack, or -1. */
@@ -523,7 +525,7 @@ export class BearView {
   update(dt, o) {
     const { bones: b, rest } = this.rig;
     const s = this.s;
-    for (const k of ['claw', 'roar', 'hurt', 'fireL', 'press']) s[k] = Math.max(0, s[k] - dt / { claw: CLAW_TIME, roar: 1.1, hurt: 0.35, fireL: 0.5, press: PRESS_TIME }[k]);
+    for (const k of ['claw', 'roar', 'hurt', 'fireL', 'press', 'toss']) s[k] = Math.max(0, s[k] - dt / { claw: CLAW_TIME, roar: 1.1, hurt: 0.35, fireL: 0.5, press: PRESS_TIME, toss: 0.34 }[k]);
     s.fireR = damp(s.fireR, o.fire ? 1 : 0, 18, dt);
     s.vx = damp(s.vx, o.vx, 12, dt);
     s.vz = damp(s.vz, o.vz, 12, dt);
@@ -624,6 +626,11 @@ export class BearView {
       b.head.rotation.x -= drive * 0.3 - rear * 0.16;
       b.head.rotation.y -= twist * 0.7;
     }
+    if (s.toss > 0) {
+      const q = 1 - s.toss, w = step(q, 0, 0.15) * (1 - step(q, 0.7, 1));
+      b.chest.rotation.y += this.lead * lerp(0.5, -0.45, step(q, 0.12, 0.5)) * w * -1;
+      b.chest.rotation.x += lerp(-0.2, 0.25, step(q, 0.12, 0.5)) * w;
+    }
     if (curl || burst) {
       b.spine.rotation.x += curl * 0.2 - burst * 0.16;
       b.chest.rotation.x += curl * 0.22 - burst * 0.26;
@@ -638,6 +645,7 @@ export class BearView {
       b.head.rotation.set(0.0 + breathe * 0.02, -0.12, -0.07 + shake);
       b.jaw.rotation.x = 0.16 + Math.sin(t * 3.1) * 0.03;
     }
+    for (const f of this.teeth) f.visible = Math.max(wrap, hold) < 0.4;
     if (calm || sit || hold) {
       // Down on his haunches with his head bent over them, rocking a little. A cub leans in with one cheek against him.
       const rock = Math.sin(t * 1.9) * wrap;
@@ -770,6 +778,11 @@ export class BearView {
         // The lead paw crosses above and ahead of the other.
         const over = x === this.lead ? k : -k;
         hand.lerp(_a.set(_a.x * x, _a.y + over * 0.14, _a.z + over * 0.14), rake);
+      }
+      if (s.toss > 0 && x === this.lead) {
+        // A snowball: back over his shoulder, and away.
+        const q = 1 - s.toss, w = step(q, 0, 0.12) * (1 - step(q, 0.7, 1));
+        hand.lerp(_a.set(0.8 * x, 2.5, -0.3).lerp(_b.set(0.1 * x, 1.75, 1.75), step(q, 0.12, 0.5)), w);
       }
       // On the jet ski a paw holds on until it's needed.
       const bar = this.jet && o.ride ? rd * (1 - up) * (1 - rake) * (1 - step(Math.abs(along), 0.6, 1.1)) * (1 - s.roar * 0.6) * (x < 0 && this.gun ? 0 : 1) : 0;

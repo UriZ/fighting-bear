@@ -186,17 +186,23 @@ function tick(raw) {
       mode = 'over';
       hud.hideBanner();
       if (sim.phase === 'won') {
-        arsenal = [...sim.weapons];
-        shades = sim.shades;
-        belt = sim.belt;
+        // The cubs carry nothing; what the bear has found is still his.
+        if (!sim.team) {
+          arsenal = [...sim.weapons];
+          shades = sim.shades;
+          belt = sim.belt;
+        }
+        $('#won h2').textContent = sim.team ? 'Papa is free!' : 'Home';
         const next = current + 1 < LEVELS.length;
         $('#again').textContent = next ? `Next: ${LEVELS[current + 1].name}` : 'Play again';
         $('#again').onclick = () => launch($('#again'), next ? current + 1 : 0, start);
         const s = sim.stats;
         const m = Math.floor(s.time / 60), sec = String(Math.floor(s.time % 60)).padStart(2, '0');
-        $('#result').textContent = `${m}:${sec}, ${s.kills} hunters beaten${s.deaths ? `, ${s.deaths} ${s.deaths === 1 ? 'fall' : 'falls'}` : ', never knocked down'}.`;
+        $('#result').textContent = `${m}:${sec}, ${s.kills} ${sim.team ? 'rascals' : 'hunters'} beaten${s.deaths ? `, ${s.deaths} ${s.deaths === 1 ? 'fall' : 'falls'}` : ', never knocked down'}.`;
         if (sim.score) $('#result').textContent += ` ${sim.score} points for tricks!`;
       }
+      $('#dead h2').textContent = sim.team ? 'All tuckered out' : 'The ice took you';
+      $('#dead p').textContent = sim.team ? 'Papa is still in the cage.' : 'The cubs are still waiting.';
       hud.show(sim.phase === 'won' ? 'won' : 'dead');
     }
   }

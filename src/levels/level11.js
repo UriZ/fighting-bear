@@ -1,0 +1,62 @@
+// The Pine Forest: this time it's the bear who needs saving. The marmots have him in a cage of logs, deep in the
+// wood, and his three cubs go in after him. You play one, the other two come along, and you can switch at any time.
+export const level11 = {
+  id: 'forest',
+  name: 'Save Papa!',
+  loading: 'The cubs are setting off…',
+  intro: ['Save Papa!', 'The marmots have caught him. Three cubs to the rescue'],
+  forest: true,
+  cubs: true,
+  start: { x: 0, z: 8 },
+  maxZ: 14,
+  halfWidth: 18,
+  land: [{ zMax: 90, zMin: -330 }],
+  floes: [],
+  // The trees plant themselves: see sim/forest.js.
+  obstacles: [],
+  pickups: [],
+  encounters: [
+    {
+      id: 'marmots',
+      title: 'Marmot Hollow',
+      objective: 'Bop the marmots when they pop up',
+      triggerZ: -22,
+      backZ: -6,
+      gateZ: -62,
+      checkpoint: { x: 0, z: -10 },
+      arena: { x: 0, z: -38, r: 12 },
+      waves: [
+        [{ type: 'marmot', x: -7, z: -40 }, { type: 'marmot', x: 7, z: -42 }],
+        [{ type: 'marmot', x: -10, z: -46 }, { type: 'marmot', x: 0, z: -52 }, { type: 'marmot', x: 10, z: -46 }],
+        [{ type: 'marmot', x: -11, z: -38 }, { type: 'marmot', x: 11, z: -36 }, { type: 'marmot', x: -4, z: -54 }, { type: 'marmot', x: 5, z: -54 }],
+      ],
+    },
+    {
+      id: 'squirrels',
+      title: 'Squirrel Pines',
+      objective: 'Roar them out of the trees',
+      triggerZ: -82,
+      backZ: -64,
+      gateZ: -128,
+      checkpoint: { x: 0, z: -68 },
+      arena: { x: 0, z: -103, r: 8 },
+      waves: [
+        [{ type: 'squirrel', x: -8, z: -100 }, { type: 'squirrel', x: 8, z: -104 }, { type: 'squirrel', x: 0, z: -114 }],
+        [{ type: 'squirrel', x: -10, z: -112 }, { type: 'squirrel', x: 10, z: -110 }, { type: 'marmot', x: -4, z: -118 }, { type: 'marmot', x: 5, z: -118 }],
+        [{ type: 'squirrel', x: -11, z: -96 }, { type: 'squirrel', x: 11, z: -98 }, { type: 'squirrel', x: -5, z: -116 }, { type: 'squirrel', x: 6, z: -118 }, { type: 'marmot', x: 0, z: -120 }],
+      ],
+    },
+    {
+      id: 'chief',
+      title: 'The Marmot King',
+      objective: 'Trick him into rolling into a tree',
+      triggerZ: -152,
+      backZ: -138,
+      gateZ: -192,
+      checkpoint: { x: 0, z: -140 },
+      arena: { x: 0, z: -168, r: 11 },
+      waves: [[{ type: 'chief', x: 0, z: -178 }]],
+    },
+  ],
+  home: { x: 0, z: -206, r: 5 },
+};

@@ -19,8 +19,13 @@
   <div id="journey"><span id="place"></span><div class="track"><b></b><em></em></div><span id="dist"></span></div>
   <div id="boss" hidden><span>The Black Orca</span><div class="bar"><b></b></div></div>
   <div id="vitals">
-    <div class="row"><span>Bear</span><div class="bar hp"><u></u><b></b></div></div>
-    <div class="row"><span>Beam heat</span><div class="bar heat"><b></b></div></div>
+    <div id="crew" hidden>
+      <div data-c="0"><kbd>1</kbd><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="9" cy="11" r="6"/><circle cx="31" cy="11" r="6"/><circle cx="20" cy="21" r="14.5"/><ellipse class="m" cx="20" cy="26" rx="6.5" ry="5"/><circle class="d" cx="14.2" cy="19" r="1.9"/><circle class="d" cx="25.8" cy="19" r="1.9"/><ellipse class="d" cx="20" cy="24" rx="2.6" ry="1.9"/></svg><span>Sister</span><div class="bar"><b></b></div></div>
+      <div data-c="1"><kbd>2</kbd><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="9" cy="11" r="6"/><circle cx="31" cy="11" r="6"/><circle cx="20" cy="21" r="14.5"/><ellipse class="m" cx="20" cy="26" rx="6.5" ry="5"/><circle class="d" cx="14.2" cy="19" r="1.9"/><circle class="d" cx="25.8" cy="19" r="1.9"/><ellipse class="d" cx="20" cy="24" rx="2.6" ry="1.9"/></svg><span>Brother</span><div class="bar"><b></b></div></div>
+      <div data-c="2"><kbd>3</kbd><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="9" cy="11" r="6"/><circle cx="31" cy="11" r="6"/><circle cx="20" cy="21" r="14.5"/><ellipse class="m" cx="20" cy="26" rx="6.5" ry="5"/><circle class="d" cx="14.2" cy="19" r="1.9"/><circle class="d" cx="25.8" cy="19" r="1.9"/><ellipse class="d" cx="20" cy="24" rx="2.6" ry="1.9"/></svg><span>Baby</span><div class="bar"><b></b></div></div>
+    </div>
+    <div class="row solo"><span>Bear</span><div class="bar hp"><u></u><b></b></div></div>
+    <div class="row solo"><span>Beam heat</span><div class="bar heat"><b></b></div></div>
     <div id="guns">
       <div data-w="laser"><kbd>1</kbd>Laser</div>
       <div data-w="mega"><kbd>2</kbd>Mega blaster</div>
@@ -32,8 +37,8 @@
       <div class="shades" hidden><kbd>V</kbd>Infrared</div>
     </div>
     <div id="skills">
-      <div data-k="blast"><kbd>Right click</kbd>Blast</div>
-      <div data-k="claw"><kbd>E</kbd>Claw</div>
+      <div data-k="blast"><kbd>Right click</kbd><span>Blast</span></div>
+      <div data-k="claw"><kbd>E</kbd><span>Claw</span></div>
       <div data-k="roar"><kbd>Q</kbd>Roar</div>
       <div data-k="dash"><kbd>Shift</kbd><span>Dash</span></div>
       <div data-k="belt" hidden><kbd>B</kbd>Shock</div>
@@ -62,7 +67,7 @@
 <div id="banner"><h2></h2><p></p></div>
 
 <section id="title" class="screen">
-  <h1>Fighting<br />Bear</h1>
+  <h1>Fighting <br />Bear</h1>
   <p class="lead">Wolves, sharks, electric eels and armed orcas stand between you and your cubs. Follow the orange light home.</p>
   <div class="picks">
     <button id="play" disabled>Waking the bear…</button>
@@ -74,7 +79,7 @@
     <div><dt>Aim and fire</dt><dd>Mouse, left click</dd></div>
     <div><dt>Plasma blast</dt><dd>Right click or F</dd></div>
     <div><dt>Claw</dt><dd>E</dd></div>
-    <div><dt>Switch weapon</dt><dd>1 to 7 or wheel</dd></div>
+    <div><dt>Switch weapon, or cub</dt><dd>1 to 7 or wheel</dd></div>
     <div><dt>Infrared shades</dt><dd>V</dd></div>
     <div><dt>Shock belt</dt><dd>B</dd></div>
     <div><dt>Roar</dt><dd>Q</dd></div>
@@ -89,7 +94,7 @@
     <div><dt>Fire</dt><dd>R2</dd></div>
     <div><dt>Plasma blast</dt><dd>L2</dd></div>
     <div><dt>Claw</dt><dd>Square</dd></div>
-    <div><dt>Switch weapon</dt><dd>L1, R1</dd></div>
+    <div><dt>Switch weapon, or cub</dt><dd>L1, R1</dd></div>
     <div><dt>Jump, swim up</dt><dd>Cross</dd></div>
     <div><dt>Dash</dt><dd>Circle</dd></div>
     <div><dt>Roar</dt><dd>Triangle</dd></div>

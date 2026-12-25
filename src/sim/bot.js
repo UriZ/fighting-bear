@@ -4,6 +4,7 @@ import { alongCrest, courseX, crestDist, crestZ, pipeAt, sectionAt } from './slo
 import { targetable } from './enemies.js';
 import { wrapAngle } from './math.js';
 import { seaHeight } from './sea.js';
+import { pathX } from './forest.js';
 
 /** Plays the game imperfectly. Used to prove the level can be finished, and for ?autoplay. */
 export function botInput(sim) {
@@ -33,12 +34,13 @@ export function botInput(sim) {
   // Between fights, go and get whatever is in reach.
   const prize = sim.active || p.riding ? null : sim.pickups.filter((o) => !o.air && !o.sunk && (!enc || o.z > enc.gateZ + 1.7) && Math.abs(o.z - p.z) < 60).sort((a, b) => b.z - a.z)[0];
   if (prize) [gx, gz] = [prize.x, prize.z];
+  if (sim.team) [gx, gz] = cubGoal(sim, enc, near);
   const gd = Math.hypot(gx - p.x, gz - p.z);
   if (gd > 0.5) {
     input.moveX = (gx - p.x) / gd;
     input.moveZ = (gz - p.z) / gd;
   }
-  for (const o of sim.level.obstacles) {
+  for (const o of sim.team ? [] : sim.level.obstacles) {
     const dx = p.x - o.x;
     const dz = p.z - o.z;
     if (Math.hypot(dx, dz) < o.r + 1.6) input.moveX += dx >= 0 ? 1.4 : -1.4;
@@ -101,6 +103,14 @@ export function botInput(sim) {
     input.belt = near.filter((n) => n.d < 15).length >= 2;
     input.roar = near.filter((n) => n.d < 8).length >= 2;
   }
+  if (sim.team) {
+    // Now one cub, now another; and open the cage.
+    if (sim.time % 9 < 1 / 60) input.swap = 1;
+    input.roar = sim.enemies.filter((e) => Math.hypot(e.x - p.x, e.z - p.z) < 9).length >= 2;
+    const cage = !enc && sim.level.obstacles.find((o) => o.look === 'cage');
+    if (cage && Math.hypot(cage.x - p.x, cage.z - p.z) < 9) Object.assign(input, { aimX: cage.x, aimZ: cage.z, fire: true, claw: true });
+    for (const b of sim.bolts) if (Math.hypot(b.x - p.x, b.z - p.z) < 3 && sim.time % 1 < 0.4) input.dash = true;
+  }
   for (const e of sim.enemies) {
     const d = Math.hypot(e.x - p.x, e.z - p.z);
     if ((e.state === 'lunge' || (e.state === 'leap' && e.type === 'shark')) && d < 4) input.dash = true;
@@ -161,6 +171,32 @@ export function botInput(sim) {
       }
   } else if (p.swimming && sim.time % 1 < 0.05) input.jump = true;
   return input;
+}
+
+/** The cubs: along the path, circling in a fight, and in front of a tree when the Marmot King rolls. */
+function cubGoal(sim, enc, near) {
+  const p = sim.player, chief = sim.enemies.find((e) => e.type === 'chief');
+  if (!sim.active) {
+    // Down the path, a few steps at a time.
+    const end = enc ? enc.triggerZ - 3 : sim.level.home.z + 2.8;
+    if (p.z - end < 9) return [enc ? pathX(end) : sim.level.home.x, end];
+    return [pathX(p.z - 4), p.z - 4];
+  }
+  const c = enc.arena, a = sim.time * 0.8;
+  if (chief?.state === 'roll' || chief?.state === 'mark') {
+    const d = Math.hypot(p.x - chief.x, p.z - chief.z);
+    const s = Math.sign((p.x - chief.x) * Math.cos(chief.yaw) - (p.z - chief.z) * Math.sin(chief.yaw)) || 1;
+    if (d < 7) return chief.state === 'mark' ? [p.x * 2 - chief.x + 0.1, p.z * 2 - chief.z] : [p.x + Math.cos(chief.yaw) * s * 5, p.z - Math.sin(chief.yaw) * s * 5];
+  }
+  if (chief?.state === 'curl') {
+    const t = sim.level.obstacles.filter((o) => o.look === 'pine' && Math.hypot(o.x - chief.x, o.z - chief.z) > 5).sort((q, r) => Math.hypot(q.x - p.x, q.z - p.z) - Math.hypot(r.x - p.x, r.z - p.z))[0];
+    if (t) {
+      const d = Math.hypot(t.x - chief.x, t.z - chief.z);
+      return [t.x - ((t.x - chief.x) / d) * 2.2, t.z - ((t.z - chief.z) / d) * 2.2];
+    }
+  }
+  if (near[0]?.d > 14) return [near[0].e.x, near[0].e.z];
+  return [c.x + Math.sin(a) * 5, c.z + Math.cos(a) * 5];
 }
 
 /** The sea plane: cruise at a good height, round the tall spires, circle the Thunder Eagle and slip his dives and his wind. */

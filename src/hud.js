@@ -1,4 +1,4 @@
-import { BELT, BLAST, CLAW, PLAYER, RIDE, ROAR, WEAPONS } from './sim/tuning.js';
+import { BELT, BLAST, CLAW, PLAYER, RIDE, ROAR, TEAM, WEAPONS } from './sim/tuning.js';
 
 const $ = (s) => document.querySelector(s);
 const scaleX = (el, k) => (el.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`);
@@ -68,14 +68,39 @@ export class Hud {
   hideBanner() {
     $('#banner').classList.remove('show');
   }
+  /** The three cubs: who is being played, how each is doing, and who is having a lie down. */
+  crew(sim) {
+    const box = $('#crew');
+    if (box.hidden === sim.team) {
+      box.hidden = !sim.team;
+      document.body.classList.toggle('cubs', sim.team);
+      for (const el of document.querySelectorAll('[data-k=claw] span')) el.textContent = sim.team ? 'Swipe' : 'Claw';
+    }
+    if (!sim.team) {
+      if (this.blastFor) $('#skills [data-k=blast] span').textContent = 'Blast';
+      this.blastFor = null;
+      return;
+    }
+    const me = TEAM.cubs[sim.cub];
+    if (this.blastFor !== me.name) $('#skills [data-k=blast] span').textContent = me.special.replace('!', '');
+    this.blastFor = me.name;
+    for (const el of box.children) {
+      const who = +el.dataset.c, c = who === sim.cub ? sim.player : sim.mates.find((m) => m.who === who);
+      el.classList.toggle('on', who === sim.cub);
+      el.classList.toggle('down', c.down > 0);
+      scaleX(el.querySelector('b'), c.down > 0 ? 1 - c.down / TEAM.nap : c.hp / PLAYER.hp);
+    }
+  }
   update(sim, mark, locked) {
-    const p = sim.player;
+    const p = sim.player, team = sim.team;
+    this.crew(sim);
     scaleX(this.hpBar, p.hp / PLAYER.hp);
     scaleX(this.hpGhost, p.hp / PLAYER.hp);
     scaleX(this.heatBar, p.heat);
     this.heat.classList.toggle('over', p.overheated);
     for (const el of this.skills) {
-      const [key, max] = this.cool[el.dataset.k];
+      let [key, max] = this.cool[el.dataset.k];
+      if (team && key === 'blastCd') max = TEAM.cooldown;
       el.style.setProperty('--k', 1 - p[key] / (p.riding && key === 'dashCd' ? RIDE.dashCooldown : max));
       el.classList.toggle('ready', p[key] <= 0);
     }
@@ -84,7 +109,7 @@ export class Hud {
     scaleX($('#journey .track b'), k);
     $('#journey .track em').style.left = `${k * 100}%`;
     $('#place').textContent = sim.level.name;
-    $('#dist').textContent = `${Math.max(0, Math.round(Math.hypot(p.x - home.x, p.z - home.z)))} m to home`;
+    $('#dist').textContent = `${Math.max(0, Math.round(Math.hypot(p.x - home.x, p.z - home.z)))} m to ${team ? 'Papa' : 'home'}`;
     const boss = sim.enemies.find((e) => e.def.boss);
     this.boss.hidden = !boss;
     if (boss) {
@@ -100,14 +125,14 @@ export class Hud {
       el.classList.toggle('on', sim.infrared);
     }
     for (const el of document.querySelectorAll('[data-k=belt]')) el.hidden = !sim.belt;
-    $('[data-t=swap]').hidden = sim.weapons.length < 2;
+    $('[data-t=swap]').hidden = sim.weapons.length < 2 && !team;
     $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].short ?? WEAPONS[sim.weapon].name.split(' ')[0];
     $('[data-t=sink]').hidden = !(p.diving || p.under || p.swimming || p.dunk > 0 || (p.riding && !sim.level.space && (sim.level.kind === 'ocean' || sim.avalanche?.on && sim.level.surf)));
     $('[data-t=jump] span').textContent = p.diving || p.under ? 'Up' : p.flying ? 'Loop' : 'Jump';
     for (const el of document.querySelectorAll('[data-k=dash] span')) el.textContent = p.flying ? 'Roll' : 'Dash';
     const board = sim.pickups.find((o) => o.board);
     const near = sim.active || p.riding ? null : sim.pickups.find((o) => (o.ice || o.roof) && Math.hypot(o.x - p.x, o.z - p.z) < 14);
-    $('#objective').textContent = near ? (near.ice ? 'Smash the ice' : 'Roar at the roof') : board ? ({ jetski: 'Find the jet ski', plane: sim.level.space ? 'Get in the rocket' : 'Get in the sea plane' }[board.ride] ?? 'Find the snowboard') : p.riding ? `${sim.score} points` : !sim.encounter ? 'Go home' : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
+    $('#objective').textContent = near ? (near.ice ? 'Smash the ice' : 'Roar at the roof') : board ? ({ jetski: 'Find the jet ski', plane: sim.level.space ? 'Get in the rocket' : 'Get in the sea plane' }[board.ride] ?? 'Find the snowboard') : p.riding ? `${sim.score} points` : !sim.encounter ? (team ? (sim.level.obstacles.some((o) => o.look === 'cage') ? 'Break Papa\'s cage' : 'Hug Papa') : 'Go home') : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
     this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;
     this.reticle.classList.toggle('hot', p.overheated);
     this.reticle.classList.toggle('lock', locked);
