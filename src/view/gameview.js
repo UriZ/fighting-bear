@@ -9,6 +9,7 @@ import { createCave, roofAt } from './caveworld.js';
 import { caveHalf } from '../sim/cave.js';
 import { SabreView } from './sabre.js';
 import { MammothView } from './mammoth.js';
+import { LobsterView } from './lobster.js';
 import { Shock } from './fireworld.js';
 import { SWORD_COLOR, SwordTrail, createSword, swordFlip, swordSpin } from './sword.js';
 import { swordMove } from '../sim/sword.js';
@@ -46,14 +47,14 @@ const HERO = { x: 1.35, z: -117.2 };
 const damp = THREE.MathUtils.damp;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-const BEASTS = { gull: BirdView, eagle: BirdView, roc: BirdView, flyfish: FlyfishView, penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView, mammoth: MammothView };
+const BEASTS = { gull: BirdView, eagle: BirdView, roc: BirdView, flyfish: FlyfishView, penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView, mammoth: MammothView, lobster: LobsterView };
 const makeBeast = (e) => {
   const View = SKINS[e.skin] ?? BEASTS[e.type];
   return View ? new View(e) : createBeast(e);
 };
 /** Scenery for each kind of level, and the animals to sculpt before its first fight. */
 const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
-const CAST = { surf: ['king'], avalanche: ['wolf:white', 'alpha:white'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
+const CAST = { surf: ['lobster'], avalanche: ['wolf:white', 'alpha:white'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 // What each animal noise becomes on Mars (null: nothing).
 const MARS_SOUNDS = { growl: ['martian'], squawk: ['charge'], screech: ['charge', 'martian'], trumpet: ['charge', 'slam'], bigcat: ['slam'], bolt: ['raygun'], whale: ['slam'], splash: null };
@@ -983,7 +984,24 @@ export class GameView {
         this.puffs.burst(V(ev.x + Math.sin(ev.yaw) * 3, ev.y + 0.6, ev.z + Math.cos(ev.yaw) * 3), 20, { color: '#f1f7fb', speed: 5, up: 3, size: 0.22, life: 0.5, gravity: 9, spread: 0.8 });
         a.play('claw');
         break;
-      case 'stuck': a.play('crack'); a.play('growl'); break;
+      case 'stuck': a.play('crack'); a.play('growl'); if (this.level.surf) this.sand(V(ev.x, ev.y, ev.z), 50, 2.2); break;
+      case 'snip': {
+        // Both pincers snap shut.
+        const at = V(ev.x + Math.sin(ev.yaw) * 7, ev.y + 2.3, ev.z + Math.cos(ev.yaw) * 7);
+        this.sparks.burst(at, 26, { color: '#ffd9a0', power: 5, speed: 9, up: 3, size: 0.09, life: 0.35, spread: 0.8 });
+        this.shake = Math.max(this.shake, 0.6);
+        a.play('crack');
+        a.play('claw');
+        break;
+      }
+      case 'flip':
+        this.puffs.burst(V(ev.x, ev.y + 0.3, ev.z), 130, { color: '#dff2fa', speed: 9, up: 11, size: 0.3, life: 1.1, gravity: 13, spread: 2 });
+        this.rings.add(ev.x, ev.y + 0.12, ev.z, 7, 0.5, '#bfeaff', 'wave', 1.4);
+        this.sand(V(ev.x, ev.y, ev.z), 40, 2);
+        this.shake = 1.2;
+        a.play('slam');
+        a.play('splash');
+        break;
       case 'spike':
         this.bear.s.kick = 1;
         this.shake = Math.max(this.shake, 0.16);
@@ -1206,6 +1224,10 @@ export class GameView {
     if (['orca', 'storm', 'whale'].includes(ev.kind)) this.audio.play('whale');
     else if (boss) this.audio.play(ev.kind === 'sabre' ? 'bigcat' : ev.kind === 'mammoth' ? 'trumpet' : 'growl');
   }
+  /** Sand kicked up off the beach. */
+  sand(at, n, k = 1) {
+    this.puffs.burst(at, n, { color: '#c9b184', speed: 2.5 * k, up: 3 * k, size: 0.16 * k, life: 0.7, gravity: 11, spread: 0.5 * k });
+  }
   /** A flash of light that fades at once. */
   boom(at, power, color) {
     Object.assign(this, { boomAt: at.clone(), boomPower: power, boomColor: color, boomT: 1 });
@@ -1368,7 +1390,7 @@ export class GameView {
     } else this.lightE.color.set(CYAN);
     const pulse = sim.pulse;
     this.wave.update(_p.set(p.x, Math.max(p.y, 0) + 0.05, p.z), pulse?.r ?? 0, BELT.radius);
-    this.stars.update(sim.enemies.filter((e) => (e.shock > 0 || (e.type === 'mammoth' && e.state === 'tired')) && !(e.frozen > 0)), t);
+    this.stars.update(sim.enemies.filter((e) => (e.shock > 0 || (['mammoth', 'lobster'].includes(e.type) && e.state === 'tired')) && !(e.frozen > 0)), t);
     this.lightning(sim, dt, t, cam);
     this.flight.update(sim.missiles, dt, t, cam, this.sparks, this.puffs);
     this.lightR.position.copy(from);
@@ -1433,6 +1455,17 @@ export class GameView {
             const y = surfaceAt(this.world, x, z).height;
             this.puffs.burst(V(x, y + 0.2, z), 3, { color: '#eef2f4', speed: 2, up: 5, size: 0.25, life: 0.6, gravity: 12, spread: 0.4 });
             if (i === 0) this.sparks.burst(V(x, y + 0.2, z), 2, { color: '#ff8a3a', power: 4, speed: 2, up: 4, size: 0.09, life: 0.4, gravity: 8 });
+          }
+      }
+      if (e.type === 'lobster') {
+        mammoth = e;
+        if (e.state === 'snap' || e.state === 'flip') this.shake = Math.max(this.shake, 0.2);
+        if (e.speed > 3 && Math.random() < 0.35) this.sand(V(e.x + (Math.random() - 0.5) * 4, e.y, e.z + (Math.random() - 0.5) * 4), 4);
+        // The ring is a wall of spray running out over the sand.
+        if (e.wave !== undefined)
+          for (let i = 0; i < 7; i++) {
+            const a = Math.random() * Math.PI * 2, x = e.wx + Math.sin(a) * e.wave, z = e.wz + Math.cos(a) * e.wave;
+            this.puffs.burst(V(x, surfaceAt(this.world, x, z).height + 0.15, z), 3, { color: '#dff4fb', speed: 1.5, up: 5, size: 0.2, life: 0.6, gravity: 12, spread: 0.4 });
           }
       }
       if (e.type === 'orca' && e.state === 'laser' && !(e.frozen > 0)) {

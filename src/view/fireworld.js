@@ -218,24 +218,25 @@ export class LavaPools {
   }
 }
 
-/** The mammoth's stamp: a ring of shattered, glowing ice running out across the plain. Jump it. */
+/** The mammoth's stamp: a ring of shattered, glowing ice running out across the plain. Jump it. The lobster's is water. */
 export class Shock {
   constructor(reach) {
     this.reach = reach + 2;
-    this.uniforms = { uR: { value: 0 }, uFade: { value: 1 }, uSize: { value: this.reach } };
+    this.uniforms = { uR: { value: 0 }, uFade: { value: 1 }, uSize: { value: this.reach }, uWet: { value: 0 } };
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...shared, ...this.uniforms },
         vertexShader: `varying vec2 vP; void main() { vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `varying vec2 vP; uniform float uR, uFade, uSize, uTime; ${NOISE}
+        fragmentShader: `varying vec2 vP; uniform float uR, uFade, uSize, uTime, uWet; ${NOISE}
           void main() {
             float d = length(vP) * uSize, a = atan(vP.y, vP.x);
             float wob = (fbm(vec2(a * 6.0, uR * 0.3)) - 0.5) * 0.9;
             float band = smoothstep(1.0, 0.0, abs(d - uR + wob));
             float behind = smoothstep(uR, uR - 4.0, d) * step(d, uR) * 0.25;
             float cracks = smoothstep(0.04, 0.0, abs(fract(a * 7.0 + fbm(vec2(d * 0.3, a * 3.0)) * 1.5) - 0.5) - 0.44) * behind * 3.0;
-            vec3 c = vec3(1.0, 0.36, 0.06) * (band * 2.0 + behind + cracks) + vec3(1.0, 0.75, 0.4) * pow(band, 6.0) * 0.6;
+            cracks *= 1.0 - uWet;
+            vec3 c = mix(vec3(1.0, 0.36, 0.06), vec3(0.16, 0.5, 0.62), uWet) * (band * mix(2.0, 1.1, uWet) + behind + cracks) + mix(vec3(1.0, 0.75, 0.4), vec3(0.8, 0.95, 1.0), uWet) * pow(max(band, 0.0), 6.0) * 0.6;
             gl_FragColor = vec4(c * uFade * step(d, uSize), 1.0);
           }`,
       }),
@@ -244,12 +245,13 @@ export class Shock {
     this.mesh.visible = false;
     this.mesh.scale.setScalar(this.reach);
   }
-  /** `e` is the mammoth, or null when there is no wave running. */
+  /** `e` is the mammoth or the lobster, or null when there is no wave running. */
   update(e, y) {
     this.mesh.visible = !!e && e.wave !== undefined;
     if (!this.mesh.visible) return;
     this.mesh.position.set(e.wx, y + 0.08, e.wz);
     this.uniforms.uR.value = e.wave;
+    this.uniforms.uWet.value = e.type === 'lobster' ? 1 : 0;
     this.uniforms.uFade.value = 1 - Math.max(0, (e.wave - (this.reach - 2) * 0.75) / ((this.reach - 2) * 0.25));
   }
 }

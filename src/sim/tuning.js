@@ -101,6 +101,16 @@ export const MAMMOTH = {
   rear: 1.15, wave: 10, waveReach: 22, waveDamage: 15, waveHeight: 0.5, cracks: 3, recover: 0.9,
   tusk: 0.6, tuskReach: 5.6, tuskDamage: 16,
 };
+/**
+ * The giant lobster. He circles at `ring`. A claw takes `raise` to come down, the last `warn` of it on a marked spot
+ * no further off than `arm`, then is `stuck`. He opens his pincers for `open`, then rushes at `rush` for up to
+ * `rushTime`, catching whoever is within `pincer` of his shell. He coils for `coil`, and his flip sends out the ring of water.
+ */
+export const LOBSTER = {
+  ring: 11, rest: 1.5, raise: 1.25, warn: 0.7, arm: 9, close: 9, smashRadius: 3, stuck: 2.6,
+  open: 0.95, rush: 17, rushTime: 0.95, pincer: 3, snapDamage: 20, recover: 0.8,
+  coil: 0.95, jet: 16, wave: 11, waveReach: 26, waveDamage: 14, waveHeight: 0.5,
+};
 /** The sabre-tooth. `ring` is how far out he stalks; he jumps to a ledge on the wall, waits for `perch`, then drops on the mark. */
 export const SABRE = {
   ring: 10, rest: 1.15, leapTime: 0.62, peak: 3.2, pounceRadius: 2.7, recover: 0.7,
@@ -153,6 +163,7 @@ export const ENEMY = {
   hooded: { hp: 125, r: 0.95, speed: 5, damage: 10, windup: 0.85, shots: 3, shotGap: 0.24, boltDamage: 8, recover: 0.9, center: 0.9, scale: 1, fish: 1 },
   bull: { hp: 620, r: 1.7, speed: 3.6, damage: 18, windup: 0.9, slide: 14, slideTime: 1.1, recover: 1.5, slamRadius: 5, center: 1.2, scale: 1, fish: 3 },
   mammoth: { boss: true, hp: 4400, r: 2.7, speed: 4.5, damage: 24, windup: 1.15, center: 3.4, scale: 1, fish: 0 },
+  lobster: { boss: true, hp: 4800, r: 3.3, speed: 6, damage: 24, windup: 1.25, center: 2.5, scale: 1, fish: 0 },
   sabre: { boss: true, hp: 3600, r: 1.45, speed: 9.5, damage: 20, windup: 0.62, center: 1.2, scale: 1, fish: 0 },
   diver: { hp: 44, r: 0.6, speed: 9, turn: 3.4, damage: 9, windup: 0.5, dart: 19, dartTime: 0.85, center: 0.4, scale: 1, fish: 1 },
   eel: { hp: 120, r: 0.8, speed: 6, turn: 2.6, damage: 13, charge: 1.25, fix: 0.5, zapTime: 0.3, reach: 17, width: 0.75, nose: 1.4, center: 0, scale: 1, fish: 1 },

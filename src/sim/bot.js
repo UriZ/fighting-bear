@@ -122,6 +122,22 @@ export function botInput(sim) {
     if (e.wave !== undefined && Math.abs(Math.hypot(p.x - e.wx, p.z - e.wz) - e.wave) < 2.2) input.jump = true;
     if (e.state === 'tusk' && d < 7) [input.moveX, input.moveZ] = [(p.x - e.x) / d, (p.z - e.z) / d];
   }
+  for (const e of sim.enemies) {
+    if (e.type !== 'lobster') continue;
+    const d = Math.hypot(e.x - p.x, e.z - p.z) || 1;
+    // Off the mark, off his line when he rushes, and over the ring of water.
+    if (e.state === 'raise' && e.fixed && Math.hypot(p.x - e.sx, p.z - e.sz) < 4) {
+      const a = Math.atan2(p.x - e.x, p.z - e.z) + (Math.PI / 2) * (p.x > 0 ? -1 : 1) * Math.sign(p.z - e.z || 1);
+      [input.moveX, input.moveZ] = [Math.sin(a), Math.cos(a)];
+      input.dash = true;
+    }
+    if (e.state === 'open' || (e.state === 'snap' && d < 9)) {
+      const a = e.yaw + (Math.PI / 2) * ((p.x - e.x) * Math.cos(e.yaw) - (p.z - e.z) * Math.sin(e.yaw) >= 0 ? 1 : -1);
+      [input.moveX, input.moveZ] = [Math.sin(a), Math.cos(a)];
+      if (e.state === 'snap') input.dash = true;
+    }
+    if (e.wave !== undefined && Math.abs(Math.hypot(p.x - e.wx, p.z - e.wz) - e.wave) < 2.2) input.jump = true;
+  }
   // Round the lava, never into it.
   for (const o of sim.level.lava ?? []) {
     const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz) || 1;
