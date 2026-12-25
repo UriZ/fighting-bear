@@ -252,13 +252,14 @@ describe('the lie of the land on Mars', () => {
     expect(landHeight(w, x, z)).toBeLessThan(landHeight(w, x + r, z) - 1.2);
   });
   it('is all land he can walk: no crater is deep enough to be sea, and no slope is a cliff', () => {
+    // Every spot is checked, but only the bad ones collected: tens of thousands of `expect`s take longer than the checks.
+    const bad = [];
     for (let z = -1490; z > -1935; z -= 0.5)
       for (let x = -16; x <= 16; x += 0.5) {
-        expect(surfaceAt(w, x, z).kind, `${x}, ${z}`).toBe('land');
-        const h = landHeight(w, x, z);
-        expect(Math.abs(landHeight(w, x + 0.5, z) - h)).toBeLessThan(0.45);
-        expect(Math.abs(landHeight(w, x, z - 0.5) - h)).toBeLessThan(0.45);
+        const h = landHeight(w, x, z), sx = Math.abs(landHeight(w, x + 0.5, z) - h), sz = Math.abs(landHeight(w, x, z - 0.5) - h);
+        if (surfaceAt(w, x, z).kind !== 'land' || !(sx < 0.45) || !(sz < 0.45)) bad.push([x, z, sx, sz]);
       }
+    expect(bad).toEqual([]);
   });
   it('is level where the rocket lands, under each gate, and at the den', () => {
     const flat = (z) => {
