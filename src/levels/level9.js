@@ -1,6 +1,6 @@
 // Avalanche!: the steepest run yet, with the whole mountain coming down behind him. Ice crashes onto the course,
-// the snow splits open in cracks to jump (each has a kicker before it), and at the bottom, where the snow runs
-// out, a pack of white wolves waits. Every `x` is measured from the middle of the winding course.
+// the snow splits open in cracks to jump (each has a kicker before it), white wolves race him down, and at the
+// bottom, where the snow runs out, the rest of the pack waits. Every `x` is measured from the middle of the winding course.
 
 /** A crack right after a kicker as wide as the course: `z` is where the kicker starts. */
 const KICK = { len: 11, h: 3.3, w: 32 };
@@ -47,7 +47,15 @@ export const level9 = {
     { gear: 'shades', air: [jumps[3], jumps[4]], last: { x: 3, z: -1244 } },
   ],
   checkpoints: [{ x: 0, z: -220 }, { x: 0, z: -430 }, { x: 0, z: -650 }, { x: 0, z: -840 }, { x: 0, z: -1020 }, { x: 0, z: -1160 }],
-  spawns: [],
+  // White wolves come out of the snow at the sides and run him down, more of them the lower he gets.
+  spawns: [
+    { at: -70, type: 'wolf', skin: 'white', x: 9, z: -88 },
+    { at: -205, type: 'wolf', skin: 'white', x: -9, z: -222 }, { at: -215, type: 'wolf', skin: 'white', x: 9, z: -234 },
+    { at: -430, type: 'wolf', skin: 'white', x: 9, z: -448 }, { at: -440, type: 'wolf', skin: 'white', x: -9, z: -460 },
+    { at: -640, type: 'wolf', skin: 'white', x: -9, z: -658 }, { at: -650, type: 'wolf', skin: 'white', x: 9, z: -670 }, { at: -690, type: 'wolf', skin: 'white', x: -9, z: -708 },
+    { at: -835, type: 'wolf', skin: 'white', x: 9, z: -853 }, { at: -845, type: 'wolf', skin: 'white', x: -9, z: -865 },
+    { at: -1015, type: 'wolf', skin: 'white', x: -9, z: -1033 }, { at: -1025, type: 'wolf', skin: 'white', x: 9, z: -1045 }, { at: -1050, type: 'wolf', skin: 'white', x: 9, z: -1068 },
+  ],
   encounters: [
     {
       id: 'pack',

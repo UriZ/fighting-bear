@@ -4,7 +4,7 @@ import { SKY, updateSky } from './skybeasts.js';
 import { updateSabre, updateSeal } from './cavebeasts.js';
 import { updateMammoth } from './firebeasts.js';
 import { updateLobster } from './lobster.js';
-import { updatePenguin, updateWalrus } from './slopebeasts.js';
+import { updatePenguin, updateRunner, updateWalrus } from './slopebeasts.js';
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
 import { FLOE_TOP, isWater, pushOut, rayHit, surfaceAt } from './world.js';
 import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS, SKIN_STATS } from './tuning.js';
@@ -105,6 +105,7 @@ export function updateEnemy(sim, e, dt) {
   else if (e.type === 'penguin') updatePenguin(sim, e, dt);
   else if (e.type === 'walrus' || e.type === 'king') updateWalrus(sim, e, dt);
   else if (e.aquatic) updateShark(sim, e, dt);
+  else if (sim.level.kind === 'slope' && sim.player.riding) updateRunner(sim, e, dt);
   else updateWolf(sim, e, dt);
 }
 

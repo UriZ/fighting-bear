@@ -16,7 +16,7 @@ An armoured polar bear fights wolves, sharks and an armed orca to get home to hi
 | Shock belt, once found | B |
 | Roar | Q |
 | Jump, dash | Space, Shift |
-| Swim up, swim down | Space, C |
+| Dive, swim up (any water) | Hold C, Space |
 | Pause, sound | P, M |
 
 Weapons have to be earned: some are frozen in ice, some are carried by enemies, some float beyond a jump, and one is stuck in a cave roof.

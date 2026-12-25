@@ -209,3 +209,6 @@ export const SKIN_STATS = {
 };
 export const MAX_WOLF_ATTACKERS = 2;
 export const MAX_DEEP_ATTACKERS = 2;
+
+/** Wolves running down the mountain beside the board. */
+export const RUNNER = { leapTime: 0.6, sprint: 12, leaps: 3 };

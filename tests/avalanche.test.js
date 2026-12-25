@@ -129,3 +129,73 @@ describe('the pack at the bottom', () => {
     expect(s.spawn({ type: 'wolf', skin: 'white', x: 0, z: 0 }).def).toEqual(s.spawn({ type: 'wolf', x: 0, z: 0 }).def);
   });
 });
+
+describe('white wolves on the run', () => {
+  /** On the board, no wall behind him and no ice falling, one wolf beside him. */
+  const chased = (seed = 1, z = -90) => {
+    const s = riding(seed);
+    s.avalanche = null;
+    s.spawned = 99;
+    s.enemies = [];
+    Object.assign(s.player, { z, x: courseX(level9, z), y: slopeHeight(level9, courseX(level9, z), z), vz: -22, grounded: true, hp: 1e6 });
+    s.spawn({ type: 'wolf', skin: 'white', x: s.player.x + 5, z: z - 6 });
+    return s;
+  };
+  it('meet him early, and again and again all the way down', () => {
+    const at = level9.spawns.map((e) => e.at);
+    expect(level9.spawns.every((e) => e.type === 'wolf' && e.skin === 'white')).toBe(true);
+    expect(at[0]).toBeGreaterThan(-100);
+    expect([...at].sort((a, b) => b - a)).toEqual(at);
+    for (let i = 1; i < at.length; i++) expect(at[i - 1] - at[i]).toBeLessThan(240);
+    expect(at.at(-1)).toBeGreaterThan(level9.rideEnd + 100);
+  });
+  it('keep up beside him, crouch, then leap across him', () => {
+    const s = chased(), e = s.enemies[0], seen = [];
+    run(s, 5, (q) => {
+      if (seen.at(-1) !== e.state) seen.push(e.state);
+      expect(Math.abs(e.z - q.player.z)).toBeLessThan(18);
+      return NO_INPUT;
+    });
+    const i = seen.indexOf('windup');
+    expect(i).toBeGreaterThan(-1);
+    expect(seen.slice(i, i + 3)).toEqual(['windup', 'lunge', 'recover']);
+  });
+  it('catch him if he rides straight on, and miss if he jumps as they leap', () => {
+    const hits = (dodge) => [1, 2, 3, 4, 5, 6].filter((seed) => {
+      const s = chased(seed), e = s.enemies[0];
+      // Up to the first crack, which would hurt him too.
+      while (s.player.z > level9.crevasses[0].z + 3)
+        if (run(s, STEP, dodge && e.state === 'lunge' ? { jump: true } : {}).some((v) => v.type === 'hurt' && Math.abs(v.x - e.x) < 0.5)) return true;
+      return false;
+    }).length;
+    expect(hits(false)).toBeGreaterThan(3);
+    expect(hits(true)).toBe(0);
+  });
+  it('keep out of each other, and give up after a few leaps', () => {
+    const s = chased();
+    s.spawn({ type: 'wolf', skin: 'white', x: s.player.x + 5.2, z: s.player.z - 6 });
+    const [a, b] = s.enemies;
+    a.side = b.side = 1;
+    a.wait = b.wait = 99;
+    run(s, 2);
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(1.4);
+    a.attacks = b.attacks = 3;
+    run(s, 6);
+    expect(s.enemies).toHaveLength(0);
+  });
+  it('clear every crack in one bound', () => {
+    for (const c of level9.crevasses) {
+      const s = chased(1, c.z + 25), e = s.enemies[0];
+      e.wait = 99;
+      let over = 0;
+      run(s, 4, (q) => {
+        if (crackAt(q.level, e.z)) {
+          over++;
+          expect(e.y - slopeHeight(q.level, e.x, e.z)).toBeGreaterThan(1);
+        }
+        return { ...NO_INPUT, jump: q.player.grounded };
+      });
+      expect(over).toBeGreaterThan(3);
+    }
+  });
+});
