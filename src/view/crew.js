@@ -69,6 +69,8 @@ export class Crew {
       c.rig.bones.head.scale.setScalar(CUBS[i].head);
     });
     this.view.bear.group.add(this.view.slash.mesh);
+    // Far from the cage he isn't drawn; anywhere else he must be.
+    this.view.bear.group.visible = true;
     this.on = false;
   }
   start(sim) {

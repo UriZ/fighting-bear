@@ -40,11 +40,9 @@ export const HOLES = /* glsl */ `
 
 // The sky is shared by the dome and the water reflection.
 export const SKY = /* glsl */ `
-  vec3 skyColor(vec3 d, float t, bool rich) {
-    float h = max(d.y, 0.0);
+  vec3 skyAround(float a, float h, float t, bool rich) {
     vec3 c = mix(vec3(0.07, 0.15, 0.25), vec3(0.014, 0.04, 0.105), smoothstep(0.0, 0.3, h));
     c = mix(c, vec3(0.004, 0.012, 0.04), smoothstep(0.3, 1.0, h));
-    float a = atan(d.x, -d.z);
     float clouds = rich ? fbm(vec2(a * 3.0 + t * 0.01, h * 11.0)) : 0.5;
     c = mix(c, vec3(0.12, 0.2, 0.3), smoothstep(0.45, 0.8, clouds) * 0.55 * (1.0 - smoothstep(0.0, 0.2, h)));
     for (int i = 0; i < 3; i++) {
@@ -60,6 +58,13 @@ export const SKY = /* glsl */ `
       vec3 col = mix(vec3(0.07, 0.72, 0.5), vec3(0.5, 0.17, 0.72), clamp(purple, 0.0, 1.0));
       c += col * body * rays * on * 0.95;
     }
+    return c;
+  }
+  // Right behind the start the angle jumps from pi to -pi, so there the two ends of the sky melt into each other.
+  vec3 skyColor(vec3 d, float t, bool rich) {
+    float h = max(d.y, 0.0), a = atan(d.x, -d.z), seam = smoothstep(2.5, 3.14159, abs(a)) * 0.5;
+    vec3 c = skyAround(a, h, t, rich);
+    if (seam > 0.0) c = mix(c, skyAround(a - sign(a) * 6.28318, h, t, rich), seam);
     return c;
   }`;
 
