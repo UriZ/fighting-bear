@@ -1,3 +1,4 @@
+import { Footprints } from './footprints.js';
 import * as THREE from 'three';
 import { BearView } from './bear.js';
 import { OrcaView, createBeast } from './beasts.js';
@@ -182,6 +183,8 @@ export class GameView {
     this.wake = new Wake(scene);
     this.sparks = new Particles(1600, { additive: true });
     this.puffs = new Particles(1300, { additive: false });
+    this.prints = new Footprints();
+    scene.add(this.prints.mesh);
     scene.add(this.sparks.points, this.puffs.points);
     this.bubbles = new Particles(700, { additive: false, bubbles: true });
     scene.add(this.bubbles.points);
@@ -423,7 +426,31 @@ export class GameView {
     this.stage.camera.updateProjectionMatrix();
     this.snapCamera(sim);
   }
+  /** His paw prints, wherever he walks: each where the foot came down, and two deep ones where he lands from a jump. */
+  pressPrints(sim, p, dt) {
+    if (this.env.deep) return;
+    const g = this.bear.group, L = sim.level, up = this.wasUp;
+    this.wasUp = !p.grounded && !p.swimming;
+    if (!p.riding && !p.swimming && p.grounded && sim.phase !== 'dead') {
+      const steps = up ? [{ side: 1, x: 0.4, z: 0.1 }, { side: -1, x: -0.4, z: -0.15 }] : this.bear.steps;
+      // Toes turned in a little, as a bear walks.
+      for (const f of steps) {
+        const at = g.localToWorld(V(f.x, 0, f.z));
+        this.prints.add(L, at.x, at.z, g.rotation.y - f.side * 0.16, f.side, up ? 1.2 : 1);
+      }
+    }
+    this.sun ??= {};
+    const key = (this.sun[this.level.id] ??= this.findSun());
+    this.prints.update(L, dt, this.space && p.z < -1000 ? 'mars' : this.level.surf ? 'sand' : 'snow', key ? key.position.clone().sub(key.target.position).normalize() : V(0, 1, 0), this.env.fog);
+  }
+  /** The level's main light: the first, and brightest, of its directional ones. */
+  findSun() {
+    let key = null;
+    this.env.root.traverse((o) => { if (o.isDirectionalLight && !(key?.intensity >= o.intensity)) key = o; });
+    return key;
+  }
   reset() {
+    this.prints.clear();
     for (const b of this.beasts.values()) this.scene.remove(b.group);
     for (const d of this.dying) this.scene.remove(d.view.group);
     for (const f of this.fishViews.values()) this.scene.remove(f);
@@ -1327,6 +1354,7 @@ export class GameView {
     });
     this.slash.update(bear.clawTime);
     g.updateWorldMatrix(true, true);
+    this.pressPrints(sim, p, dt);
     const blink = p.invuln > 0 && this.hurt > 0.05 ? 0.35 + 0.35 * Math.sin(t * 40) : 0;
     bear.uniforms.uFlash.value = blink * this.hurt;
     const speed = Math.hypot(p.vx, p.vz);

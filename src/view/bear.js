@@ -1,3 +1,4 @@
+import { footfalls } from './footprints.js';
 import * as THREE from 'three';
 import { ball, both, limb, sculpt } from './sculpt.js';
 import { Rig, bezier } from './rig.js';
@@ -498,6 +499,7 @@ export class BearView {
     s.air = damp(s.air, o.air ? 1 : 0, 14, dt);
     s.swim = damp(s.swim, o.swim ? 1 : 0, 8, dt);
     s.gallop = damp(s.gallop, o.dash && !o.swim ? 1 : 0, 16, dt);
+    const before = this.phase;
     this.phase += dt * (2.2 + speed * 1.15);
     const run = Math.min(1, speed / 6);
     const ph = this.phase;
@@ -645,6 +647,9 @@ export class BearView {
     // Legs: the stride follows the direction of travel, even when strafing.
     const ux = speed > 0.1 ? s.vx / speed : 0;
     const uz = speed > 0.1 ? s.vz / speed : 0;
+    // Where his feet came down this frame, in his own space: `side` 1 is his left.
+    const down = speed > 1 && !o.air && !o.swim && !o.ride && !hero ? footfalls(before, ph) : [];
+    this.steps = [];
     for (const [side, x, off] of [['L', 1, 0], ['R', -1, Math.PI]]) {
       const c = ph + off;
       const stride = Math.sin(c) * 0.46 * run;
@@ -669,6 +674,7 @@ export class BearView {
       } else if (rd > 0.01) foot.lerp(_a.set(Math.sin(along) * 0.62 * x * s.front + Math.cos(along) * 0.04, 0.15, Math.cos(along) * 0.62 * x * s.front), rd);
       if (sit) foot.lerp(_a.set(0.74 * x, 0.2, 0.62), sit);
       if (hero) foot.set(x > 0 ? 0.55 : -0.42, x > 0 ? 0.42 + breathe * 0.015 : 0.14, x > 0 ? 0.62 : -0.45);
+      if (down.includes(x)) this.steps.push({ side: x, x: foot.x, z: foot.z });
       this.rig.reach(`leg${side}`, foot, _a.set(x * 0.25, 0.1, 1).lerp(_b.set(x * 0.3, -1, 0.1), sw * cr));
       b[`foot${side}`].rotateX(hero && x > 0 ? -0.55 : lift * 1.3 + s.air * 0.5 * (1 - sw) + sw * lerp(1, 2.1, cr) - (rd > 0.5 ? s.air * 0.5 : 0) - sit * 0.6);
     }
