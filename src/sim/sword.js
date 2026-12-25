@@ -1,6 +1,6 @@
 // The light sword. Hold fire and he runs through a combo, like a movie sword fight: sweep, backhand,
 // a chop from overhead, a rising cut, a twirl, a lunging stab, a somersault that slams down where he
-// lands, and a double spin. Bolts caught by the blade are knocked out of the air. Let go for a moment
+// lands, and a double spin, with some one-handed moves in among them. Bolts caught by the blade are knocked out of the air. Let go for a moment
 // and the combo starts again.
 import { SWORD_MOVES, SWORD_RESET, WEAPONS } from './tuning.js';
 import { targetable } from './enemies.js';

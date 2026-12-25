@@ -6,7 +6,7 @@ import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './
 import { createShades } from './shades.js';
 import { createPod } from './missiles.js';
 import { createBelt } from './belt.js';
-import { bladeQuaternion, swordBody, swordPose, trailFrom, trailQuaternion } from './sword.js';
+import { REACH, bladeQuaternion, swordBody, swordPose, trailFrom, trailQuaternion } from './sword.js';
 import { createDiveGear, createSub } from './deep.js';
 
 const BONES = [
@@ -416,6 +416,7 @@ export class BearView {
   }
   /** The light sword, and the arc of light it leaves. */
   addSword(sword, trail) {
+    Object.assign(this, { one: 0, freePaw: V(0, 0, 0), wasAt: V(0, 0, 0), lastAt: V(0, 0, 0), wasTurned: new THREE.Quaternion(), lastTurned: new THREE.Quaternion() });
     this.addGun('sword', sword);
     this.trail = trail;
     this.group.add(trail.mesh);
@@ -425,19 +426,54 @@ export class BearView {
    * so its tip draws a fan that the trail fills in.
    */
   poseSword(o, dt, breathe, sw) {
+    // Each move picks up from where the last one left the blade, rather than jumping to its own start.
+    if ((o.swing ?? 0) > 0 && (o.swing < (this.swung ?? 0) || !this.swung)) {
+      this.wasAt.copy(this.lastAt);
+      this.wasTurned.copy(this.lastTurned);
+      this.joinT = this.swung ? 1 : 0;
+    }
+    this.swung = o.swing ?? 0;
+    this.joinT = Math.max(0, (this.joinT ?? 0) - dt / 0.07);
     const h = this.holder, k = o.swing ?? 0, d = o.swingDir ?? 1;
     this.cut = damp(this.cut ?? 0, k > 0 ? 1 : 0, k > 0 ? 30 : 8, dt);
     const c = this.cut, pose = swordPose(o.move, k, d);
     h.position.set(lerp(-0.3, o.move === 'chop' || o.move === 'leap' ? -0.15 : 0, c), lerp(1.3 + breathe * 0.012, 1.32 + pose.lift, c) + sw * 0.35, lerp(0.52, 0.42 + pose.reach, c));
     h.quaternion.copy(GUARD).slerp(bladeQuaternion(pose, _g), c);
+    // One-handed: the sword goes where his right arm holds it, out from the shoulder, and the left lets go.
+    const one = (this.one = (pose.one ?? 0) * c);
+    if (one) {
+      h.position.lerp(this.fromShoulder('R', pose.arm, _a), one);
+      this.fromShoulder('L', pose.free, this.freePaw);
+    }
+    if (this.joinT > 0) {
+      const j = this.joinT * this.joinT * (3 - 2 * this.joinT);
+      h.position.lerp(this.wasAt, j);
+      h.quaternion.slerp(this.wasTurned, j);
+    }
+    this.lastAt.copy(h.position);
+    this.lastTurned.copy(h.quaternion);
     h.updateMatrix();
     const t = this.trail;
     if (!t) return;
     t.mesh.position.copy(h.position);
     trailQuaternion(pose, t.mesh.quaternion);
+    // With his whole arm in it the blade sweeps round his shoulder, not his paw: a bigger arc.
+    const arm = pose.wide ? one * this.armLength : 0;
+    t.mesh.scale.setScalar(1 + arm / REACH);
+    if (arm) t.mesh.position.addScaledVector(_a.set(0, 0, 1).applyQuaternion(bladeQuaternion(pose, _g)), -arm);
     t.uniforms.uFrom.value = trailFrom(pose);
     t.uniforms.uA.value = 0;
     t.uniforms.uAlpha.value = k > 0 && pose.trail !== false ? c * (1 - step(k, 0.7, 1)) : damp(t.uniforms.uAlpha.value, 0, 14, dt);
+  }
+  /** A point `v` arm's lengths from a shoulder, wherever the body has carried it, in the bear's own space. */
+  fromShoulder(side, v, out) {
+    this.rig.ik[`arm${side}`].upper.getWorldPosition(out);
+    this.group.worldToLocal(out);
+    const l = this.armLength;
+    return out.set(out.x + v[0] * l, out.y + v[1] * l, out.z + v[2] * l);
+  }
+  get armLength() {
+    return this.rig.ik.armR.la + this.rig.ik.armR.lb;
   }
   /** Hold on to the mini sub, or let it go. */
   tow(on) {
@@ -744,6 +780,8 @@ export class BearView {
         hand.lerp(_a, rd * (1 - up) * (1 - rake));
       }
       if (held > 0.01) hand.lerp(_b.copy(this.gun.userData.grips[side]).applyMatrix4(this.holder.matrix), held);
+      // In a one-handed move the left paw is out for balance instead.
+      if (x > 0 && this.gun?.userData.sword && this.one > 0) hand.lerp(this.freePaw, held * this.one);
       if (bar > 0.01) {
         const q = this.jet[side];
         _b.set(q.x * Math.cos(along) + q.z * Math.sin(along), q.y, q.z * Math.cos(along) - q.x * Math.sin(along));

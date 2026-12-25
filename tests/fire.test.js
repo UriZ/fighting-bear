@@ -226,7 +226,8 @@ describe('the light sword', () => {
   it('runs through the whole combo while fire is held, then starts it again', () => {
     const s = armed();
     const total = SWORD_MOVES.reduce((a, m) => a + WEAPONS.sword.swing * m.time, 0);
-    const ev = run(s, total + 0.1, { fire: true, aimX: 0, aimZ: -50 });
+    // Every move runs on to the end of its last frame, so the whole combo takes a little longer than the sum.
+    const ev = run(s, total + 0.2, { fire: true, aimX: 0, aimZ: -50 });
     const moves = ev.filter((e) => e.type === 'swing').map((e) => e.move);
     expect(moves).toEqual([...SWORD_MOVES.map((m) => m.name), 'sweep']);
   });
@@ -278,6 +279,19 @@ describe('the light sword', () => {
     const s = before('thrust'), z0 = s.player.z, w = dummy(s, 0, -40 - 7.2);
     run(s, WEAPONS.sword.swing * 0.95, { fire: true, aimX: 0, aimZ: -60 });
     expect(s.player.z).toBeLessThan(z0 - 0.8);
+    expect(w.hp).toBeLessThan(500);
+  });
+  it('cuts further with the sword in one paw, and stabs twice like a fencer', () => {
+    const far = before('slash'), w = dummy(far, 0, -45.5);
+    run(far, WEAPONS.sword.swing * 1.1, { fire: true, aimX: 0, aimZ: -60 });
+    expect(w.hp).toBeLessThan(500);
+    const s = before('fence'), v = dummy(s, 0, -44);
+    const ev = run(s, WEAPONS.sword.swing * 1.35, { fire: true, aimX: 0, aimZ: -60 });
+    expect(ev.filter((e) => e.type === 'slice' && e.id === v.id && e.move === 'fence')).toHaveLength(2);
+  });
+  it('turns once round with the sword out, hitting what is behind him', () => {
+    const s = before('reel'), w = dummy(s, 0, -36.5);
+    run(s, WEAPONS.sword.swing * 1.3, { fire: true, aimX: 0, aimZ: -60 });
     expect(w.hp).toBeLessThan(500);
   });
   it('chops further than it sweeps, and harder', () => {

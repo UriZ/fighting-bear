@@ -7,6 +7,8 @@ export const BLADE = 2.1;
 export const SWORD_COLOR = new THREE.Color('#2f9bff');
 /** Along +z from the bear's grip: the hilt, then the blade. */
 const HILT = [-0.2, 0.32], START = 0.38;
+/** From his paw to the tip. */
+export const REACH = START + BLADE;
 
 function hilt() {
   const k = new Kit(), Z = [Math.PI / 2, 0, 0], GRIP = { c: '#1d2128', r: 0.8 }, GOLD = { c: '#c9a560', m: 0.9, r: 0.3 }, LAMP = { c: '#ff4a2a', e: 1 };
@@ -98,6 +100,10 @@ const flat = (tilt) => _pl.setFromEuler(_e.set(tilt, 0, 0));
  * chop and the somersault, slanted for the rising cut, facing forward for the twirl. `plane` turns the
  * flat fan into that plane; inside it the blade sits at angle `a`, having started at `from`, and turns
  * about its own length by `roll`. `reach` pushes the hands forward, `lift` raises them.
+ *
+ * In the one-handed moves the left paw lets go: `one` is how far, 0 at both ends so that he always
+ * comes back to a two-handed grip. `arm` and `free` are then where the sword paw and the empty paw go,
+ * each measured from its own shoulder in arm's lengths, so the arm can always reach.
  * @param k how far through the swing, 0 to 1
  * @param d which way this swing goes, 1 or -1
  */
@@ -134,6 +140,32 @@ export function swordPose(move, k, d) {
       const out = smooth(k, 0.15, 0.4) * (1 - smooth(k, 0.7, 1));
       return { plane: _pl, from: 0, a: 0, roll: 0, lift: 0.05, reach: -0.25 + out * 1.05 };
     }
+    case 'slash': {
+      // From high on one side down across to the other, the sword at the full length of his arm.
+      _pl.setFromEuler(_e.set(-0.02, 0, d * 0.3, 'XYZ'));
+      const from = d * 1.8, a = from - d * 3.4 * u - d * Math.sin(Math.PI * smooth(k, 0.5, 0.85)) * 0.2;
+      // The arm turns less than the blade, and stays out to his right, clear of his chest.
+      const arm = along(a * 0.6 - 0.35, 0.93);
+      return { plane: _pl, from, a, roll: -d * 0.5, lift: 0, reach: 0, one: oneHand(k), arm, free: [0.85, 0.2 + 0.15 * u, 0.2 - 0.6 * u], wide: true };
+    }
+    case 'wheel': {
+      // Arm straight up, the blade whirling round over his head and dipping in front of him.
+      flat(0.42);
+      const a = d * Math.PI * 6 * smooth(k, 0.02, 0.95);
+      return { plane: _pl, from: a - d * Math.min(2.8, Math.abs(a)), a, roll: 0, lift: 0.4, reach: 0, one: oneHand(k), arm: [-0.2, 0.9, 0.28], free: [0.35, -0.05, 0.85] };
+    }
+    case 'fence': {
+      // Two quick stabs like a fencer, side-on, the empty paw up behind him.
+      flat(0.03);
+      const out = stab(k);
+      return { plane: _pl, from: 0, a: 0, roll: 0, lift: 0.05, reach: 0.2 * out, one: oneHand(k), arm: [lerp(-0.4, 0.12, out), lerp(-0.25, 0, out), lerp(0.3, 0.96, out)], free: [0.5, 0.6, -0.5] };
+    }
+    case 'reel': {
+      // Once right round with the sword held out to his right, the other arm out wide to balance it.
+      flat(0.05);
+      const turned = Math.abs(swordSpin(move, k, d)), a = -1.15;
+      return { plane: _pl, from: a - d * Math.min(turned, 2.8), a, roll: -d * 0.5, lift: 0, reach: 0, one: oneHand(k), arm: along(-1, 0.95), free: [0.9, 0.3, 0.05], wide: true };
+    }
     case 'spin': {
       // The blade held out wide while he turns right round; the trail is everywhere it has just been.
       flat(-0.12);
@@ -149,8 +181,16 @@ export function swordPose(move, k, d) {
     }
   }
 }
+/** How far the left paw has let go of the hilt: off it early, and back on before the move ends. */
+const oneHand = (k) => smooth(k, 0, 0.16) * (1 - smooth(k, 0.82, 1));
+/** How far out the sword is in the double stab: out, half back, out again, home. */
+const stab = (k) => smooth(k, 0.1, 0.28) - 0.65 * smooth(k, 0.34, 0.46) + 0.65 * smooth(k, 0.48, 0.62) - smooth(k, 0.74, 1);
+/** A paw `len` arm's lengths out from the shoulder at angle `a`, in the move's own plane. */
+const along = (a, len) => V(Math.sin(a), 0, Math.cos(a)).multiplyScalar(len).applyQuaternion(_pl).toArray();
+/** Whole turns of his body in a move. */
+const TURNS = { spin: 2, reel: 1 };
 /** How far he has turned his whole body in a spin, in radians. */
-export const swordSpin = (move, k, d) => (move === 'spin' && k > 0 ? d * Math.PI * 4 * smooth(k, 0.04, 0.9) : 0);
+export const swordSpin = (move, k, d) => (TURNS[move] && k > 0 ? d * Math.PI * 2 * TURNS[move] * smooth(k, 0.04, 0.9) : 0);
 /** How far round he is in a somersault, head over heels, in radians. */
 export const swordFlip = (move, k) => (move === 'leap' && k > 0 ? Math.PI * 2 * smooth(k, 0.1, 0.78) : 0);
 /** Point the holder along the blade: the move's plane, the angle within it, the roll about the blade. */
@@ -172,6 +212,7 @@ export const trailFrom = (pose) => Math.max(-3, Math.min(3, pose.from - pose.a))
  * like a fencer: right foot leading, left foot back and turned out, knees bent. Each move then steps:
  * the sweeps shift his weight across, the chop and the stab lunge forward, the rising cut comes up out
  * of a crouch, the twirl patters on his toes, and the somersault tucks his feet up and lands deep.
+ * One-handed, he turns side-on to put his sword arm out in front.
  * `drop` lowers the hips, `fwd` carries them forward, `twist` turns the shoulders (the hips go half as
  * far), `pitch` bows the chest. `k` is 0 on guard.
  */
@@ -198,6 +239,28 @@ export function swordBody(move, k, d = 1) {
       twist = lerp(0.25, move === 'thrust' ? 0.55 : 0.05, out) - 0.2 * wind;
       break;
     }
+    case 'fence': {
+      // Side-on and low, the front foot stamping out again with the second stab.
+      const far = stab(k), on = ease * (1 - home);
+      lead[2] += 0.75 * out;
+      lead[1] += 0.14 * (Math.sin(Math.PI * smooth(k, 0.05, 0.28)) + Math.sin(Math.PI * smooth(k, 0.44, 0.62)));
+      back[2] -= 0.35 * out;
+      drop += 0.28 * out;
+      fwd = 0.2 * out + 0.2 * far;
+      pitch += 0.12 * out;
+      twist = 0.25 + 0.6 * on;
+      break;
+    }
+    case 'wheel': {
+      // Up tall with his feet planted, his weight circling with the blade.
+      const p = k * Math.PI * 6;
+      lead[2] += 0.15 * out;
+      back[0] += 0.12 * out;
+      drop -= 0.08 * out;
+      pitch -= 0.08 * out;
+      twist = 0.25 - 0.3 * out + Math.sin(p) * 0.1 * out;
+      break;
+    }
     case 'rise': {
       // Up out of a crouch, the back foot pushing off.
       const low = (1 - smooth(k, 0.1, 0.5)) * ease;
@@ -218,6 +281,7 @@ export function swordBody(move, k, d = 1) {
       twist = 0.25 + Math.sin(p * 0.5) * 0.2 * out;
       break;
     }
+    case 'reel':
     case 'spin': {
       // Feet in close under him for the turn, rising onto the balls of the feet, then a wide stance to stop.
       const turning = smooth(k, 0.04, 0.2) * (1 - smooth(k, 0.8, 0.95));

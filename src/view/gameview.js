@@ -984,7 +984,7 @@ export class GameView {
         const v = this.beasts.get(ev.id);
         if (v) v.flash = Math.max(v.flash ?? 0, 0.5);
         // The big moves land harder than a sweep.
-        const big = ['chop', 'spin', 'leap', 'thrust'].includes(ev.move);
+        const big = ['chop', 'spin', 'leap', 'thrust', 'reel'].includes(ev.move);
         this.sparks.burst(V(ev.x, ev.y, ev.z), big ? 40 : 26, { color: Math.random() < 0.5 ? '#bff4ff' : SWORD_COLOR.getStyle(), power: 6, speed: big ? 12 : 9, up: 3, size: 0.1, life: 0.4, spread: 0.6 });
         this.shake = Math.max(this.shake, big ? 0.5 : 0.3);
         this.freeze = Math.max(this.freeze, big ? 0.06 : 0.035);

@@ -21,7 +21,9 @@ export const WEAPONS = {
 /**
  * Holding fire runs the light sword through a combo, one move after another, like a movie sword fight:
  * two flat sweeps, a chop from overhead, a rising cut, a twirl that spins the blade in front of him,
- * a lunging stab, a somersault that slams down where he lands, and a double spin to finish.
+ * a lunging stab, a somersault that slams down where he lands, and a double spin to finish. In among
+ * them are four with the sword in one paw: a slash at the full length of his arm, the blade whirled
+ * overhead, a fencer's double stab, and a turn with the sword held right out.
  * `time` scales the sword's swing; `hits` are when it bites, as fractions of the move (`land`: when he
  * lands instead); `arc` (radians) and `reach` replace the sword's own; `power` scales damage and knock;
  * `lunge` carries him forward (m/s), `leap` throws him up (m/s) and forward, `turns` spins his body.
@@ -29,9 +31,13 @@ export const WEAPONS = {
 export const SWORD_MOVES = [
   { name: 'sweep', time: 1, hits: [0.34], arc: 2.4, reach: 4.2, power: 1 },
   { name: 'sweep', time: 1, hits: [0.34], arc: 2.4, reach: 4.2, power: 1 },
+  { name: 'slash', time: 1.15, hits: [0.36], arc: 2.8, reach: 5.2, power: 1.1 },
   { name: 'chop', time: 1.15, hits: [0.44], arc: 1.2, reach: 5, power: 1.4 },
+  { name: 'wheel', time: 1.8, hits: [0.3, 0.52, 0.74], arc: 2.6, reach: 4.6, power: 0.55 },
   { name: 'rise', time: 1, hits: [0.34], arc: 2, reach: 4.2, power: 1 },
   { name: 'twirl', time: 1.8, hits: [0.3, 0.55, 0.8], arc: 2.2, reach: 3.8, power: 0.55 },
+  { name: 'fence', time: 1.4, hits: [0.28, 0.62], arc: 0.7, reach: 6.2, power: 0.9, lunge: 7 },
+  { name: 'reel', time: 1.4, hits: [0.45], arc: 7, reach: 5.2, power: 1.2 },
   { name: 'thrust', time: 0.9, hits: [0.4], arc: 0.7, reach: 6.2, power: 1.5, lunge: 9 },
   { name: 'leap', time: 2.9, land: true, arc: 7, reach: 4.4, power: 1.7, leap: 10, lunge: 7 },
   { name: 'spin', time: 2, hits: [0.35, 0.75], arc: 7, reach: 4.6, power: 1.1, turns: 2 },
