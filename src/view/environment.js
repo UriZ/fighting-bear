@@ -370,7 +370,11 @@ export function createFloes(level) {
         const a = 1 + r * N + i, b = 1 + r * N + j, c = a + N, d = b + N;
         idx.push(a, b, c, b, d, c);
       }
+      // The underside, for whoever swims beneath it.
+      const u = 1 + (rings.length - 1) * N;
+      idx.push(u + i, u + j, pos.length / 3);
     }
+    pos.push(f.x, FLOE_TOP - 2.9, f.z);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
@@ -793,6 +797,8 @@ export function createEnvironment(scene, source) {
   return {
     root,
     fire,
+    /** What isn't there from under the water. */
+    above: [sky, snow, water],
     fog: slope ? 0.0075 : fire ? 0.0085 : 0.0105,
     fogColor: fire ? FIRE_FOG : FOG,
     gates,

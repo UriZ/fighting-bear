@@ -1,11 +1,12 @@
 import { approach, clamp, smoothstep } from './math.js';
 import { PIPE, SURF, SURF_ALONG, courseX, crestDist, faceSteep, overCrest, pipeAt } from './slope.js';
-import { laneHalf, rideHeight } from './sea.js';
+import { laneHalf, rideHeight, seaHeight } from './sea.js';
 import { JET, PLAYER, RIDE } from './tuning.js';
 import { turnToward } from './math.js';
 import { FLY, takeoffTime } from './tuning.js';
 import { updateFlight } from './fly.js';
 import { armGuns } from './guns.js';
+import { updateDuck } from './plunge.js';
 
 const TAU = Math.PI * 2;
 
@@ -16,7 +17,7 @@ const TAU = Math.PI * 2;
 
 export function mount(sim, fresh = false) {
   const p = sim.player;
-  Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0 });
+  Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0, dunk: 0, under: false });
   if (sim.level.sky) {
     Object.assign(p, { flying: true, takeoff: fresh ? 0 : takeoffTime(sim.level), loop: 0, roll: 0, pitch: 0, landing: false, catching: null, vx: 0, vy: 0, vz: fresh ? (sim.level.space ? 0 : -6) : -FLY.speed });
     if (!fresh) Object.assign(p, { grounded: false, y: FLY.cruise });
@@ -146,7 +147,7 @@ export function updateRide(sim, dt, input) {
     else p.vz = approach(p.vz, -top, (mz > 0.3 ? 16 : 6) * dt);
   }
   if (p.grounded) {
-    if (input.jump) {
+    if (input.jump && !p.dunk) {
       p.vy = Math.max(p.vy, 0) + RIDE.pop;
       p.y += 0.05;
       sim.emit('jump');
@@ -208,6 +209,7 @@ export function updateRide(sim, dt, input) {
       bounce(sim, b);
       continue;
     }
+    if (p.under) continue; // right underneath it
     sim.damageBlock(b, 1e4, false);
     if (p.boost <= 0) {
       sim.hurtPlayer(RIDE.crashDamage, { x: p.x, z: p.z });
@@ -215,12 +217,23 @@ export function updateRide(sim, dt, input) {
     }
   }
 
-  const ground = rideHeight(L, p.x, p.z);
+  // Duck under the water, where there is any, and burst back out of it.
+  const out = p.grounded || p.dunk ? updateDuck(sim, dt, input.rise ?? 0, L.kind === 'ocean' ? !L.space : !!wave) : 0;
+  const water = L.kind === 'ocean' ? seaHeight(L, p.x, p.z) : rideHeight(L, p.x, p.z);
+  if (out > 0) {
+    p.vy = Math.max(p.vy, 0) * 0.4 + out;
+    p.y = water + 0.05;
+    takeOff(sim, p);
+  }
+  const ground = p.dunk > 0 ? water - p.dunk : rideHeight(L, p.x, p.z);
   const gap = p.y - ground;
   const lip = pipe > 0.5 && Math.abs(p.x - courseX(L, p.z)) > PIPE.lip - 0.25 && Math.abs(p.vx - drift) > 4;
   const crest = p.grounded && p.vy > 0 && overCrest(L, p.x, p.z - p.vz * dt, p.z);
   if (!p.grounded || !wave) p.groundY = null;
-  if (p.grounded && (gap > 0.35 || lip || crest)) {
+  if (p.dunk > 0) {
+    p.y = ground;
+    p.vy = 0;
+  } else if (p.grounded && (gap > 0.35 || lip || crest)) {
     if (lip) {
       p.vy = Math.max(p.vy, RIDE.lipPop);
       p.y = Math.max(p.y, ground);

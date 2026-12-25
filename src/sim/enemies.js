@@ -225,8 +225,10 @@ function updateShark(sim, e, dt) {
     const t = Math.min(1, e.t / e.leapT);
     e.x = e.sx + (e.ex - e.sx) * t;
     e.z = e.sz + (e.ez - e.sz) * t;
-    e.y = -1 + 4 * d.peak * t * (1 - t);
-    e.pitch = Math.atan2(4 * d.peak * (1 - 2 * t), e.leapLen);
+    // Out of the water and over him; or, if he's diving, down through where he is.
+    const peak = e.peak ?? d.peak;
+    e.y = -1 + 4 * peak * t * (1 - t);
+    e.pitch = Math.atan2(4 * peak * (1 - 2 * t), e.leapLen);
     if (!e.hit && dist < 1.75 && Math.abs(e.y - (p.y + 1.2)) < 2) {
       e.hit = true;
       sim.hurtPlayer(d.damage, e);
@@ -298,7 +300,7 @@ function startLeap(sim, e) {
     const x = e.x + dx * len;
     const z = e.z + dz * len;
     if (!isWater(sim.level, x, z) || !isWater(sim.level, x + dx * 1.5, z + dz * 1.5)) continue;
-    Object.assign(e, { sx: e.x, sz: e.z, ex: x, ez: z, leapLen: len, leapT: len / e.def.leapSpeed, hit: false });
+    Object.assign(e, { sx: e.x, sz: e.z, ex: x, ez: z, leapLen: len, leapT: len / e.def.leapSpeed, hit: false, peak: p.under ? Math.min(-0.5, p.y + 2.2) : e.def.peak });
     e.yaw = Math.atan2(dx, dz);
     enter(e, 'leap');
     sim.emit('splash', { x: e.x, z: e.z, size: 1 });
@@ -362,7 +364,7 @@ function updateOrca(sim, e, dt) {
       const along = (p.x - e.x) * dx + (p.z - e.z) * dz;
       const perp = Math.abs((p.x - e.x) * dz - (p.z - e.z) * dx);
       const clearance = p.y - FLOE_TOP; // the beam skims the ice, so a jump clears it
-      if (along > 0 && along < e.laserLen && perp < d.laserWidth && clearance < 0.95) sim.hurtPlayer(d.laserDamage, e);
+      if (along > 0 && along < e.laserLen && perp < d.laserWidth && clearance < 0.95 && !p.under) sim.hurtPlayer(d.laserDamage, e);
       if (e.t > d.laserTime) enter(e, 'circle');
       break;
     }
@@ -403,7 +405,7 @@ function updateOrca(sim, e, dt) {
       e.pitch = 0.95 * (1 - 1.8 * t);
       if (t >= 1) {
         sim.emit('slam', { x: e.x, z: e.z, r: d.slamRadius });
-        if (distTo(e, p) < d.slamRadius && p.y - FLOE_TOP < 1.4) sim.hurtPlayer(d.slamDamage, e);
+        if (distTo(e, p) < d.slamRadius && p.y - FLOE_TOP < 1.4 && !p.under) sim.hurtPlayer(d.slamDamage, e);
         sim.crackAt(e.x, e.z, 2);
         for (const o of [...sim.level.obstacles]) if (Math.hypot(o.x - e.x, o.z - e.z) < o.r + 2.4) sim.damageBlock(o, 1e4);
         enter(e, 'beached');

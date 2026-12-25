@@ -102,8 +102,8 @@ export class Hud {
     for (const el of document.querySelectorAll('[data-k=belt]')) el.hidden = !sim.belt;
     $('[data-t=swap]').hidden = sim.weapons.length < 2;
     $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].short ?? WEAPONS[sim.weapon].name.split(' ')[0];
-    $('[data-t=sink]').hidden = !p.diving;
-    $('[data-t=jump] span').textContent = p.diving ? 'Up' : p.flying ? 'Loop' : 'Jump';
+    $('[data-t=sink]').hidden = !(p.diving || p.under || p.swimming || p.dunk > 0 || (p.riding && !sim.level.space && (sim.level.kind === 'ocean' || sim.avalanche?.on && sim.level.surf)));
+    $('[data-t=jump] span').textContent = p.diving || p.under ? 'Up' : p.flying ? 'Loop' : 'Jump';
     for (const el of document.querySelectorAll('[data-k=dash] span')) el.textContent = p.flying ? 'Roll' : 'Dash';
     const board = sim.pickups.find((o) => o.board);
     const near = sim.active || p.riding ? null : sim.pickups.find((o) => (o.ice || o.roof) && Math.hypot(o.x - p.x, o.z - p.z) < 14);

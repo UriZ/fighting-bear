@@ -43,7 +43,7 @@ export function updateSword(sim, dt, held) {
 
 /** Carry him forward: a stab lunges for its first part, a somersault for as long as he is up. */
 function carry(sim, p, m, dt) {
-  if (p.riding || p.diving) return;
+  if (p.riding || p.diving || p.under) return;
   if (m.leap ? p.grounded && p.swing > 0.1 : p.swing > 0.45) return;
   const dx = Math.sin(p.yaw), dz = Math.cos(p.yaw);
   // A stab stops at whatever it runs into; a somersault goes right over.

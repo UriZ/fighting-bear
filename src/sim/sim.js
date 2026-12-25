@@ -2,6 +2,7 @@ import { approach, clamp, createRng, wrapAngle } from './math.js';
 import { SWIM_Y, buildWorld, floeAt, halfAt, pushOut, rayHit, surfaceAt } from './world.js';
 import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, SUB, TANK, WEAPONS, WHALE } from './tuning.js';
 import { diveRange, updateDepth } from './dive.js';
+import { updatePlunge } from './plunge.js';
 import { mount, updateRide } from './ride.js';
 import { bodyDist } from './seabeasts.js';
 import { seaHeight } from './sea.js';
@@ -95,7 +96,7 @@ export class Sim {
       grounded: true, swimming: false, shotT: 0, riding: false,
       beltCd: 0, beltT: 0,
       ammo: MISSILE.salvo, reload: 0, salvo: false, launchT: 0, trigger: null,
-      diving: false,
+      diving: false, under: false,
     };
     if (this.level.kind !== 'deep') return;
     Object.assign(this.player, { diving: true, swimming: true, grounded: false, y: Math.max(DIVE.cruise, diveRange(this.level, x, z)[0]) });
@@ -209,19 +210,20 @@ export class Sim {
       p.invuln = Math.max(p.invuln, PLAYER.dashTime + 0.08);
       this.emit('dash');
     }
+    const deep = p.diving || p.under;
     if (p.dashT > 0) {
       p.dashT -= dt;
-      const s = p.diving ? (this.sub ? SUB : DIVE).dashSpeed : p.swimming ? PLAYER.dashSpeed * 0.6 : PLAYER.dashSpeed;
+      const s = deep ? (this.sub ? SUB : DIVE).dashSpeed : p.swimming ? PLAYER.dashSpeed * 0.6 : PLAYER.dashSpeed;
       p.vx = p.dashX * s;
       p.vz = p.dashZ * s;
     } else {
-      const speed = p.diving ? (this.sub ? SUB : DIVE).speed : p.swimming ? PLAYER.swimSpeed : PLAYER.speed;
-      const accel = p.diving ? (this.sub ? SUB : DIVE).accel : PLAYER.accel * (p.grounded || p.swimming ? 1 : 0.5);
+      const speed = deep ? (this.sub ? SUB : DIVE).speed : p.swimming ? PLAYER.swimSpeed : PLAYER.speed;
+      const accel = deep ? (this.sub ? SUB : DIVE).accel : PLAYER.accel * (p.grounded || p.swimming ? 1 : 0.5);
       p.vx = approach(p.vx, mx * speed, accel * dt);
       p.vz = approach(p.vz, mz * speed, accel * dt);
     }
 
-    if (input.jump && !p.diving && (p.grounded || p.swimming)) {
+    if (input.jump && !deep && (p.grounded || p.swimming)) {
       p.vy = PLAYER.jump;
       p.grounded = false;
       p.swimming = false;
@@ -240,6 +242,7 @@ export class Sim {
     p.z = clamp(p.z, Math.max(enc ? enc.gateZ + 1.6 : this.level.home.z - 3, board ? board.z - 1 : -Infinity), this.active ? enc.backZ : p.z < this.level.rideEnd ? this.level.rideEnd : this.level.maxZ);
 
     if (p.diving) return updateDepth(this, dt, input);
+    if (updatePlunge(this, dt, input)) return;
     const surface = surfaceAt(this.level, p.x, p.z);
     const wasAir = !p.grounded && !p.swimming;
     if (p.vy > 0 || p.y > surface.height + 0.05) {

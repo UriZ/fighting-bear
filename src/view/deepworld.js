@@ -11,7 +11,8 @@ import { HEAT } from './shades.js';
 const WATER = new THREE.Color('#0b4a66');
 const DENSITY = 0.0185;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const fogged = { uFog: { value: WATER }, uDense: { value: DENSITY } };
+/** The colour and thickness of the water, for everything seen through it. */
+export const fogged = { uFog: { value: WATER }, uDense: { value: DENSITY } };
 const FOG = /* glsl */ `uniform vec3 uFog; uniform float uDense;
   float clear(float d) { return exp(-pow(d * uDense, 2.0)); }`;
 /** Bright ripples of light that the waves overhead throw on everything below. */
@@ -25,7 +26,7 @@ const CAUSTIC = /* glsl */ `
   }`;
 
 /** Standard material with world position, noise and caustics to hand. `color` edits diffuseColor; `up` is the world normal's y. */
-function litMaterial(key, opts, color, { light = 1.1, vertex = '' } = {}) {
+export function litMaterial(key, opts, color, { light = 1.1, vertex = '' } = {}) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, ...opts });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, shared);
@@ -149,7 +150,16 @@ export function scatter(geo, mat, n, where, rng) {
   return m;
 }
 
-function kelpGeometry() {
+export const rockMaterial = () => litMaterial('rock', { flatShading: true }, `float grain = fbm(vW.xz * 0.7 + vW.y * 0.5);
+    diffuseColor.rgb = mix(vec3(0.05, 0.085, 0.11), vec3(0.2, 0.27, 0.29), grain) + vec3(0.02, 0.12, 0.07) * smoothstep(0.4, 0.9, up) * fbm(vW.xz * 2.0);`);
+/** Silt in ripples, bare stone where it's steep. */
+export const sandMaterial = () => litMaterial('sand', {}, `float far = length(vViewPosition);
+    float n1 = fbm(vW.xz * 0.35), n2 = fbm(vW.xz * 1.7 + n1 * 2.0);
+    float dunes = 0.5 + 0.5 * sin(vW.z * 3.2 + n1 * 14.0 + vW.x * 0.7);
+    vec3 silt = mix(vec3(0.2, 0.27, 0.27), vec3(0.5, 0.53, 0.44), n2) * (0.82 + 0.25 * dunes * smoothstep(40.0, 10.0, far));
+    vec3 stone = mix(vec3(0.045, 0.085, 0.11), vec3(0.17, 0.25, 0.28), n2) + vec3(0.0, 0.07, 0.04) * n1;
+    diffuseColor.rgb = mix(stone, silt, smoothstep(0.72, 0.93, up + (n2 - 0.5) * 0.25));`, { light: 1.5 });
+export function kelpGeometry() {
   const pos = [], idx = [];
   const ribbon = (pts, width) => {
     const base = pos.length / 3;
@@ -170,7 +180,7 @@ function kelpGeometry() {
   g.computeVertexNormals();
   return g;
 }
-const SWAY = `float bend = transformed.y * transformed.y; vec3 root = toWorld[3].xyz;
+export const SWAY = `float bend = transformed.y * transformed.y; vec3 root = toWorld[3].xyz;
   transformed.x += sin(uTime * 0.8 + root.x * 0.7 + root.z * 0.2 + transformed.y * 2.5) * 0.13 * bend;
   transformed.z += cos(uTime * 0.6 + root.z * 0.5 + transformed.y * 2.0) * 0.09 * bend;`;
 
@@ -215,8 +225,7 @@ function createGarden(level) {
     g.add(scatter(finger, m, 46, beside(level, 0.8, 2.4), rng));
   }
 
-  const rock = litMaterial('rock', { flatShading: true }, `float grain = fbm(vW.xz * 0.7 + vW.y * 0.5);
-    diffuseColor.rgb = mix(vec3(0.05, 0.085, 0.11), vec3(0.2, 0.27, 0.29), grain) + vec3(0.02, 0.12, 0.07) * smoothstep(0.4, 0.9, up) * fbm(vW.xz * 2.0);`);
+  const rock = rockMaterial();
   for (let v = 0; v < 3; v++)
     g.add(scatter(bergGeometry(rng, 1.6, 1, 1.3, 0.6), rock, 60, (r) => {
       const o = beside(level, 0.7, 4.2)(r);
@@ -353,7 +362,8 @@ function createJellies(level) {
 }
 
 /** Shoals that wheel about a moving point, and open up as the bear comes through. */
-function createShoals(level) {
+/** Fish going round and round, a shoal at each of `spots`. They scatter from the bear. */
+export function createShoals(spots) {
   const rng = createRng(19);
   const body = new THREE.SphereGeometry(0.16, 8, 6).scale(0.32, 0.75, 1.5), tail = new THREE.ConeGeometry(0.12, 0.2, 4).scale(0.2, 1, 1).rotateX(Math.PI / 2).translate(0, 0, -0.3);
   const g = new THREE.Group();
@@ -361,7 +371,6 @@ function createShoals(level) {
   g.children[1].material = g.children[0].material;
   const geo = compact(g).children[0].geometry;
   const out = new THREE.Group();
-  const spots = [[-6, 7, -14], [7, 5.5, -60], [-7, 8, -96], [8, 6, -146], [-6, 7, -176], [6, 7.5, -214], [-4, 6, -282], [5, 8, -290]];
   out.userData.bear = { value: V(0, -99, 0) };
   for (const [x, y, z] of spots) {
     const n = 80, m = new THREE.InstancedMesh(geo.clone(), null, n);
@@ -395,8 +404,8 @@ function createShoals(level) {
 }
 
 /** Specks drifting in the light, and strings of bubbles from cracks in the sea floor. */
-function createMotes(level) {
-  const n = 1500, vents = 14, per = 22, total = n + vents * per;
+export function createMotes(level, { vents = 14 } = {}) {
+  const n = 1500, per = 22, total = n + vents * per;
   const p = new Float32Array(total * 3), r = new Float32Array(total), b = new Float32Array(total);
   const rng = createRng(3);
   for (let i = 0; i < n; i++) {
@@ -487,15 +496,9 @@ export function createDeep(scene, source) {
   const windows = [{ x: 0, z: 5, r: 4.5 }];
   for (let z = -16; z > level.home.z + 24; z -= 17 + rng() * 9) windows.push({ x: (rng() - 0.5) * 24, z, r: 1.8 + rng() * 2 });
 
-  const sand = litMaterial('sand', {}, `float far = length(vViewPosition);
-    float n1 = fbm(vW.xz * 0.35), n2 = fbm(vW.xz * 1.7 + n1 * 2.0);
-    float dunes = 0.5 + 0.5 * sin(vW.z * 3.2 + n1 * 14.0 + vW.x * 0.7);
-    vec3 silt = mix(vec3(0.2, 0.27, 0.27), vec3(0.5, 0.53, 0.44), n2) * (0.82 + 0.25 * dunes * smoothstep(40.0, 10.0, far));
-    vec3 stone = mix(vec3(0.045, 0.085, 0.11), vec3(0.17, 0.25, 0.28), n2) + vec3(0.0, 0.07, 0.04) * n1;
-    diffuseColor.rgb = mix(stone, silt, smoothstep(0.72, 0.93, up + (n2 - 0.5) * 0.25));`, { light: 1.5 });
-  root.add(createDome(), sheet(level, (x, z) => seabedHeight(level, x, z), sand), createRoof(level, windows), createShafts(level, windows));
+  root.add(createDome(), sheet(level, (x, z) => seabedHeight(level, x, z), sandMaterial()), createRoof(level, windows), createShafts(level, windows));
   const garden = createGarden(level);
-  const shoals = createShoals(level), motes = createMotes(level), shards = new Shards();
+  const shoals = createShoals([[-6, 7, -14], [7, 5.5, -60], [-7, 8, -96], [8, 6, -146], [-6, 7, -176], [6, 7.5, -214], [-4, 6, -282], [5, 8, -290]]), motes = createMotes(level), shards = new Shards();
   const exit = createExit(level);
   root.add(garden.group, createBones(level, -71, -83), createWreck(level, level.wreck), createJellies(level), shoals, motes, shards.mesh, exit);
 
@@ -544,6 +547,8 @@ export function createDeep(scene, source) {
     setPixelScale: (h) => (motes.material.uniforms.uScale.value = h),
     update(dt, focus, camera) {
       shared.uTime.value += dt;
+      fogged.uFog.value = WATER;
+      fogged.uDense.value = DENSITY;
       root.children[0].position.copy(camera.position);
       shoals.userData.bear.value.copy(focus);
       key.position.copy(focus).add(o.set(-5, 20, 7));

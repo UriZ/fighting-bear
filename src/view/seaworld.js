@@ -231,9 +231,9 @@ export function createSea(scene, source) {
   const root = new THREE.Group();
   scene.add(root);
   const clock = { value: 0 }, rng = createRng(23);
-  const dome = createDome(), marks = { uRing: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uWarn: { value: new THREE.Vector4() }, uDrops: { value: Array.from({ length: DROPS }, () => new THREE.Vector4()) } }, shore = shoreOf(level, 130), water = createWater(level, clock, marks, shore), floes = createFloes(level), shards = new Shards();
+  const dome = createDome(), marks = { uRing: { value: new THREE.Vector4() }, uShade: { value: new THREE.Vector4() }, uWarn: { value: new THREE.Vector4() }, uDrops: { value: Array.from({ length: DROPS }, () => new THREE.Vector4()) } }, shore = shoreOf(level, 130), water = createWater(level, clock, marks, shore), floes = createFloes(level), shards = new Shards(), gulls = createGulls(level);
   const look = { flat: true, snowLine: 0.58 }, ice = iceMaterial(look);
-  root.add(dome, water, createTerrain(level), floes, shards.mesh, createGulls(level));
+  root.add(dome, water, createTerrain(level), floes, shards.mesh, gulls);
   const ramps = createRamps(level);
   if (ramps.length) root.add(...ramps);
   const scenery = level.arches.map((a) => createArch(level, a.z, rng, ice));
@@ -295,7 +295,7 @@ export function createSea(scene, source) {
   gates.forEach((g) => root.add(g.group));
   const ground = breakage.walls(root), o = V();
   return {
-    root, gates, shards, ice, blocks, fog: DENSITY, fogColor: FOG, sea: true,
+    root, gates, shards, ice, blocks, fog: DENSITY, fogColor: FOG, sea: true, above: [dome, water, gulls],
     warmIce: () => new THREE.Mesh(blocks.get(1).mesh.geometry, iceMaterial(look)),
     syncIce(world, dt) {
       clock.value = world.clock;

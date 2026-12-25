@@ -491,7 +491,7 @@ export function createSurf(scene, source) {
   const o = V(), cam = V();
   let clock = 0;
   return {
-    root, gates, shards, ice, blocks, fog: DENSITY, fogColor: FOG, surf: true,
+    root, gates, shards, ice, blocks, fog: DENSITY, fogColor: FOG, surf: true, above: [dome, face.mesh, face.sea, lip.mesh, trail.mesh, floe],
     warmIce: () => new THREE.Mesh(blocks.values().next().value.mesh.geometry, iceMaterial(look)),
     syncIce(world, dt) {
       clock += dt;

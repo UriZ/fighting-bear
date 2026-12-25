@@ -5,6 +5,7 @@ import { landHeight } from './world.js';
 import { CATCH, FLY, PLAYER, RIDE, takeoffTime } from './tuning.js';
 import { bounce } from './ride.js';
 import { stowGuns } from './guns.js';
+import { updateDuck } from './plunge.js';
 
 const TAU = Math.PI * 2;
 /** The rocket's launch: 3, 2, 1 on the pad, lift-off, and the climb to `height`. Times are seconds into the launch. */
@@ -214,7 +215,12 @@ export function updateFlight(sim, dt, input) {
     p.y += p.vy * dt;
     // Hold the nose down at the bottom and she touches the water on her floats.
     const low = floor + (up < -0.3 ? 0 : FLY.low);
-    if (p.y < low) {
+    // Down on the water and still pushing down: she goes under like a duck, and bursts back out.
+    if (!L.space && (p.dunk > 0 || (p.y - floor < 0.4 && (input.rise ?? 0) < 0))) {
+      const out = updateDuck(sim, dt, input.rise ?? 0, true);
+      p.y = floor - p.dunk;
+      p.vy = p.dunk > 0 ? -p.dunkV : out;
+    } else if (p.y < low) {
       p.y = approach(p.y, low, 12 * dt);
       p.vy = Math.max(p.vy, 0);
     }

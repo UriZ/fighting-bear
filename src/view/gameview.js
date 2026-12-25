@@ -12,6 +12,8 @@ import { SabreView } from './sabre.js';
 import { MammothView } from './mammoth.js';
 import { LobsterView } from './lobster.js';
 import { Shock } from './fireworld.js';
+import { Undersea, DENSE } from './undersea.js';
+import { bedHeight, hasSea } from '../sim/plunge.js';
 import { SWORD_COLOR, SwordTrail, createSword, swordFlip, swordSpin } from './sword.js';
 import { swordMove } from '../sim/sword.js';
 import { SealView } from './seals.js';
@@ -109,6 +111,7 @@ function haloMaterial() {
 export class GameView {
   constructor(stage, level, audio) {
     this.stage = stage;
+    this.under = 0;
     this.level = level;
     this.world = level;
     this.audio = audio;
@@ -120,6 +123,8 @@ export class GameView {
     this.env = this.envFor(level);
     this.bear = new BearView();
     scene.add(this.bear.group);
+    this.undersea = new Undersea(scene);
+    this.undersea.setLevel(this.env, level.kind);
     this.cubs = CUBS.map((who) => {
       const c = new BearView({ armour: false, shells: 10, length: 0.14 });
       c.group.scale.setScalar(who.size);
@@ -220,6 +225,7 @@ export class GameView {
     this.stepT = 0;
     stage.onResize = (h) => {
       this.env.setPixelScale(h * 0.9);
+      this.undersea.setPixelScale(h * 0.9);
       this.sparks.mat.uniforms.uScale.value = h;
       this.puffs.mat.uniforms.uScale.value = h;
       this.bubbles.mat.uniforms.uScale.value = h;
@@ -254,6 +260,8 @@ export class GameView {
     this.wake.list = [];
     this.bear.dive(!!this.env.deep);
     this.stage.grade.uniforms.uWater.value = this.env.deep ? 1 : 0;
+    this.surface();
+    this.undersea.setLevel(this.env, level.kind);
     this.placeCubs();
     for (const v of this.avalanches?.values() ?? []) v.visible = false;
     this.ava = null;
@@ -413,6 +421,7 @@ export class GameView {
 
   beginPlay(sim) {
     this.world = sim.level;
+    this.surface();
     this.hero.visible = false;
     this.bear.setCloseUp(false);
     this.placeCubs();
@@ -424,6 +433,41 @@ export class GameView {
     this.frameShot(sim);
     this.stage.camera.updateProjectionMatrix();
     this.snapCamera(sim);
+  }
+  /** In the water, here or in the level that is all under water: what flies up is bubbles, not snow. */
+  get wet() {
+    return this.env.deep || this.bearUnder;
+  }
+  /** Is there open water in this level for him to dive into? */
+  get diveable() {
+    return !this.space && (hasSea(this.level) || !!this.level.surf || !!this.env.sea);
+  }
+  /** Back above the water: put the sky, the snow and the sea back. */
+  surface() {
+    if (!this.sunk) return;
+    this.sunk = false;
+    this.undersea.show(false);
+    for (const env of this.envs.values()) for (const o of env.above ?? []) o.visible = true;
+    this.scene.fog.density = this.env.fog;
+    this.scene.fog.color.copy(this.env.fogColor);
+    this.stage.grade.uniforms.uWater.value = this.env.deep ? 1 : 0;
+    this.audio.submerge(!!this.env.deep);
+  }
+  /** Once the camera itself is under: everything above goes, and there is the sea floor, the fish and the light. */
+  submerge(sim) {
+    const cam = this.stage.camera.position;
+    const below = this.diveable && sim.phase !== 'won' && cam.y < this.seaY(cam.x, cam.z) - 0.15;
+    if (!below) return this.surface();
+    if (!this.sunk) {
+      this.sunk = true;
+      this.undersea.show(true);
+      this.scene.fog.density = DENSE;
+      this.scene.fog.color.copy(this.undersea.fogColor);
+      this.stage.grade.uniforms.uWater.value = 1;
+      this.audio.submerge(true);
+    }
+    for (const o of this.env.above) o.visible = false;
+    this.undersea.update(sim.level, this.stage.camera, _p.copy(sim.player), (x, z) => this.seaY(x, z));
   }
   /** What everything leaves in the ground. His paw prints, wherever he walks: each where the foot came down, and two deep ones where he lands from a jump. */
   pressPrints(sim, p, dt) {
@@ -537,12 +581,20 @@ export class GameView {
       look: V(p.x * 0.5 + mid * 0.5 + ax * 0.5, ahead * 0.55 + p.y * 0.45 + 1.5, p.z - 10),
     };
   }
+  /** Under water with him, and low enough to see the surface over his head. */
+  composeUnder(p, ax, az) {
+    const back = p.riding ? 8.5 : 7.4 + az, x = p.riding ? p.x + (p.flying || this.level.surf ? 1.5 : 0) : p.x * 0.94 - ax * 0.7, z = p.z + back;
+    const roof = this.env.sea || this.level.surf ? this.seaY(x, z) - 1.2 : surfaceAt(this.world, x, z).kind === 'floe' ? -3 : -1.1;
+    const floor = this.undersea.floorAt(this.world, x, z) + 0.9;
+    return { pos: V(x, Math.max(floor, Math.min(roof, p.y + 2.1)), z), look: V(p.x + ax, p.y + 1.5, p.z - 5.5) };
+  }
   composeShot(sim, aim) {
     const p = sim.player;
     const ax = THREE.MathUtils.clamp((aim.x - p.x) * 0.16, -2.4, 2.4);
     const az = THREE.MathUtils.clamp((aim.z - p.z) * 0.12, -1.5, 2.2);
     if (this.env.deep) return this.composeDive(sim, p, ax, az);
     if (sim.phase === 'won') return this.composeReunion(p);
+    if (p.under) return this.composeUnder(p, ax, az);
     const slope = this.world.kind === 'slope';
     const floor = slope || this.env.sea ? rideHeight(this.world, p.x, p.z) : 0;
     if (p.flying) return this.composeFlight(sim, p, ax);
@@ -673,8 +725,11 @@ export class GameView {
   fizz(at, n, opts = {}) {
     this.bubbles.burst(at, n, { color: BUBBLE, speed: 2.4, up: 1, size: 0.2, life: 1.5, gravity: -5, drag: 1.8, spread: 0.4, ...opts });
   }
+  bubbleCloud(at, n) {
+    this.fizz(V(at.x, at.y - 0.4, at.z), n, { speed: 4, up: -2, size: 0.26, life: 1.8, spread: 1.1 });
+  }
   splash(p, size, n = 40) {
-    if (this.env.deep) return this.fizz(V(p.x, (p.y ?? DIVE.cruise) + 1, p.z), n, { speed: 5 * size, spread: size });
+    if (this.wet) return this.fizz(V(p.x, (p.y ?? DIVE.cruise) + 1, p.z), n, { speed: 5 * size, spread: size });
     const at = V(p.x, this.seaY(p.x, p.z) + 0.05, p.z);
     this.puffs.burst(at, n, { color: '#dff2fa', speed: 3.2 * size, up: 9 * Math.sqrt(size), size: 0.17 * size, life: 1.1, gravity: 13, spread: 0.7 * size });
     this.puffs.burst(at, n / 4, { color: '#bfe0ee', speed: 2 * size, up: 3, size: 0.9 * size, life: 0.9, gravity: 4, spread: size, alpha: 0.3, grow: 1 });
@@ -734,7 +789,8 @@ export class GameView {
         break;
       case 'equip': a.play('equip'); break;
       case 'hint':
-        if (ev.how === 'ice') hud.banner('Frozen solid', 'Shoot or claw the ice to get it out');
+        if (ev.how === 'sunk') hud.banner('Something is shining down there', document.body.classList.contains('touch') ? 'Get in the water and hold Down to dive' : 'Get in the water and hold C to dive');
+        else if (ev.how === 'ice') hud.banner('Frozen solid', 'Shoot or claw the ice to get it out');
         else hud.banner('Look up!', 'Roar to shake it loose');
         break;
       case 'drop': this.sparks.burst(V(ev.x, ev.y + 1.2, ev.z), 40, { color: ORANGE, power: 4, speed: 5, up: 5, size: 0.1, life: 0.8 }); a.play('equip'); break;
@@ -742,7 +798,7 @@ export class GameView {
       case 'pulse':
         this.boom(at.clone().setY(p.y + 1.4), 26, '#ffe9a0');
         this.sparks.burst(V(p.x, p.y + 1, p.z), 70, { color: SHOCK, power: 5, speed: 13, up: 3, size: 0.12, life: 0.6, drag: 2 });
-        if (this.env.deep) this.fizz(V(p.x, p.y + 1, p.z), 90, { speed: 13, size: 0.24, spread: 1 });
+        if (this.wet) this.fizz(V(p.x, p.y + 1, p.z), 90, { speed: 13, size: 0.24, spread: 1 });
         else if (!p.swimming) this.puffs.burst(V(p.x, p.y + 0.2, p.z), 60, { color: '#eef6fb', speed: 12, up: 3, size: 0.3, life: 0.8, drag: 2.5, gravity: 4, alpha: 0.7, grow: 1.4 });
         else this.splash(p, 1.4);
         this.shake = Math.max(this.shake, 1.1);
@@ -778,7 +834,7 @@ export class GameView {
         this.boom(b, 40, '#ff8a3c');
         const floor = Math.max(0, surfaceAt(this.world, ev.x, ev.z).height);
         if (ev.y - floor < 3) this.rings.add(ev.x, floor + 0.12, ev.z, 4.2, 0.45, '#ffb070');
-        if (this.env.deep) this.fizz(b, 50, { speed: 7, size: 0.32, spread: 0.6 });
+        if (this.wet) this.fizz(b, 50, { speed: 7, size: 0.32, spread: 0.6 });
         else if (ev.wet) this.splash(ev, 1.1, 34);
         else if (ev.y - floor < 2.5) this.puffs.burst(V(ev.x, floor + 0.2, ev.z), 26, { color: '#eef6fb', speed: 6, up: 7, size: 0.26, life: 0.9, spread: 0.6, gravity: 13 });
         this.shake = Math.max(this.shake, 0.6);
@@ -846,14 +902,30 @@ export class GameView {
       case 'clawStrike': this.clawStrike(ev, p); break;
       case 'roar':
         this.bear.trigger('roar');
-        this.rings.add(p.x, this.env.deep ? p.y + 1 : surfaceAt(this.world, p.x, p.z).height + 0.12, p.z, ev.r, 0.7, '#9fe8ff');
-        if (this.env.deep) this.fizz(V(p.x, p.y + 1.2, p.z), 80, { speed: 12, size: 0.22 });
+        this.rings.add(p.x, this.wet ? p.y + 1 : surfaceAt(this.world, p.x, p.z).height + 0.12, p.z, ev.r, 0.7, '#9fe8ff');
+        if (this.wet) this.fizz(V(p.x, p.y + 1.2, p.z), 80, { speed: 12, size: 0.22 });
         else this.puffs.burst(V(p.x, p.y + 0.4, p.z), 70, { color: '#e8f4fb', speed: 11, up: 2, size: 0.3, life: 0.8, drag: 2.5, gravity: 2, alpha: 0.6, grow: 1.5 });
         this.shake = 0.8;
         this.calls.roar();
         a.play('roar');
         break;
-      case 'dash': a.play(this.env.deep ? 'swoosh' : 'dash'); this.snowKick(at, 22); break;
+      case 'dash': a.play(this.wet ? 'swoosh' : 'dash'); this.snowKick(at, 22); break;
+      case 'plunge':
+        // In he goes: a crown of water above, and a cloud of bubbles all round him below.
+        this.bearUnder = false;
+        this.splash(at, p.riding ? 1.6 : 1, p.riding ? 110 : 60);
+        this.bubbleCloud(at, p.riding ? 90 : 60);
+        a.play('splash');
+        break;
+      case 'breach':
+        this.bearUnder = false;
+        this.splash(at, ev.leap ? 1.7 : 0.7, ev.leap ? 130 : 30);
+        if (ev.leap) {
+          this.rings.add(p.x, this.seaY(p.x, p.z) + 0.05, p.z, 5, 0.9, '#dff4fb', 'wave', 0.5);
+          this.shake = Math.max(this.shake, 0.35);
+        }
+        a.play('splash');
+        break;
       case 'stroke': this.fizz(at, 14, { gravity: -2 }); a.play('swoosh'); break;
       case 'bump':
         this.env.shards.burst(ev.x, ev.y, ev.z, 14, { spread: 0.6, height: 1, size: 0.35, speed: 5, up: 6 });
@@ -925,7 +997,7 @@ export class GameView {
       case 'hurt': this.bear.trigger('hurt'); this.hurt = 1; this.shake = 0.6; a.play('hurt'); break;
       case 'windup': if (ev.kind === 'mammoth') { a.play(ev.quick ? 'growl' : 'trumpet', { gain: 0.7 }); break; } if (ev.kind === 'gull') { a.play('squawk'); break; } if (ev.kind === 'eagle') { a.play('screech'); break; } if (ev.kind === 'roc') { a.play('thunderbird'); break; } a.play(ev.kind === 'whale' ? 'whale' : ['shark', 'raider', 'hunter', 'storm'].includes(ev.kind) ? 'charge' : 'growl'); break;
       case 'lunge': this.snowKick(V(ev.x, surfaceAt(this.world, ev.x, ev.z).height, ev.z), 14); break;
-      case 'bolt': if (this.env.deep) this.fizz(V(ev.x, ev.y, ev.z), 6); this.sparks.burst(ev, ev.ray ? 12 : 8, { color: ev.ray ? RAY : RED, power: ev.ray ? 7 : 5, speed: 4, size: 0.1, life: 0.25 }); a.play('bolt'); break;
+      case 'bolt': if (this.wet) this.fizz(V(ev.x, ev.y, ev.z), 6); this.sparks.burst(ev, ev.ray ? 12 : 8, { color: ev.ray ? RAY : RED, power: ev.ray ? 7 : 5, speed: 4, size: 0.1, life: 0.25 }); a.play('bolt'); break;
       case 'boltHit':
         if (ev.snow) {
           this.puffs.burst(ev, 12, { color: '#f1f7fb', speed: 3, up: 2, size: 0.2, life: 0.5, gravity: 6 });
@@ -1179,7 +1251,7 @@ export class GameView {
     this.freeze = Math.max(this.freeze, 0.05);
   }
   breakIce(ev, n, opts) {
-    if (this.env.deep) this.fizz(V(ev.x, (ev.y ?? 0) + 5, ev.z), 80, { spread: 2, speed: 5, size: 0.34 });
+    if (this.wet) this.fizz(V(ev.x, (ev.y ?? 0) + 5, ev.z), 80, { spread: 2, speed: 5, size: 0.34 });
     this.env.shards.burst(ev.x, ev.y ?? 0.3, ev.z, n, opts);
     this.puffs.burst(V(ev.x, (ev.y ?? 0) + 0.6, ev.z), 22, { color: '#e4f3fa', speed: 4, up: 3, size: 0.8, life: 1, gravity: 1.5, drag: 2, alpha: 0.45, grow: 1.5, spread: opts.spread });
     this.shake = Math.max(this.shake, 0.6);
@@ -1188,13 +1260,13 @@ export class GameView {
   /** A splash as each paw goes in, and churned water behind. */
   swimSpray(sim, p, speed) {
     const { bear } = this;
-    if (this.env.deep) {
+    if (this.wet) {
       if (bear.paddle && !sim.sub && !(bear.paddle === 'R' && p.firing)) this.fizz(bear.rig.bones[`hand${bear.paddle}`].getWorldPosition(V()), 5, { speed: 1, size: 0.11, spread: 0.2 });
       for (const s of ['L', 'R']) if (speed > 2 && Math.random() < 0.3) this.fizz(bear.rig.bones[`foot${s}`].getWorldPosition(V()), 1, { speed: 0.5, size: 0.1, spread: 0.2 });
       if (sim.sub) for (const x of [-0.66, 0.66]) if (speed > 2 || Math.random() < 0.2) this.fizz(bear.sub.localToWorld(V(x, 0.04, 0.1)), 1 + (p.dashT > 0) * 3, { speed: 0.7, size: 0.12, spread: 0.2 });
       // A breath out through the valve, every few seconds.
       const beat = (shared.uTime.value * 0.42) % 1;
-      if (beat < 0.22 && Math.random() < 0.6) this.fizz(bear.gear.tanks.localToWorld(V(0.22, 0.2, 1.12)), 2, { speed: 0.6, size: 0.2, spread: 0.12, life: 2 });
+      if (beat < 0.22 && Math.random() < 0.6) this.fizz(this.env.deep ? bear.gear.tanks.localToWorld(V(0.22, 0.2, 1.12)) : bear.rig.bones.head.localToWorld(V(0, 0.1, 0.9)), 2, { speed: 0.6, size: 0.2, spread: 0.12, life: 2 });
       return;
     }
     if (bear.paddle && !(bear.paddle === 'R' && p.firing)) {
@@ -1228,7 +1300,7 @@ export class GameView {
     this.puffs.burst(V(p.x, y + 0.2, p.z), n, { color: '#c9784a', speed: 5, up: 3, size: 0.9, life: 1.6, gravity: 1, drag: 1.5, alpha: 0.6, grow: 2, spread: 1.5 });
   }
   snowKick(p, n) {
-    if (this.env.deep) return this.fizz(V(p.x, p.y + 1, p.z), n * 0.7);
+    if (this.wet) return this.fizz(V(p.x, p.y + 1, p.z), n * 0.7);
     if (this.space && p.z < -1000) return this.puffs.burst(V(p.x, p.y + 0.1, p.z), n, { color: '#c27448', speed: 2.6, up: 3, size: 0.16, life: 0.9, gravity: 6, spread: 0.45 });
     if (this.level.surf && p.z > this.level.rideEnd) return this.splash(p, Math.min(1.2, n / 34), n * 1.5);
     const wet = surfaceAt(this.world, p.x, p.z).kind === 'water';
@@ -1299,6 +1371,8 @@ export class GameView {
     this.world = sim.level;
     const t = shared.uTime.value;
     const p = sim.player;
+    this.bearUnder = !!p.under;
+    this.under = damp(this.under, p.under ? 1 : 0, 6, dt);
     const cam = this.stage.camera;
     const bear = this.bear;
 
@@ -1307,9 +1381,9 @@ export class GameView {
     const down = sim.phase === 'dead' ? (this.fall = Math.min(1, (this.fall ?? 0) + dt * 1.6)) : (this.fall = 0);
     const ride = p.riding && sim.phase === 'playing' ? this.poseRide(sim, dt) : null;
     if (!ride) {
-      g.position.set(p.x, p.y + (this.env.deep ? 0 : bear.sink), p.z);
+      g.position.set(p.x, p.y + (this.env.deep ? 0 : bear.sink * (1 - this.under)), p.z);
       // Under water his whole body points where he's going, up or down.
-      this.nose = damp(this.nose ?? 0, p.diving ? THREE.MathUtils.clamp(-p.vy * 0.075, -0.5, 0.5) : 0, 6, dt);
+      this.nose = damp(this.nose ?? 0, p.diving || p.under ? THREE.MathUtils.clamp(-p.vy * 0.075, -0.5, 0.5) : 0, 6, dt);
       // A spinning slash turns his whole body right round; a somersault turns him head over heels,
       // about his middle rather than his feet.
       const move = swordMove(p).name, flip = swordFlip(move, p.swing ?? 0);
@@ -1326,7 +1400,7 @@ export class GameView {
     bear.wield(sim.weapon);
     if (sim.phase === 'won') bear.armed = false;
     // The helmet and scarf go on with the plane and stay on, hug included.
-    const flown = this.flier && !sim.pickups.some((o) => o.board);
+    const flown = !!this.flier && !sim.pickups.some((o) => o.board);
     if (flown !== this.helmet.visible) this.aviator(flown);
     if (flown) this.scarf.update(rawDt, t, p.flying && !p.grounded ? Math.min(1, Math.hypot(p.vx, p.vz) / 20) : p.flying ? 0.45 : 0.08);
     bear.ammo = p.ammo;
@@ -1651,7 +1725,10 @@ export class GameView {
     this.ava?.update(sim, this, dt, t);
     // Camera.
     const goal = this.cameraGoal(sim, aim);
-    if (goal.snap) {
+    // Down through the water he is followed, but not through the ice: a camera inside a floe sees nothing.
+    const iced = this.wasUnder !== undefined && this.wasUnder !== !!p.under && !this.env.deep && surfaceAt(sim.level, this.camPos.x, this.camPos.z).kind === 'floe';
+    this.wasUnder = !!p.under;
+    if (goal.snap || iced) {
       this.camPos.copy(goal.pos);
       this.camLook.copy(goal.look);
     }
@@ -1666,6 +1743,7 @@ export class GameView {
     const k = this.shake ** 2 * 0.22;
     cam.position.copy(this.camPos).add(V(Math.sin(t * 61) * k, Math.sin(t * 73 + 1) * k, 0));
     cam.lookAt(this.camLook);
+    this.submerge(sim);
     this.finish(dt, rawDt, V(p.x, Math.max(0, p.y), p.z - 4));
   }
 
@@ -2001,7 +2079,7 @@ export class GameView {
     this.board.userData.waiting = false;
     for (const o of sim.pickups) {
       if (o.air || o.fly || o.roof || o.ice) continue;
-      const y = this.env.deep ? DIVE.cruise - 0.3 : surfaceAt(this.world, o.x, o.z).height;
+      const y = this.env.deep ? DIVE.cruise - 0.3 : o.sunk ? o.y : surfaceAt(this.world, o.x, o.z).height;
       if (o.board && this.space) {
         // The rocket stands on its tail on the pad, venting a little steam.
         this.board.visible = this.board.userData.waiting = true;

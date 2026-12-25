@@ -66,7 +66,8 @@ export function updateAvalanche(sim, dt) {
   const sec = L.surf && sectionAt(L, alongCrest(L, p.x, p.z));
   if (sec) warnSection(sim, a);
   const caught = L.surf ? crestDist(L, p.x, p.z) < sec.lip + AVA.reach && waveSize(L, L.crest) > SURF.breaks : a.z - p.z < AVA.reach;
-  if (caught && a.hitT <= 0 && sim.phase === 'playing') {
+  // (Ducked right under, it all goes over his head.)
+  if (caught && !p.under && a.hitT <= 0 && sim.phase === 'playing') {
     a.hitT = L.surf ? AVA.mercy : AVA.every;
     p.invuln = 0;
     sim.hurtPlayer(AVA.damage, { x: p.x, z: a.z + 5 });
@@ -79,7 +80,7 @@ export function updateAvalanche(sim, dt) {
     sim.emit('buried', { x: p.x, z: p.z });
   }
   // Too low when the white water closes in at the foot of the wave: it knocks him back up the face.
-  if (sec && p.riding && sec.heap > 0.4 && a.hitT <= 0 && crestDist(L, p.x, p.z) > sec.foot && p.y < heapTop(L, p) && sim.phase === 'playing') {
+  if (sec && p.riding && !p.under && sec.heap > 0.4 && a.hitT <= 0 && crestDist(L, p.x, p.z) > sec.foot && p.y < heapTop(L, p) && sim.phase === 'playing') {
     a.hitT = AVA.mercy;
     p.shove = { dir: -1, t: AVA.shove };
     p.invuln = 0;

@@ -31,7 +31,7 @@ export function botInput(sim) {
     gz = c.z + Math.cos(a) * 5;
   } else if (enc) gz = enc.triggerZ - 3;
   // Between fights, go and get whatever is in reach.
-  const prize = sim.active || p.riding ? null : sim.pickups.filter((o) => !o.air && (!enc || o.z > enc.gateZ + 1.7) && Math.abs(o.z - p.z) < 60).sort((a, b) => b.z - a.z)[0];
+  const prize = sim.active || p.riding ? null : sim.pickups.filter((o) => !o.air && !o.sunk && (!enc || o.z > enc.gateZ + 1.7) && Math.abs(o.z - p.z) < 60).sort((a, b) => b.z - a.z)[0];
   if (prize) [gx, gz] = [prize.x, prize.z];
   const gd = Math.hypot(gx - p.x, gz - p.z);
   if (gd > 0.5) {

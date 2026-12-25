@@ -36,7 +36,7 @@ export const level1 = {
     { x: 6.5, z: -154, r: 1.5 },
   ],
   // How each is found: see sim/finds.js.
-  pickups: [{ weapon: 'mega', carrier: 'alpha' }, { gear: 'belt', ice: true, x: -10, z: -54 }, { weapon: 'freeze', ice: true, x: 9, z: -105.5 }],
+  pickups: [{ weapon: 'mega', carrier: 'alpha' }, { gear: 'belt', ice: true, x: -10, z: -54 }, { weapon: 'freeze', ice: true, x: 9, z: -105.5 }, { weapon: 'icicle', sunk: true, x: 8, z: -132 }],
   encounters: [
     {
       id: 'wolves',

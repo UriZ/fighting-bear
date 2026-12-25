@@ -106,11 +106,11 @@ export function updateWhale(sim, e, dt) {
     sim.emit('enrage', { id: e.id, title: 'He called for help', text: 'Two orcas are coming' });
     for (const s of [-1, 1]) sim.spawn({ type: 'raider', x: a.x + s * (a.r - 8), z: a.z - 6 });
   }
-  // The ring of water running out from where he fell. A jump clears it.
+  // The ring of water running out from where he fell. A jump clears it, or ducking under it.
   if (e.wave) {
     e.wave += WHALE.waveSpeed * dt;
     const D = Math.hypot(p.x - e.wx, p.z - e.wz);
-    if (!e.waveHit && Math.abs(D - e.wave) < 1.1 && p.y - seaHeight(sim.level, p.x, p.z) < 0.8) {
+    if (!e.waveHit && Math.abs(D - e.wave) < 1.1 && p.y - seaHeight(sim.level, p.x, p.z) < 0.8 && !p.under) {
       e.waveHit = true;
       sim.hurtPlayer(WHALE.waveDamage, { x: e.wx, z: e.wz });
     }

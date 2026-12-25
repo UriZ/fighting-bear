@@ -42,8 +42,10 @@ describe('finding things', () => {
           if (s.phase === 'dead') s.respawn();
         }
         expect(s.phase).toBe('won');
-        expect([...s.finds, ...s.pickups].map(name), level.id).toEqual([]);
-        expect(at).toHaveLength(level.pickups.length);
+        // What lies on the sea bed is for those who dive: the bot doesn't, and gets by without.
+        const left = [...s.finds, ...s.pickups];
+        expect(left.filter((o) => !o.sunk).map(name), level.id).toEqual([]);
+        expect(at).toHaveLength(level.pickups.length - left.length);
         expect(at.filter((t) => t < 8).length).toBeLessThan(2);
         expect(at.at(-1)).toBeGreaterThan(18);
       }

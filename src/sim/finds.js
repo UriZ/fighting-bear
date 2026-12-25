@@ -3,15 +3,17 @@
 //   carrier  carried by that kind of enemy, who drops it (`after`: only once he's past this z, `wave`: not before this wave)
 //   air      floating off the end of a ramp; miss it and it waits at the next ramp in the list
 //   roof     frozen into the roof of a cave until a roar shakes it loose
+//   sunk     lying on the sea floor: he has to dive for it
 // and otherwise just lies there. `last` is where a thing on a ride ends up if he never caught it.
 import { courseX } from './slope.js';
 import { DIVE, FIND } from './tuning.js';
+import { bedHeight } from './plunge.js';
 import { halfAt, pushOut, surfaceAt } from './world.js';
 
 const ground = (sim, o) => (sim.level.kind === 'deep' ? DIVE.cruise - 1.65 : Math.max(-0.2, surfaceAt(sim.level, o.x, o.z).height));
 const owned = (sim, o) => (o.gear === 'shades' ? sim.shades : o.gear === 'belt' ? sim.belt : o.gear ? false : sim.weapons.includes(o.weapon));
 /** True while he can walk up to it and take it. */
-export const loose = (o) => !o.ice && !o.roof && !o.air;
+export const loose = (o) => !o.ice && !o.roof && !o.air && !o.sunk;
 
 export function placeFinds(sim) {
   const all = (sim.source.pickups ?? []).map((o, i) => ({ ...o, id: `w${i}` })).filter((o) => !owned(sim, o));
@@ -19,7 +21,10 @@ export function placeFinds(sim) {
   const across = sim.source.kind === 'slope' ? (o) => ({ ...o, x: o.x + courseX(sim.level, o.z) }) : (o) => o;
   sim.finds = all.filter((o) => o.carrier);
   sim.pickups = all.filter((o) => !o.carrier).map((o) => (o.air ? { ...o, spots: o.air, air: true, n: -1 } : across(o)));
-  for (const o of sim.pickups) if (o.air) nextSpot(sim, o);
+  for (const o of sim.pickups) {
+    if (o.air) nextSpot(sim, o);
+    if (o.sunk) o.y = bedHeight(sim.level, o.x, o.z);
+  }
   addCases(sim);
 }
 
@@ -93,9 +98,9 @@ export function updateFinds(sim, dt) {
       o.y += (p.y + 1 - o.y) * k;
     }
     // Say what to do, once, when he comes near and has a moment to read.
-    if ((o.ice || o.roof) && !o.told && !sim.active && Math.hypot(o.x - p.x, o.z - p.z) < FIND.hint) {
+    if ((o.ice || o.roof || o.sunk) && !o.told && !sim.active && Math.hypot(o.x - p.x, o.z - p.z) < FIND.hint) {
       o.told = true;
-      sim.emit('hint', { how: o.ice ? 'ice' : 'roof' });
+      sim.emit('hint', { how: o.ice ? 'ice' : o.sunk ? 'sunk' : 'roof' });
     }
   }
   if (!p.riding) return;
@@ -112,5 +117,6 @@ export function updateFinds(sim, dt) {
 export function reaches(p, o) {
   if (o.ice || o.roof) return false;
   if (o.air && p.y < o.y - 2) return false;
+  if (o.sunk && !(p.under && p.y < o.y + 2.6)) return false;
   return Math.hypot(o.x - p.x, o.z - p.z) < (o.ride || o.air || p.riding ? 3 : 1.9);
 }
