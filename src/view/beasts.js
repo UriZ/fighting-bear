@@ -35,7 +35,7 @@ const WOLF_BONES = [
 export const COATS = {
   grey: { body: '#3b4152', dark: '#1e212c', light: '#7c8496', back: '#12141c' },
   // White, for the snow: shaded cool and creamy so he's still a shape against it, not a hole in it.
-  white: { body: '#dfe6ee', dark: '#aebccb', light: '#fbfdff', back: '#c3cedb' },
+  white: { body: '#dfe6ee', dark: '#8496a9', light: '#fbfdff', back: '#bccad9' },
 };
 const wolfShapes = ({ body: G1, dark: G2, light: G3 }) => [
   ball('hips', [0, 0.86, -0.48], [0.19, 0.2, 0.26], { color: G1 }),
@@ -76,7 +76,7 @@ export class WolfView {
     this.group = new THREE.Group();
     rig.group.scale.setScalar(scale);
     this.group.add(rig.group);
-    const fur = furMaterials({ shells: 7, length: 0.085, density: 2.1, rim: alpha ? '#ff6a5a' : '#79c8ff', rimPower: alpha ? 0.3 : 0.6, root: coat === 'white' ? 0.62 : 0.35, droop: 0.5 });
+    const fur = furMaterials({ shells: 7, length: 0.085, density: 2.1, rim: alpha ? '#ff6a5a' : '#79c8ff', rimPower: alpha ? 0.3 : 0.6, root: coat === 'white' ? 0.45 : 0.35, droop: 0.5 });
     this.uniforms = fur.uniforms;
     fur.layers.forEach((m, i) => rig.skin(geo, m, { cast: i === 0, order: i, warm: i === 0 }));
     for (const s of ['L', 'R']) {
