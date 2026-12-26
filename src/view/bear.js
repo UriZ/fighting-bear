@@ -1,5 +1,7 @@
 import { footfalls } from './footprints.js';
 import * as THREE from 'three';
+import { Lungs, ROAR, roarShape } from './breath.js';
+import { Glances, Spring, blinkAt } from './life.js';
 import { ball, both, limb, sculpt } from './sculpt.js';
 import { Rig, bezier } from './rig.js';
 import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './materials.js';
@@ -16,6 +18,9 @@ const BONES = [
   { name: 'neck', parent: 'chest', pos: [0, 2.0, 0.14] },
   { name: 'head', parent: 'neck', pos: [0, 2.26, 0.32] },
   { name: 'jaw', parent: 'head', pos: [0, 2.2, 0.46] },
+  { name: 'earL', parent: 'head', pos: [0.235, 2.6, 0.27] },
+  { name: 'earR', parent: 'head', pos: [-0.235, 2.6, 0.27] },
+  { name: 'tail', parent: 'hips', pos: [0, 1.04, -0.5] },
   ...['L', 'R'].flatMap((s) => {
     const x = s === 'L' ? 1 : -1;
     return [
@@ -53,8 +58,8 @@ const body = [
   ...both(limb('head', [0.085, 2.34, 0.66], [0.06, 2.325, 0.92], 0.085, 0.07, { color: '#e6dfd4', fur: 0.12, k: 0.05 })),
   ...both(limb('head', [0.05, 2.555, 0.7], [0.235, 2.665, 0.56], 0.052, 0.07, { color: WHITE, fur: 0.35, k: 0.035 })),
   ball('head', [0, 2.43, 0.99], [0.1, 0.07, 0.06], { color: '#0b0a0f', fur: 0, k: 0.02, colorSoft: 0.006 }),
-  ...both(ball('head', [0.27, 2.68, 0.27], [0.125, 0.135, 0.06], { color: WHITE, fur: 0.45, k: 0.05, rot: [0, 0.35, -0.5] })),
-  ...both(ball('head', [0.28, 2.685, 0.325], [0.07, 0.08, 0.035], { color: '#8d7f86', fur: 0.15, k: 0.02, rot: [0, 0.35, -0.5] })),
+  ...both(ball('earL', [0.27, 2.68, 0.27], [0.125, 0.135, 0.06], { color: WHITE, fur: 0.45, k: 0.05, rot: [0, 0.35, -0.5] })),
+  ...both(ball('earL', [0.28, 2.685, 0.325], [0.07, 0.08, 0.035], { color: '#8d7f86', fur: 0.15, k: 0.02, rot: [0, 0.35, -0.5] })),
   // Open mouth.
   ball('head', [0, 2.21, 0.6], [0.13, 0.09, 0.17], { color: GUM, fur: 0, k: 0.03 }),
   limb('jaw', [0, 2.12, 0.5], [0, 2.0, 0.8], 0.125, 0.08, { color: WHITE, fur: 0.16, k: 0.05 }),
@@ -71,7 +76,7 @@ const body = [
   ...both(ball('footL', [0.39, 0.1, 0.12], [0.185, 0.115, 0.3], { color: CREAM, fur: 0.45, k: 0.08 })),
   ...[-0.12, -0.042, 0.038, 0.115].flatMap((o) =>
     both(ball('footL', [0.39 + o, 0.085, 0.38 - Math.abs(o) * 0.35], [0.055, 0.06, 0.085], { color: CREAM, fur: 0.25, k: 0.03 }))),
-  ball('hips', [0, 1.02, -0.55], [0.12, 0.12, 0.12], { color: CREAM, k: 0.1 }),
+  ball('tail', [0, 1.0, -0.6], [0.115, 0.12, 0.17], { color: CREAM, k: 0.1 }),
 ];
 
 // Armour regions, shared by the plate sculpt and the fur mask.
@@ -96,7 +101,8 @@ function geometry() {
       cell: 0.032, blend: 0.14, soft: 0.06,
       paint: (p, out) => {
         mask.copy(p);
-        if (armoured && Math.abs(p.x) < 0.66 && p.y > 1.0 && p.y < 2.3) {
+        // Where the armour sits, the fur is flat; but not on his jowls, which hang in front of the straps.
+        if (armoured && Math.abs(p.x) < 0.66 && p.y > 1.0 && p.y < 2.3 && !(p.y > 2.0 && p.z > 0.2)) {
           const r = armourRegion(p.x, p.y, p.z);
           if (r < 0.05) out.fur *= Math.max(0.12, r / 0.05);
         }
@@ -225,6 +231,15 @@ export class BearView {
     this.guns = {};
     this.holder = new THREE.Group();
     this.group.add(this.holder);
+    // What keeps him alive between moves: lungs, weight that settles late, eyes that wander.
+    this.lungs = new Lungs(Math.random());
+    this.sink2 = new Spring(210, 15);
+    this.lean = new Spring(95, 11);
+    this.tip = new Spring(95, 11);
+    this.ears = new Spring(260, 13);
+    this.glances = new Glances(Math.random() * 100);
+    this.turnRate = 0;
+    this.airT = 0;
     this.stroke = 0;
     /** Height to add to the group so that the waterline crosses him in the right place. */
     this.sink = 0;
@@ -242,7 +257,8 @@ export class BearView {
     const { rig } = this;
     const ivo = ivory();
     const eyeM = new THREE.MeshPhysicalMaterial({ color: '#2a1208', roughness: 0.1, clearcoat: 1 });
-    const lid = new THREE.MeshStandardMaterial({ color: '#1b1518', roughness: 0.8 });
+    const lid = new THREE.MeshStandardMaterial({ color: '#1b1518', roughness: 0.8 }), skin = new THREE.MeshStandardMaterial({ color: '#3a3238', roughness: 0.75 });
+    this.lids = [];
     for (const x of [-1, 1]) {
       const rim = new THREE.Mesh(new THREE.SphereGeometry(0.046, 16, 12), lid);
       rim.scale.set(1.15, 0.8, 0.7);
@@ -252,6 +268,11 @@ export class BearView {
       rig.attach('head', eye, [0.13 * x, 2.517, 0.7]);
       const glint = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 6), glow('#e8f6ff', 1.6));
       rig.attach('head', glint, [0.13 * x + 0.01, 2.526, 0.735]);
+      // An eyelid: half a shell, tucked up under the brow until he blinks.
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.05, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), skin);
+      cap.userData.keep = true;
+      cap.visible = false;
+      this.lids.push(rig.attach('head', cap, [0.13 * x, 2.517, 0.698]));
     }
     const noseM = new THREE.MeshPhysicalMaterial({ color: '#08070a', roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.3, envMapIntensity: 0.6 });
     const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), noseM);
@@ -510,11 +531,87 @@ export class BearView {
   trigger(name) {
     this.s[name] = 1;
     if (name === 'claw' || name === 'toss') this.lead *= -1;
+    // A blow goes right through him.
+    if (name === 'hurt') {
+      this.sink2.v -= 2.2;
+      this.tip.v -= 4;
+      this.lean.v += this.lead * 2.6;
+      this.ears.v += 6;
+    }
+  }
+
+  /** Seconds into a roar, or -1. */
+  get roarTime() {
+    return this.s.roar > 0 ? (1 - this.s.roar) * ROAR.time : -1;
+  }
+  /** Where his breath comes out, and which way. */
+  mouth(out, dir) {
+    const head = this.rig.bones.head;
+    head.localToWorld(out.set(0, -0.07, 0.72));
+    if (dir) dir.set(0, -0.07 + this.s.mouth * 0.05, 1).transformDirection(head.matrixWorld);
+    return out;
   }
 
   /** Seconds into the claw attack, or -1. */
   get clawTime() {
     return this.s.claw > 0 ? (1 - this.s.claw) * CLAW_TIME : -1;
+  }
+
+  /** Weight and wind: how his body lags behind what he does. */
+  settle(dt, o, speed, run) {
+    const s = this.s;
+    // Landing: the longer he was up, the deeper he sinks.
+    if (o.air) {
+      if (!this.airT) this.sink2.v += 1.3;
+      this.airT += dt;
+    } else if (this.airT) {
+      if (this.airT > 0.12 && !o.swim) {
+        const hard = Math.min(1, this.airT * 1.3);
+        this.sink2.v -= 1.6 + hard * 3.6;
+        this.ears.v += 4 * hard;
+      }
+      this.airT = 0;
+    }
+    if (o.dash && !this.dashed) this.sink2.v -= 1.5;
+    this.dashed = !!o.dash;
+    // Pushing off and pulling up tip him back and forward.
+    const ax = clamp((o.vx - (this.oldX ?? 0)) / Math.max(dt, 1e-3), -40, 40), az = clamp((o.vz - (this.oldZ ?? 0)) / Math.max(dt, 1e-3), -40, 40);
+    this.oldX = o.vx;
+    this.oldZ = o.vz;
+    s.ax = damp(s.ax ?? 0, ax, 9, dt);
+    s.az = damp(s.az ?? 0, az, 9, dt);
+    const yaw = this.group.rotation.y;
+    let d = yaw - (this.oldYaw ?? yaw);
+    d -= Math.round(d / (Math.PI * 2)) * Math.PI * 2;
+    this.oldYaw = yaw;
+    const cut = (o.swing ?? 0) > 0 || Math.abs(d) > 0.8;
+    this.turnRate = damp(this.turnRate, cut ? 0 : clamp(d / Math.max(dt, 1e-3), -7, 7), 9, dt);
+    const steady = (1 - s.swim) * (1 - s.ride);
+    this.sink2.step(dt, 0);
+    this.lean.step(dt, (clamp(-s.ax * 0.007, -0.16, 0.16) - clamp(this.turnRate * 0.035, -0.17, 0.17) * run) * steady);
+    this.tip.step(dt, clamp(s.az * 0.008, -0.16, 0.18) * steady);
+    // The air he runs through lays his fur back.
+    const u = this.uniforms, wind = o.hug ? 0 : 1;
+    u.uPush.value.set(damp(u.uPush.value.x, clamp(-o.vx * 0.05, -0.6, 0.6) * wind, 6, dt), damp(u.uPush.value.y, clamp(-this.sink2.v * 0.12, -0.3, 0.5), 9, dt), damp(u.uPush.value.z, clamp(-(o.vz + (o.ride ? 11 : 0)) * 0.05, -0.75, 0.5) * wind, 6, dt));
+    u.uRuffle.value = damp(u.uRuffle.value, s.roar > 0.35 ? 0.5 : o.ride ? 0.12 : 0.02 + Math.min(0.1, speed * 0.008), 10, dt);
+  }
+  /** The small things: ears, eyelids and tail. */
+  twitch(dt, t, { blast, shook, look, run, ph, happy, hero }) {
+    const b = this.rig.bones, s = this.s;
+    // Ears flat for a fight, pricked when he listens, and bouncing late behind the rest of him.
+    const flat = Math.max(blast, s.hurt, s.gallop * 0.7, s.claw > 0 ? 0.7 : 0);
+    this.ears.step(dt, flat + Math.sin(ph * 2) * 0.16 * run);
+    for (const [side, x] of [['L', 1], ['R', -1]]) {
+      const flick = look.flick * (look.side === x ? 1 : 0.15);
+      b[`ear${side}`].rotation.set(-this.ears.x * 0.75 + look.yaw * x * 0.25, x * (flick * 0.5 - this.ears.x * 0.35), x * (-flick * 0.35 + shook * Math.sin(t * 30) * 0.3 - this.ears.x * 0.25));
+    }
+    const wag = happy ? Math.sin(t * 15) * 0.75 : Math.sin(ph) * 0.35 * run + look.flick * Math.sin(t * 22) * 0.4;
+    b.tail.rotation.set(happy ? 0.35 : -s.hurt * 0.4 + blast * 0.35, wag, 0);
+    const shut = Math.max(blinkAt(this.glances.t), s.hurt > 0.3 ? 1 : 0, blast * 0.55, shook * 0.9);
+    for (const l of this.lids) {
+      l.visible = shut > 0.05 && !hero;
+      l.rotation.x = lerp(-0.9, 1.15, shut);
+    }
   }
 
   /**
@@ -525,7 +622,7 @@ export class BearView {
   update(dt, o) {
     const { bones: b, rest } = this.rig;
     const s = this.s;
-    for (const k of ['claw', 'roar', 'hurt', 'fireL', 'press', 'toss']) s[k] = Math.max(0, s[k] - dt / { claw: CLAW_TIME, roar: 1.1, hurt: 0.35, fireL: 0.5, press: PRESS_TIME, toss: 0.34 }[k]);
+    for (const k of ['claw', 'roar', 'hurt', 'fireL', 'press', 'toss']) s[k] = Math.max(0, s[k] - dt / { claw: CLAW_TIME, roar: ROAR.time, hurt: 0.35, fireL: 0.5, press: PRESS_TIME, toss: 0.34 }[k]);
     s.fireR = damp(s.fireR, o.fire ? 1 : 0, 18, dt);
     s.vx = damp(s.vx, o.vx, 12, dt);
     s.vz = damp(s.vz, o.vz, 12, dt);
@@ -543,7 +640,11 @@ export class BearView {
     const ph = this.phase;
     const t = o.time;
     const hero = o.pose === 'hero';
-    const breathe = Math.sin(t * 2.1);
+    this.lungs.update(dt, o.swim || o.ride ? 0.45 : Math.max(run * 0.75, s.gallop, s.claw > 0 ? 0.8 : 0));
+    const breathe = this.lungs.fill * (1 + this.lungs.effort * 1.3);
+    const { inhale, blast, shake: shook } = roarShape(this.roarTime);
+    this.settle(dt, o, speed, run);
+    const calmly = (s.idle = damp(s.idle ?? 0, speed < 0.6 && !hero && !o.air && !o.swim && !o.ride && !o.fire && !o.hug && !(s.claw > 0) && !(s.roar > 0) && !((o.swing ?? 0) > 0) ? 1 : 0, 3, dt));
 
     // Claw attack: rear up, slam, recover.
     const ct = s.claw > 0 ? this.clawTime : 9;
@@ -582,13 +683,24 @@ export class BearView {
     // Torso.
     const bob = Math.abs(Math.sin(ph)) * 0.09 * run;
     b.hips.position.y = rest.hips.y - 0.07 + bob * (1 - sw) - s.gallop * 0.22 - s.hurt * 0.08 + s.air * 0.05 + breathe * 0.008 + rear * 0.12 - slam * 0.14;
-    b.hips.position.z = slam * 0.3 - rear * 0.14;
-    b.hips.rotation.set(0.1 + run * 0.16 * Math.sign(s.vz || 1) + s.gallop * 0.75 - s.roar * 0.18, Math.sin(ph) * 0.14 * run, Math.cos(ph) * 0.07 * run - s.vx * 0.012);
-    b.spine.rotation.set(0.05 + s.gallop * 0.2 + breathe * 0.012, -Math.sin(ph) * 0.1 * run, 0);
-    b.chest.rotation.set(0.02 - s.fireR * 0.02 + s.fireL * -0.1, -Math.sin(ph) * 0.08 * run + s.fireL * 0.12, 0);
-    b.neck.rotation.set(-0.12 - s.gallop * 0.5 - s.roar * 0.2, 0, 0);
-    const shake = s.roar > 0 ? Math.sin(t * 46) * 0.05 * s.roar : 0;
-    b.head.rotation.set(-0.02 - s.gallop * 0.45 - s.roar * 0.12 - run * 0.12, shake, Math.sin(t * 0.9) * 0.03);
+    // Weight: he sinks into a landing and comes back up, sways over the leg he stands on, and shifts about when he waits.
+    const sag = this.sink2.x, loose = 1 - s.swim, walk = run * loose * (1 - s.gallop) * (1 - s.ride), rest2 = Math.sin(t * 0.55) * calmly;
+    b.hips.position.y += clamp(sag, -0.42, 0.14) + inhale * 0.05 - blast * 0.13 - Math.abs(rest2) * 0.025;
+    b.hips.position.x = -Math.cos(ph) * 0.05 * walk + rest2 * 0.065;
+    b.hips.position.z = slam * 0.3 - rear * 0.14 - inhale * 0.1 + blast * 0.16;
+    b.hips.rotation.set(0.1 + run * 0.16 * Math.sign(s.vz || 1) + s.gallop * 0.75 - inhale * 0.16 + blast * 0.2 + this.tip.x * 0.5 - sag * 0.35, Math.sin(ph) * 0.17 * run, Math.cos(ph) * 0.085 * run - s.vx * 0.012 + this.lean.x + rest2 * 0.035);
+    b.spine.rotation.set(0.05 + s.gallop * 0.2 + breathe * 0.012 - inhale * 0.12 + blast * 0.1 + this.tip.x * 0.5 - sag * 0.5, -Math.sin(ph) * 0.12 * run, -Math.cos(ph) * 0.05 * walk - rest2 * 0.05);
+    b.chest.rotation.set(0.02 - s.fireR * 0.02 + s.fireL * -0.1 - inhale * 0.16 + blast * 0.06 + Math.sin(ph * 2 + 0.6) * 0.025 * walk, -Math.sin(ph) * 0.11 * run + s.fireL * 0.12, 0);
+    // His ribs open and close; what hangs from them keeps its size.
+    const ribs = 1 + breathe * 0.011 + inhale * 0.055 - blast * 0.02;
+    b.chest.scale.setScalar(ribs);
+    for (const k of ['neck', 'armL', 'armR']) b[k].scale.setScalar(1 / ribs);
+    // His head looks where he is about to go, stays level over the swing of his shoulders, and looks round when nothing is happening.
+    const look = this.glances.update(dt, calmly * (o.alert ? 0.25 : 1)), ahead = clamp(this.turnRate * 0.07, -0.32, 0.32) * (1 - s.ride);
+    b.neck.rotation.set(-0.12 - s.gallop * 0.5 + inhale * 0.12 - blast * 0.26 + sag * 0.25, ahead * 0.5 + look.yaw * 0.4, 0);
+    const shake = blast * Math.sin(t * 46) * 0.045 + shook * Math.sin(this.roarTime * 25) * 0.26;
+    b.head.rotation.set(-0.02 - s.gallop * 0.45 + inhale * 0.3 - blast * 0.2 - run * 0.12 + sag * 0.4 + look.pitch - Math.sin(ph * 2 + 0.9) * 0.03 * walk, shake + ahead * 0.5 + look.yaw * 0.6, Math.sin(t * 0.9) * 0.03 - this.lean.x * 0.7 - Math.cos(ph) * 0.05 * walk + shook * Math.sin(this.roarTime * 25 + 1) * 0.14 + look.tilt);
+    this.twitch(dt, t, { blast, shook, look, run, ph, happy: o.hug?.open || o.hug?.wrap || o.happy, hero });
     if (fe > 0.001) {
       // Low and coiled: the hips half as far round as the shoulders, the head still on the enemy.
       b.hips.position.y -= fb.drop * fe;
@@ -600,9 +712,10 @@ export class BearView {
       b.head.rotation.y -= fb.twist * 0.6 * fe;
       b.head.rotation.x -= fb.pitch * 0.6 * fe;
     }
-    const mouth = Math.max(s.roar, s.hurt, hero ? 1 : 0, (o.fire ? 0.75 : 0) + Math.sin(t * 23) * 0.04 * s.fireR, 0.3 + breathe * 0.06);
+    const pant = this.lungs.effort * (0.16 + 0.12 * this.lungs.fill);
+    const mouth = Math.max(blast, s.hurt, hero ? 1 : 0, (o.fire ? 0.75 : 0) + Math.sin(t * 23) * 0.04 * s.fireR, 0.3 + this.lungs.fill * 0.06 + pant - inhale * 0.2);
     s.mouth = damp(s.mouth, mouth, 14, dt);
-    b.jaw.rotation.x = (1 - Math.max(s.mouth, rake)) * -0.36 + s.roar * 0.15 + rake * 0.22;
+    b.jaw.rotation.x = (1 - Math.max(s.mouth, rake)) * -0.36 + blast * (0.2 + Math.sin(t * 53) * 0.03) + rake * 0.22;
     if (sw > 0.001) {
       // Lying on the water, rolling towards the pulling paw; the neck holds the head up and level.
       const lie = lerp(0.5, 1.2, cr);
@@ -726,7 +839,7 @@ export class BearView {
     // A two-handed gun rides at his chest; the paws go to it.
     s.hold = damp(s.hold, this.gun && !calm && !(s.grab > 0.4) ? 1 : 0, 12, dt);
     this.holder.scale.setScalar(Math.max(0.001, 1 - calm));
-    const held = this.gun ? s.hold * (1 - rake) * (1 - sw * (1 - s.fireR)) * (1 - s.roar * 0.8) : 0;
+    const held = this.gun ? s.hold * (1 - rake) * (1 - sw * (1 - s.fireR)) * (1 - blast * 0.8) : 0;
     if (this.gun) {
       const sway = Math.sin(ph) * 0.05 * run * (1 - rd);
       const jolt = s.kick * 0.07 + s.fireL ** 2 * 0.3;
@@ -743,7 +856,7 @@ export class BearView {
     const aimY = Math.sin(o.aimPitch ?? 0);
     // At home he lets go of it, and it sinks away beside him.
     s.free = this.towed && o.free ? Math.min(1, (s.free ?? 0) + dt * 0.8) : 0;
-    const tow = this.towed ? (1 - s.free) * (1 - rake * 0.9 - s.roar * 0.5) : 0;
+    const tow = this.towed ? (1 - s.free) * (1 - rake * 0.9 - blast * 0.5) : 0;
     if (this.towed) {
       const g = this.sub;
       g.position.set(Math.sin(t * 1.7) * 0.03, 1.95 + Math.sin(t * 2.3) * 0.03, 2.25 + s.fireL ** 2 * -0.2 - s.fireR * 0.03);
@@ -771,7 +884,9 @@ export class BearView {
         hand.lerp(_a.lerp(_b, cr).applyAxisAngle(UP, s.turn), sw * (1 - up));
         hand.lerp(_b.set(0.62 * x, 1.62 + aimY * 0.75, 1.6 - recoil), sw * up);
       }
-      hand.lerp(V(0.98 * x, 2.0, 0.35), s.roar * 0.8);
+      // Drawing breath the arms gather in; then they are thrown wide, paws shaking.
+      if (inhale > 0) hand.lerp(_a.set(0.62 * x, 1.5, 0.62), inhale * 0.7);
+      if (blast > 0) hand.lerp(_a.set(1.08 * x + Math.sin(t * 41 + x) * 0.015, 1.72, 0.2), blast * 0.88);
       const k = step(ct, 0.075, 0.185);
       if (rake) {
         bezier(RAKE, k, _a);
@@ -785,7 +900,7 @@ export class BearView {
         hand.lerp(_a.set(0.8 * x, 2.5, -0.3).lerp(_b.set(0.1 * x, 1.75, 1.75), step(q, 0.12, 0.5)), w);
       }
       // On the jet ski a paw holds on until it's needed.
-      const bar = this.jet && o.ride ? rd * (1 - up) * (1 - rake) * (1 - step(Math.abs(along), 0.6, 1.1)) * (1 - s.roar * 0.6) * (x < 0 && this.gun ? 0 : 1) : 0;
+      const bar = this.jet && o.ride ? rd * (1 - up) * (1 - rake) * (1 - step(Math.abs(along), 0.6, 1.1)) * (1 - blast * 0.6) * (x < 0 && this.gun ? 0 : 1) : 0;
       if (rd > 0.01 && held < 1 && !this.jet) {
         // Arms out for balance; in a grab the lead paw takes the edge of the board.
         _a.set(1.02 * x, 1.12 + Math.sin(t * 3 + x) * 0.08 + s.air * 0.35, 0.25);

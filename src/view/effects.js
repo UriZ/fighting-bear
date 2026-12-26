@@ -83,7 +83,7 @@ export class Particles {
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { uScale: { value: 600 } },
       vertexShader: `attribute vec4 aCol; attribute float aSize; attribute float aSeed; uniform float uScale; varying vec4 vC; varying float vSeed;
-        void main() { vC = aCol; vSeed = aSeed; vec4 mv = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; ${additive ? '' : 'vC.a *= smoothstep(1.5, 6.5, -mv.z);'} gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5), 260.0); }`,
+        void main() { vC = aCol; vSeed = aSeed; vec4 mv = viewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; ${additive ? '' : 'vC.a *= aSeed < 0.0 ? smoothstep(0.5, 2.2, -mv.z) : smoothstep(1.5, 6.5, -mv.z);'} gl_PointSize = min(aSize * uScale / max(-mv.z, 0.5), 260.0); }`,
       fragmentShader: bubbles ? `varying vec4 vC; void main() { vec2 c = gl_PointCoord - 0.5; float d = length(c) * 2.0;
         float a = smoothstep(1.0, 0.88, d) * (0.14 + 0.75 * smoothstep(0.6, 0.92, d)) + smoothstep(0.2, 0.06, length(c - vec2(-0.16, -0.17)));
         gl_FragColor = vec4(vC.rgb, min(a, 1.0) * vC.a); }` : `varying vec4 vC; varying float vSeed;
@@ -98,14 +98,25 @@ export class Particles {
           }
           return min(a, 1.0);
         }
-        void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = ${additive ? '' : 'vSeed > 0.0 ? spray() : '}${additive ? 'pow(max(1.0 - d, 0.0), 1.6)' : 'smoothstep(1.0, 0.35, d)'}; gl_FragColor = vec4(vC.rgb, a * vC.a); }`,
+        float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(rnd(i), rnd(i + vec2(1.0, 0.0)), f.x), mix(rnd(i + vec2(0.0, 1.0)), rnd(i + vec2(1.0, 1.0)), f.x), f.y); }
+        /** A wisp of breath or dust: a curl of cloud with holes in it, thinner as it fades. */
+        float wisp() {
+          vec2 c = gl_PointCoord - 0.5; float t = -vSeed * 6.28; c = mat2(cos(t), -sin(t), sin(t), cos(t)) * c;
+          float d = length(c * vec2(1.0, 1.25)) * 2.0, n = soft(c * 5.0 + 20.0) * 0.6 + soft(c * 11.0 + 50.0) * 0.4;
+          // Its edge is as torn as the rest of it, but always inside the sprite.
+          float edge = smoothstep(1.0, 0.7, d);
+          d += (soft(c * 3.5 + 70.0) - 0.35) * 0.9;
+          return edge * smoothstep(1.0, 0.1, d) * smoothstep(0.22, 0.8, n + (1.0 - d) * 0.3);
+        }
+        void main() { float d = length(gl_PointCoord - 0.5) * 2.0; float a = ${additive ? '' : 'vSeed > 0.0 ? spray() : vSeed < 0.0 ? wisp() : '}${additive ? 'pow(max(1.0 - d, 0.0), 1.6)' : 'smoothstep(1.0, 0.35, d)'}; gl_FragColor = vec4(vC.rgb, a * vC.a); }`,
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = additive ? 62 : 55;
   }
-  /** Spawn `n` particles; every option is optional. `wet` makes them torn spray, not soft puffs. */
-  burst(p, n, { color = '#fff', power = 1, speed = 5, up = 2, spread = 0.2, size = 0.12, life = 0.6, gravity = 9, drag = 1, dir = null, cone = 1, grow = 0, alpha = 1, wet = false } = {}) {
+  /** Spawn `n` particles; every option is optional. `wet` makes them torn spray, `wisp` curls of cloud, not soft puffs. */
+  burst(p, n, { color = '#fff', power = 1, speed = 5, up = 2, spread = 0.2, size = 0.12, life = 0.6, gravity = 9, drag = 1, dir = null, cone = 1, grow = 0, alpha = 1, wet = false, wisp = false } = {}) {
     const c = _col.set(color).multiplyScalar(power);
     for (let i = 0; i < n; i++) {
       if (this.list.length >= this.max) this.list.shift();
@@ -115,7 +126,7 @@ export class Particles {
       const l = life * (0.5 + Math.random() * 0.8);
       this.list.push({
         x: p.x + (Math.random() - 0.5) * spread * 2, y: p.y + (Math.random() - 0.5) * spread, z: p.z + (Math.random() - 0.5) * spread * 2,
-        v, r: c.r, g: c.g, b: c.b, l, l0: l, s: size * (wet ? 3.2 : 1) * (0.5 + Math.random()), gravity, drag, grow, alpha, seed: wet ? 0.01 + Math.random() : 0,
+        v, r: c.r, g: c.g, b: c.b, l, l0: l, s: size * (wet ? 3.2 : 1) * (0.5 + Math.random()), gravity, drag, grow, alpha, seed: wet ? 0.01 + Math.random() : wisp ? -0.01 - Math.random() : 0,
       });
     }
   }
@@ -125,6 +136,11 @@ export class Particles {
     for (const p of this.list) {
       p.v.y -= p.gravity * dt;
       p.v.multiplyScalar(Math.exp(-p.drag * dt));
+      // Wisps are light enough for the wind to carry off.
+      if (p.seed < 0 && this.wind) {
+        p.v.x += this.wind.x * dt * 0.7;
+        p.v.z += this.wind.z * dt * 0.7;
+      }
       p.x += p.v.x * dt;
       p.y += p.v.y * dt;
       p.z += p.v.z * dt;

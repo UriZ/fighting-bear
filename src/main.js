@@ -173,7 +173,7 @@ function tick(raw) {
   const boss = sim.enemies.some((e) => e.def.boss);
   const jet = p.riding && sim.level.kind === 'ocean';
   audio.update(p.firing, (sim.active || p.riding) && sim.phase === 'playing', boss, {
-    weapon: sim.weapon, prop: !!p.flying,
+    weapon: sim.weapon, prop: !!p.flying, air: view.env.deep ? 'deep' : view.air.kind, gust: view.air.gust, rush: p.riding && sim.phase === 'playing' ? Math.min(1, Math.hypot(p.vx, p.vz) / 32) : 0,
     engine: p.flying ? 0.35 + Math.min(1, Math.hypot(p.vx, p.vz) / 31) * 0.65 : jet ? 0.3 + Math.min(1, Math.hypot(p.vx, p.vz) / 27) * 0.7 + (p.grounded ? 0 : 0.35) : 0,
     carve: p.riding && p.grounded && !p.flying ? Math.min(1, -p.vz / 26) * (0.55 + 0.45 * Math.abs(p.lean)) : 0,
   });

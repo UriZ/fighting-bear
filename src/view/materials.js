@@ -162,6 +162,8 @@ export function furMaterials({ shells = 14, length = 0.1, density = 1.6, rim = '
   const uniforms = {
     uFlash: { value: 0 }, uRim: { value: new THREE.Color(rim).multiplyScalar(rimPower) }, uLen: { value: length },
     uDensity: { value: density }, uStrands: { value: strands }, uRoot: { value: root }, uDroop: { value: droop }, uGhost: { value: 0 },
+    /** Which way the wind of his own movement lays the fur, and how hard it is shaken. */
+    uPush: { value: new THREE.Vector3() }, uRuffle: { value: 0 },
   };
   const make = (shell) => {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
@@ -169,14 +171,16 @@ export function furMaterials({ shells = 14, length = 0.1, density = 1.6, rim = '
       Object.assign(s.uniforms, uniforms, shared, { uShell: { value: shell } });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
-          attribute float aFur; uniform float uShell, uLen, uDroop, uTime;
+          attribute float aFur; uniform float uShell, uLen, uDroop, uTime, uRuffle; uniform vec3 uPush;
           varying vec3 vRest, vRestN; varying float vFur; ${coat ? 'attribute vec2 aCoat; varying vec2 vCoat;' : ''}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vRest = position; vRestN = normal; vFur = aFur; ${coat ? 'vCoat = aCoat;' : ''}
           float lift = uShell * uLen * aFur;
           transformed += normal * lift;
           float sway = sin(uTime * 2.6 + position.x * 5.0 + position.y * 4.0);
-          transformed += vec3(0.16 * sway, -1.0, -0.35 + 0.1 * sway) * uDroop * lift * uShell;`);
+          transformed += vec3(0.16 * sway, -1.0, -0.35 + 0.1 * sway) * uDroop * lift * uShell;
+          float ripple = sin(position.y * 11.0 + position.x * 6.0 - uTime * 34.0);
+          transformed += (uPush * (0.8 + 0.35 * sin(uTime * 9.0 + position.y * 7.0 + position.x * 5.0)) + vec3(0.5, 0.35, 0.5) * ripple * uRuffle) * lift * uShell;`);
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform float uShell, uFlash, uDensity, uRoot; uniform vec3 uRim; uniform sampler2D uStrands;

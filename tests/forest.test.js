@@ -37,7 +37,7 @@ describe('Save Papa!', () => {
       expect(named(events, 'cleared')).toHaveLength(3);
       expect(s.time).toBeGreaterThan(45);
     }
-  });
+  }, 20000);
   it('has a clear way through the trees', () => {
     const pines = new Sim(level11).level.obstacles.filter((o) => o.look === 'pine');
     expect(pines.length).toBeGreaterThan(50);

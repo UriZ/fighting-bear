@@ -7,9 +7,9 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { HEAT } from './shades.js';
 
 const Grade = {
-  uniforms: { tDiffuse: { value: null }, uHurt: { value: 0 }, tHeat: { value: null }, uPixel: { value: new THREE.Vector2(1, 1) }, uInfrared: { value: 0 }, uWater: { value: 0 }, uClock: { value: 0 }, uHeat: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uHurt: { value: 0 }, tHeat: { value: null }, uPixel: { value: new THREE.Vector2(1, 1) }, uInfrared: { value: 0 }, uWater: { value: 0 }, uClock: { value: 0 }, uHeat: { value: 0 }, uRoar: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uWide: { value: 1 } },
   vertexShader: `varying vec2 vU; void main() { vU = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-  fragmentShader: `varying vec2 vU; uniform sampler2D tDiffuse; uniform float uHurt, uInfrared, uWater, uClock, uHeat; uniform sampler2D tHeat; uniform vec2 uPixel;
+  fragmentShader: `varying vec2 vU; uniform sampler2D tDiffuse; uniform float uHurt, uInfrared, uWater, uClock, uHeat; uniform sampler2D tHeat; uniform vec2 uPixel; uniform vec4 uRoar; uniform float uWide;
     // Violet, red, orange, then white hot.
     vec3 thermal(float h) {
       vec3 c = mix(vec3(0.16, 0.05, 0.5), vec3(0.85, 0.06, 0.3), smoothstep(0.12, 0.45, h));
@@ -39,7 +39,15 @@ const Grade = {
       vec2 at = vU + uWater * 0.0016 * vec2(sin(vU.y * 17.0 + uClock * 1.7), cos(vU.x * 13.0 + uClock * 1.4));
       // Rocket heat: the air shimmers.
       at += uHeat * 0.004 * vec2(sin(vU.y * 70.0 + uClock * 31.0), cos(vU.x * 55.0 + uClock * 27.0));
-      vec3 c = texture2D(tDiffuse, at).rgb;
+      // A roar goes through the air itself: a ring of squeezed light running out from his mouth (uRoar: where, how far, how strong).
+      vec3 c;
+      if (uRoar.w > 0.001) {
+        vec2 q = (vU - uRoar.xy) * vec2(uWide, 1.0); float r = length(q), off = r - uRoar.z;
+        vec2 push = q / max(r, 0.001) * (sin(off * 46.0) * smoothstep(0.17, 0.0, abs(off)) + 0.25 * sin(r * 90.0 - uClock * 60.0) * smoothstep(0.34, 0.0, r)) * uRoar.w * 0.011;
+        at += push / vec2(uWide, 1.0);
+        // It splits the colours a hair at its edge.
+        c = vec3(texture2D(tDiffuse, at + push * 0.28).r, texture2D(tDiffuse, at).g, texture2D(tDiffuse, at - push * 0.28).b);
+      } else c = texture2D(tDiffuse, at).rgb;
       if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, 1.16);
@@ -102,7 +110,7 @@ export class Stage {
   resize() {
     const { clientWidth, clientHeight } = this.renderer.domElement;
     const w = clientWidth || 1280, h = clientHeight || 720;
-    this.camera.aspect = w / h;
+    this.camera.aspect = this.grade.uniforms.uWide.value = w / h;
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.ratio);

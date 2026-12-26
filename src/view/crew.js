@@ -124,6 +124,7 @@ export class Crew {
       hug: v.meet ? { open: v.meet.open, wrap: v.meet.wrap, sit: Math.max(v.meet.sit, this.sit), lift: v.meet.lift } : { sit: this.sit },
     });
     g.updateWorldMatrix(true, true);
+    if (g.visible) v.steam(bear, dt, { wet: false, faint: true });
 
     if (!won) this.cast(sim).forEach((c, i) => this.pose(sim, c, i, dt, t));
     else v.slash.update(-1);
@@ -205,7 +206,7 @@ export class Crew {
     cub.setCloseUp(mine);
     cub.update(dt, {
       vx: (c.vx * co - c.vz * si) * k, vz: (c.vx * si + c.vz * co) * k, time: t + i * 1.7,
-      dash: !out && c.grounded && s.busy <= 0 && speed > 5, air: !c.grounded || out || s.slide > 0.5, aimPitch: 0,
+      alert: sim.enemies.length > 0, dash: !out && c.grounded && s.busy <= 0 && speed > 5, air: !c.grounded || out || s.slide > 0.5, aimPitch: 0,
     });
     // No teeth, unless they mean it.
     const jaw = cub.rig.bones.jaw.rotation, cross = Math.max(cub.s.roar, cub.s.claw, cub.s.hurt);
@@ -220,6 +221,7 @@ export class Crew {
       v.slash.update(cub.clawTime);
     }
     g.updateWorldMatrix(true, true);
+    if (!out) v.steam(cub, dt, { size: size * 0.95, wet: false, faint: !mine });
     // Little paw prints, three trails of them side by side.
     const landed = c.grounded && s.up;
     s.up = !c.grounded;
@@ -227,12 +229,8 @@ export class Crew {
       for (const f of landed ? [{ side: 1, x: 0.4, z: 0.1 }, { side: -1, x: -0.4, z: -0.15 }] : cub.steps) {
         const q = g.localToWorld(V(f.x, 0, f.z));
         v.tracks.paws.add(sim.level, q.x, q.z, c.yaw - f.side * 0.16, f.side, 1, FOOT.bear, size);
+        v.footfall(q.setY(c.y), { size, hard: landed ? 0.5 : 0, quiet: mine ? 0.7 : 0.25 });
       }
-    s.step += dt * speed;
-    if (c.grounded && speed > 4 && s.step > 1.5) {
-      s.step = 0;
-      v.snowKick(V(c.x, c.y, c.z), 4);
-    }
     if (s.slide > 0.3) v.snowKick(V(c.x, c.y, c.z), 5);
   }
   /** Who else sees stars: cubs knocked flat, dazed marmots, and their king when he has met a tree. */
@@ -294,7 +292,10 @@ export class Crew {
       case 'hit': {
         // A puff of snow has shown it already: just a flicker, and stars for the big ones.
         const b = v.beasts.get(ev.id);
-        if (b) b.flash = Math.max(b.flash ?? 0, 0.35);
+        if (b) {
+          b.flash = Math.max(b.flash ?? 0, 0.35);
+          b.life?.hit(ev.x - p.x, ev.z - p.z, 0.8);
+        }
         return true;
       }
       case 'switch':
@@ -323,14 +324,14 @@ export class Crew {
         st[sim.cub].flash = 1;
         v.hurt = 1;
         v.shake = 0.6;
-        a.play('hurt');
+        a.play('hurt', { cub: sim.cub });
         return true;
       case 'claw': me.trigger('claw'); st[sim.cub].busy = 0.7; a.play('claw'); return true;
       case 'roar':
         me.trigger('roar');
         st[sim.cub].busy = 1.2;
         v.rings.add(p.x, landHeight(sim.level, p.x, p.z) + 0.12, p.z, ev.r, 0.7, '#ffe2b0');
-        v.puffs.burst(V(p.x, p.y + 0.4, p.z), 60, { color: '#e8f4fb', speed: 11, up: 2, size: 0.26, life: 0.8, drag: 2.5, gravity: 2, alpha: 0.6, grow: 1.5 });
+        v.blowGround(p, 0.75);
         // It shakes the snow out of every tree around.
         for (const o of sim.level.obstacles) if (o.look === 'pine' && Math.hypot(o.x - p.x, o.z - p.z) < ev.r + 2) this.shed(o, 0.6);
         v.shake = 0.6;

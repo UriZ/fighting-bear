@@ -398,6 +398,38 @@ export class Trail {
   }
 }
 
+/** Sand as the wind leaves it: long ripples that wander, damp patches, scattered shell, and grains that catch the sun. */
+function sandMaterial() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uNoise: shared.uNoise, uFbm: shared.uFbm });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSand;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSand = (modelMatrix * vec4(position, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uNoise, uFbm; varying vec3 vSand;
+        // How high the ripples stand: rows across the wind, bent and broken up by the lie of the beach.
+        float ripples(vec2 p) {
+          float bend = texture2D(uFbm, p * 0.013).r * 34.0 + texture2D(uFbm, p * 0.06).r * 5.0, w = sin(p.y * 7.5 + p.x * 1.6 + bend);
+          return (w * 0.5 + 0.5) * (1.0 - 0.45 * max(w, 0.0)) * smoothstep(0.34, 0.62, texture2D(uFbm, p * 0.021 + 0.4).r);
+        }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float away = length(vViewPosition), near = 1.0 - smoothstep(14.0, 60.0, away), close = 1.0 - smoothstep(4.0, 16.0, away);
+        float damp = smoothstep(0.46, 0.66, texture2D(uFbm, vSand.xz * 0.009).r), broad = texture2D(uFbm, vSand.xz * 0.004 + 0.2).r;
+        float grit = texture2D(uNoise, vSand.xz * 0.9).r, fine = texture2D(uNoise, vSand.xz * 0.23).r;
+        diffuseColor.rgb *= vec3(1.08, 0.98, 0.86) * (0.84 + 0.34 * broad) * mix(vec3(1.0), vec3(0.8, 0.79, 0.8), damp * 0.8) * (1.0 + (grit - 0.5) * 0.16 * close + (fine - 0.5) * 0.07 * near);
+        // Bits of shell.
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.9, 0.84), step(0.988, texture2D(uNoise, floor(vSand.xz * 9.0) / 256.0).r) * smoothstep(0.42, 0.2, length(fract(vSand.xz * 9.0) - 0.5)) * near);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        float e = 0.035, r0 = ripples(vSand.xz);
+        vec2 tilt = (vec2(ripples(vSand.xz + vec2(e, 0.0)), ripples(vSand.xz + vec2(0.0, e))) - r0) / e;
+        normal = normalize(normal - (viewMatrix * vec4(tilt.x, 0.0, tilt.y, 0.0)).xyz * 0.055 * near);`)
+      .replace('#include <opaque_fragment>', `
+        float spark = step(0.982, texture2D(uNoise, floor(vSand.xz * 28.0 + normalize(vViewPosition).xy * 6.0) / 256.0).r);
+        outgoingLight += vec3(1.0, 0.94, 0.8) * spark * close * 0.5;
+        #include <opaque_fragment>`);
+  };
+  return m;
+}
 /** Sand from the water's edge to the den, and a headland with a lighthouse on it. */
 function createBeach(level) {
   const g = new THREE.Group();
@@ -413,7 +445,7 @@ function createBeach(level) {
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
-  const sand = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  const sand = new THREE.Mesh(geo, sandMaterial());
   sand.receiveShadow = true;
   g.add(sand);
   // The headland: dark cliffs, green on top, and a red-roofed lighthouse looking out at the wave.

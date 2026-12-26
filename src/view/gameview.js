@@ -34,6 +34,7 @@ import { framing } from './framing.js';
 import { MissileFlight, createPod } from './missiles.js';
 import { SHOCK, ShockWave, Stars, createBelt } from './belt.js';
 import { Calls, heard } from '../calls.js';
+import { THROATS } from '../audio.js';
 import { CUBS, TURN, facing, reunion } from '../reunion.js';
 import { TURRET_ARC } from '../sim/guns.js';
 import { BirdView, FlyfishView, PLANE_LIFT, Scarf, createHelmet, createSeaplane, spinProp } from './sky.js';
@@ -47,6 +48,9 @@ import { createSurf, waterHeight } from './surfworld.js';
 import { createForest } from './forestworld.js';
 import { RodentView } from './rodents.js';
 import { Crew } from './crew.js';
+import { Air, coldOf } from './air.js';
+import { ROAR, breathe, roarBreath, roarShape } from './breath.js';
+import { Life, tumble } from './life.js';
 
 const CYAN = '#1fa4ff', MAGENTA = '#ff22d0', RED = '#ff2a1a', RAY = '#5dff3a';
 const HERO = { x: 1.35, z: -117.2 };
@@ -192,6 +196,8 @@ export class GameView {
     this.sparks = new Particles(1600, { additive: true });
     this.puffs = new Particles(1300, { additive: false });
     this.tracks = new Tracks(scene);
+    this.air = new Air(scene);
+    this.puffs.wind = this.air.wind;
     scene.add(this.sparks.points, this.puffs.points);
     this.bubbles = new Particles(700, { additive: false, bubbles: true });
     scene.add(this.bubbles.points);
@@ -225,10 +231,10 @@ export class GameView {
     this.camPos = V();
     this.camLook = V();
     this.freeze = 0;
-    this.stepT = 0;
     stage.onResize = (h) => {
       this.env.setPixelScale(h * 0.9);
       this.undersea.setPixelScale(h * 0.9);
+      this.air.setPixelScale(h);
       this.sparks.mat.uniforms.uScale.value = h;
       this.puffs.mat.uniforms.uScale.value = h;
       this.bubbles.mat.uniforms.uScale.value = h;
@@ -373,6 +379,7 @@ export class GameView {
     bear.group.rotation.set(0, 0.42, 0);
     bear.update(dt, { vx: 0, vz: 0, time: t, fire: true, aimPitch: 0, pose: 'hero' });
     bear.group.updateWorldMatrix(true, true);
+    this.steam(bear, dt);
     const cam = this.stage.camera;
     const swayX = Math.sin(t * 0.22) * 0.2, swayY = Math.sin(t * 0.31) * 0.05;
     if (cam.aspect < 1) {
@@ -486,6 +493,7 @@ export class GameView {
       for (const f of steps) {
         const at = g.localToWorld(V(f.x, 0, f.z));
         this.tracks.paws.add(L, at.x, at.z, g.rotation.y - f.side * 0.16, f.side, up ? 1.2 : 1);
+        if (!up) this.footfall(at.setY(p.y), { quiet: Math.min(1, 0.35 + Math.hypot(p.vx, p.vz) * 0.09) });
       }
     }
     // On the board: a groove behind it, narrower and deeper on its edge in a turn.
@@ -744,6 +752,14 @@ export class GameView {
 
   // ── Sim events ──────────────────────────────────────────────────────────
   handle(ev, sim, hud) {
+    // Heard from where it happens.
+    const q = sim.player, own = !Number.isFinite(ev.x) || Math.hypot(ev.x - q.x, ev.z - q.z) < 1.5;
+    if (own) this.audio.from();
+    else this.audio.from((ev.x - q.x) / 16, Math.max(0, Math.hypot(ev.x - q.x, ev.z - q.z) - 10) / 70);
+    this.happen(ev, sim, hud);
+    this.audio.from();
+  }
+  happen(ev, sim, hud) {
     const p = sim.player;
     const a = this.space ? this.marsAudio() : this.audio;
     const at = V(p.x, p.y, p.z);
@@ -910,9 +926,9 @@ export class GameView {
       case 'clawStrike': this.clawStrike(ev, p); break;
       case 'roar':
         this.bear.trigger('roar');
-        this.rings.add(p.x, this.wet ? p.y + 1 : surfaceAt(this.world, p.x, p.z).height + 0.12, p.z, ev.r, 0.7, '#9fe8ff');
+        this.rings.add(p.x, this.wet ? p.y + 1 : surfaceAt(this.world, p.x, p.z).height + 0.12, p.z, ev.r, 0.7, this.air.kind === 'mars' ? '#ffb48a' : '#9fe8ff');
         if (this.wet) this.fizz(V(p.x, p.y + 1.2, p.z), 80, { speed: 12, size: 0.22 });
-        else this.puffs.burst(V(p.x, p.y + 0.4, p.z), 70, { color: '#e8f4fb', speed: 11, up: 2, size: 0.3, life: 0.8, drag: 2.5, gravity: 2, alpha: 0.6, grow: 1.5 });
+        else this.blowGround(p, 1);
         this.shake = 0.8;
         this.calls.roar();
         a.play('roar');
@@ -989,21 +1005,24 @@ export class GameView {
         a.play('thunder');
         a.play('pulse');
         break;
-      case 'jump': this.snowKick(at, 10); break;
-      case 'land': this.snowKick(at, 18); break;
+      case 'jump': this.snowKick(at, 10); a.play('hup'); break;
+      case 'land': this.snowKick(at, 18); if (!this.wet) { this.powder(at, 8, 1.5); a.play('land'); this.shake = Math.max(this.shake, 0.22); } break;
       case 'splash': this.splash(ev, ev.size); a.play('splash'); break;
       case 'hit': {
         const h = V(ev.x, ev.y, ev.z);
         this.sparks.burst(h, 26, { color: '#ffb35a', power: 4, speed: 8, up: 4, size: 0.09, life: 0.5 });
         this.puffs.burst(h, 8, { color: '#f2f7fa', speed: 4, size: 0.3, life: 0.5, alpha: 0.5, grow: 1 });
         const b = this.beasts.get(ev.id);
-        if (b) b.flash = 1;
+        if (b) {
+          b.flash = 1;
+          b.life?.hit(ev.x - p.x, ev.z - p.z, 1);
+        }
         this.freeze = 0.045;
         a.play('hit');
         break;
       }
       case 'hurt': this.bear.trigger('hurt'); this.hurt = 1; this.shake = 0.6; a.play('hurt'); break;
-      case 'windup': if (ev.kind === 'mammoth') { a.play(ev.quick ? 'growl' : 'trumpet', { gain: 0.7 }); break; } if (ev.kind === 'gull') { a.play('squawk'); break; } if (ev.kind === 'eagle') { a.play('screech'); break; } if (ev.kind === 'roc') { a.play('thunderbird'); break; } a.play(ev.kind === 'whale' ? 'whale' : ['shark', 'raider', 'hunter', 'storm'].includes(ev.kind) ? 'charge' : 'growl'); break;
+      case 'windup': if (ev.kind === 'mammoth') { a.play(ev.quick ? 'growl' : 'trumpet', { gain: 0.7 }); break; } if (ev.kind === 'gull') { a.play('squawk'); break; } if (ev.kind === 'eagle') { a.play('screech'); break; } if (ev.kind === 'roc') { a.play('thunderbird'); break; } a.play(ev.kind === 'whale' ? 'whale' : ['shark', 'raider', 'hunter', 'storm'].includes(ev.kind) ? 'charge' : 'growl', { pitch: THROATS[ev.kind] ?? 1 }); break;
       case 'lunge': this.snowKick(V(ev.x, surfaceAt(this.world, ev.x, ev.z).height, ev.z), 14); break;
       case 'bolt': if (this.wet) this.fizz(V(ev.x, ev.y, ev.z), 6); this.sparks.burst(ev, ev.ray ? 12 : 8, { color: ev.ray ? RAY : RED, power: ev.ray ? 7 : 5, speed: 4, size: 0.1, life: 0.25 }); a.play('bolt'); break;
       case 'boltHit':
@@ -1309,11 +1328,13 @@ export class GameView {
   }
   snowKick(p, n) {
     if (this.wet) return this.fizz(V(p.x, p.y + 1, p.z), n * 0.7);
+    if (this.space && p.z < -1000) this.powder(p, n * 0.35, 1.2);
     if (this.space && p.z < -1000) return this.puffs.burst(V(p.x, p.y + 0.1, p.z), n, { color: '#c27448', speed: 2.6, up: 3, size: 0.16, life: 0.9, gravity: 6, spread: 0.45 });
     if (this.level.surf && p.z > this.level.rideEnd) return this.splash(p, Math.min(1.2, n / 34), n * 1.5);
     const wet = surfaceAt(this.world, p.x, p.z).kind === 'water';
     if (wet && this.jet && n > 12) return this.splash(p, Math.min(1.2, n / 34), n * 1.5);
     if (wet) return;
+    this.powder(p, n * 0.16, 1);
     this.puffs.burst(V(p.x, p.y + 0.1, p.z), n, { color: '#f1f7fb', speed: 2.6, up: 4, size: 0.12, life: 0.8, gravity: 9, spread: 0.45 });
   }
   kill(ev) {
@@ -1332,14 +1353,15 @@ export class GameView {
       return;
     }
     if (view.mound) view.mound.visible = false;
-    this.dying.push({ view, t: 0, y: ev.y, life: boss ? 3.4 : 1.7, wolf: !view.aquatic && !ENEMY[ev.kind].flies, flier: ENEMY[ev.kind].flies, vy: 2, boss });
+    this.dying.push({ view, t: 0, y: ev.y, life: boss ? 3.4 : 1.7, wolf: !view.aquatic && !ENEMY[ev.kind].flies, x: view.group.position.x, z: view.group.position.z, away: V(ev.x - this.bear.group.position.x, 0, ev.z - this.bear.group.position.z).normalize(), roll: Math.random() < 0.5 ? 1 : -1, flier: ENEMY[ev.kind].flies, vy: 2, boss });
     const at = V(ev.x, ev.y + 0.8, ev.z);
     this.explode(at, boss ? 2.6 : 1);
     this.freeze = boss ? 0.25 : 0.07;
     this.shake = Math.max(this.shake, boss ? 1.6 : 0.45);
     this.audio.play(boss ? 'slam' : 'hit');
     if (['orca', 'storm', 'whale'].includes(ev.kind)) this.audio.play('whale');
-    else if (boss) this.audio.play(ev.kind === 'sabre' ? 'bigcat' : ev.kind === 'mammoth' ? 'trumpet' : 'growl');
+    else if (boss) this.audio.play(ev.kind === 'sabre' ? 'bigcat' : ev.kind === 'mammoth' ? 'trumpet' : 'yelp', { pitch: 0.6 });
+    else if (!view.aquatic && !ENEMY[ev.kind].flies && !view.skinned) this.audio.play('yelp', { pitch: THROATS[ev.kind] ?? 1 });
   }
   /** Sand kicked up off the beach. */
   sand(at, n, k = 1) {
@@ -1416,19 +1438,29 @@ export class GameView {
       if (!v) {
         v = makeBeast(e);
         v.aquatic = e.aquatic;
+        v.skinned = !!e.skin && this.space;
+        v.life = new Life(!!e.def.boss || e.r > 1.6);
+        v.pops = !e.aquatic && !e.def.flies && !e.hidden && !e.def.boss;
+        if (!e.aquatic && !e.def.flies) v.group.rotation.order = 'YXZ';
         this.beasts.set(e.id, v);
         this.scene.add(v.group);
-        if (!e.aquatic && !e.def.flies && !e.hidden) this.puffs.burst(V(e.x, e.y + 0.4, e.z), 24, { color: '#eef6fb', speed: 4, up: 4, size: 0.35, life: 0.9, alpha: 0.7, grow: 1 });
+        if (!e.aquatic && !e.def.flies && !e.hidden) {
+          this.powder(V(e.x, e.y + 0.4, e.z), 12, 1.6);
+          this.snowKick(V(e.x, e.y + 0.3, e.z), 14);
+        }
       }
       if (e.frozen > 0) v.still ??= t;
       else v.still = undefined;
       // Take last frame's sway off first: not every animal sets its own tilt, and it would add up.
+      v.life.off(v.group);
       v.group.rotation.x -= v.swayX ?? 0;
       v.group.rotation.z -= v.swayZ ?? 0;
       v.swayX = v.swayZ = 0;
       v.aim = Math.atan2(p.x - e.x, p.z - e.z);
       if (sim.team) v.floor = landHeight(sim.level, e.x, e.z);
       v.update(e, v.still ? 0 : dt, v.still ?? t);
+      v.life.lay(v.group, e, v.still ? 0 : dt, { walks: !e.aquatic && !e.def.flies, pop: v.pops });
+      this.beastBreath(e, v, dt, t);
       this.encase(e, v);
       if (e.shock > 0 && !e.speed) {
         // Reeling, with the odd spark still running over him.
@@ -1541,8 +1573,15 @@ export class GameView {
           d.t = Math.max(d.t, d.life - 0.15);
         }
       } else if (d.wolf) {
-        q.rotation.z = Math.min(1, d.t * 3.4) * 1.5;
-        q.position.y = d.y - Math.max(0, k - 0.5) * 2.4;
+        // Knocked off his feet, away from the blow; one bounce, a puff of snow, and he lies still.
+        const f = tumble(d.t * (d.boss ? 0.6 : 1)), far = (d.boss ? 0.5 : 1.7) * Math.min(1, f.tip);
+        q.rotation.z = f.tip * 1.5 * d.roll;
+        q.position.set(d.x + d.away.x * far, d.y + f.up * (d.boss ? 0.4 : 1) - Math.max(0, k - 0.55) * 2.6, d.z + d.away.z * far);
+        if (f.down && !d.landed) {
+          d.landed = true;
+          this.snowKick(q.position.clone(), d.boss ? 40 : 14);
+          this.audio.play('land', { gain: d.boss ? 1.4 : 0.55 });
+        }
       } else {
         q.rotation.z += dt * (d.boss ? 0.9 : 2.2);
         q.position.y = d.y - d.t * d.t * 1.5;
@@ -1609,6 +1648,8 @@ export class GameView {
         cub.group.userData.was = m && { x: q.x, z: q.z };
         const pace = m ? (Math.max(m.speed, hold > 0.99 ? moved : 0) / size) * 0.62 : 0;
         cub.update(dt, { vx: 0, vz: deep ? Math.max(1.5 * (1 - hold), pace) : pace, time: t + i * 1.7, swim: deep, dash: pace > 4 && !m.leaping, air: !deep && (m?.leaping || hop > 0.05 || m?.up > 0.3), hug: hold ? { hold, turn: CUBS[i].perch[0] < 0 ? -1 : 1 } : null });
+        cub.group.updateWorldMatrix(true, true);
+        this.steam(cub, dt, { size: size * 0.9, wet: deep, faint: true });
         if (m?.speed && !m.leaping && Math.random() < dt * 14) deep ? this.fizz(q.clone(), 3) : this.snowKick(q.clone(), 3);
       });
 
@@ -1634,8 +1675,14 @@ export class GameView {
     this.camLook.z = damp(this.camLook.z, goal.look.z, follow, rawDt);
     this.shake = Math.max(0, this.shake - rawDt * 2.2);
     const k = this.shake ** 2 * 0.22;
-    cam.position.copy(this.camPos).add(V(Math.sin(t * 61) * k, Math.sin(t * 73 + 1) * k, 0));
+    // Held in a hand, not bolted down: it floats a little, dips when he lands, and leans with him.
+    const float = p.riding ? 0.4 : 1, dip = THREE.MathUtils.clamp((sim.team ? this.cubs[sim.cub] : bear).sink2.x, -0.4, 0.2);
+    cam.position.copy(this.camPos).add(V(Math.sin(t * 61) * k + Math.sin(t * 0.53) * 0.05 * float, Math.sin(t * 73 + 1) * k + Math.sin(t * 0.71 + 1) * 0.035 * float + dip * 0.32, 0));
     cam.lookAt(this.camLook);
+    this.camRoll = damp(this.camRoll ?? 0, THREE.MathUtils.clamp(-p.vx * (p.riding ? 0.0035 : 0.0022), -0.045, 0.045), 4, rawDt);
+    cam.rotateZ(this.camRoll + Math.sin(t * 57 + 2) * k * 0.05);
+    cam.updateMatrixWorld();
+    this.shudder(sim.team ? this.cubs[sim.cub] : bear, cam);
     this.submerge(sim);
     this.finish(dt, rawDt, V(p.x, Math.max(0, p.y), p.z - 4));
   }
@@ -1699,21 +1746,17 @@ export class GameView {
       ride,
       vx: alive && !ride ? p.vx * c - p.vz * s : 0, vz: alive && !ride ? p.vx * s + p.vz * c : 0,
       time: t, fire: p.firing && sim.weapon !== 'guns', swing: p.swing, swingDir: p.swingDir, move: swordMove(p).name, air: !p.grounded && !p.swimming, swim: p.swimming, dash: p.dashT > 0, aimPitch: this.pitch,
-      free: sim.phase === 'won',
+      free: sim.phase === 'won', alert: sim.active || sim.enemies.length > 0, happy: sim.phase === 'won' || (p.z < this.level.home.z + 30 && !sim.enemies.length),
       hug: this.meet && { open: this.meet.open, wrap: this.meet.wrap, sit: this.env.deep ? 0 : this.meet.sit, lift: this.meet.lift },
     });
     this.slash.update(bear.clawTime);
     g.updateWorldMatrix(true, true);
+    this.steam(bear, dt);
     this.pressPrints(sim, p, dt);
     const blink = p.invuln > 0 && this.hurt > 0.05 ? 0.35 + 0.35 * Math.sin(t * 40) : 0;
     bear.uniforms.uFlash.value = blink * this.hurt;
     const speed = Math.hypot(p.vx, p.vz);
-    this.stepT += dt * speed;
     if (ride) this.carve(p, speed);
-    else if (p.grounded && speed > 3 && this.stepT > 2.1) {
-      this.stepT = 0;
-      this.snowKick(V(p.x, p.y, p.z), 7);
-    }
     if (p.swimming) this.swimSpray(sim, p, speed);
 
     // Cyan beam.
@@ -2230,6 +2273,77 @@ export class GameView {
     this.stage.grade.uniforms.uClock.value = shared.uTime.value;
     this.rings.update(dt);
     this.env.update(dt, focus, this.stage.camera);
+    const cam = this.stage.camera, at = cam.position;
+    this.air.update(dt, cam, { level: this.level, world: this.world, trip: this.env.trip, under: this.sunk || this.env.deep ? 1 : 0, high: at.y - Math.max(0, surfaceAt(this.world, at.x, at.z).height) });
+  }
+
+  // ── Breath ──────────────────────────────────────────────────────────────
+  /** How thick breath hangs in the air here. */
+  get cold() {
+    return this.env.deep ? 0 : coldOf(this.air.kind);
+  }
+  /** Clouds from the mouth of the bear or a cub, and the blast when he roars. `size` how big he is. */
+  steam(who, dt, { size = 1, wet = this.wet, faint = false } = {}) {
+    const t = who.roarTime, at = _m, dir = _n;
+    if (t >= 0) {
+      const { blast } = roarShape(t);
+      if (blast < 0.05 || t > ROAR.close + 0.12) return;
+      who.mouth(at, dir);
+      if (wet) return this.fizz(at, 4, { speed: 5 * size, dir, cone: 0.4, size: 0.2 * size, spread: 0.1 });
+      const mars = this.air.kind === 'mars';
+      roarBreath(this.puffs, at, dir, blast, { cold: mars ? 0.9 : Math.max(0.35, this.cold), size, tint: mars ? '#f3c7a6' : '#f6faff' });
+      return;
+    }
+    // You hear him catch his breath after a run.
+    if (who.lungs.puff && !faint && !wet && who.lungs.effort > 0.22) this.audio.play('huff', { gain: who.lungs.effort * size });
+    if (wet || this.cold <= 0) return;
+    // A few curls to each breath, thickest as it starts.
+    const l = who.lungs;
+    if (l.out > 0.05 && Math.random() < dt * (13 + l.effort * 15) * l.out) breathe(this.puffs, who.mouth(at, dir), dir, { k: 0.5 + l.effort * 0.8, cold: this.cold * (faint ? 0.6 : 1), size });
+  }
+  /** The animals breathe too, those with lungs, and harder when they are about to pounce. */
+  beastBreath(e, v, dt, t) {
+    if (this.cold <= 0 || e.aquatic || e.def.flies || e.skin || e.hidden || e.frozen > 0 || Math.abs(e.z - this.bear.group.position.z) > 28) return;
+    const jaw = v.rig?.bones?.jaw;
+    if (!jaw) return;
+    const hot = e.state === 'windup' || (e.speed ?? 0) > 4, rate = hot ? 1.1 : 0.45, k = (t * rate + e.id * 0.37) % 1;
+    if (k > 0.4 || Math.random() > dt * (hot ? 16 : 10)) return;
+    const size = Math.min(2, e.r * 1.3);
+    _n.set(Math.sin(e.yaw), 0, Math.cos(e.yaw));
+    breathe(this.puffs, jaw.getWorldPosition(_m).addScaledVector(_n, size * 0.3), _n, { k: hot ? 1 : 0.5, cold: this.cold * 0.6, size });
+  }
+  /** The air shudders in a ring from where he roared. */
+  shudder(bear, cam) {
+    const u = this.stage.grade.uniforms.uRoar.value, t = bear.roarTime - ROAR.inhale;
+    if (!(t > 0 && t < 0.75) || this.wet) return void (u.w = 0);
+    bear.mouth(_m).project(cam);
+    u.set(_m.x * 0.5 + 0.5, _m.y * 0.5 + 0.5, t * 1.5, _m.z < 1 ? (1 - t / 0.75) ** 1.5 : 0);
+  }
+  /** A foot comes down: a puff of whatever he walks on, and the sound of it. */
+  footfall(at, { size = 1, hard = 0, quiet = 1 } = {}) {
+    const kind = surfaceAt(this.world, at.x, at.z).kind, mars = this.space && at.z < -1000;
+    if (kind === 'water' || this.env.deep) return;
+    const ground = mars ? 'dust' : this.level.surf ? 'sand' : this.env.fire ? 'crust' : 'snow';
+    if (ground === 'sand') this.sand(at, 3 + hard * 10, size);
+    else this.puffs.burst(at, Math.round((3 + hard * 12) * size), { color: mars ? '#c27448' : '#f1f7fb', speed: 1.3 + hard * 2, up: 1.6 + hard * 2, size: 0.09 * size, life: 0.55, gravity: 8, spread: 0.16 * size });
+    if (ground !== 'sand') this.powder(at, (1 + hard * 6) * size * (mars ? 2 : 1), 0.6 + hard * 0.7);
+    this.audio.play('step', { ground, hard, gain: quiet, size });
+  }
+  /** What a roar tears off the ground: loose snow, or dust, driven out all round him. */
+  blowGround(p, k) {
+    if (surfaceAt(this.world, p.x, p.z).kind === 'water') return this.splash(p, 1.2, 70);
+    const mars = this.space && p.z < -1000, color = mars ? '#c8794a' : this.level.surf ? '#e2d2ad' : '#e8f4fb';
+    this.puffs.burst(V(p.x, p.y + 0.4, p.z), 44 * k, { wet: true, color, speed: 10, up: 3.5, size: 0.2 * k, life: 0.8, drag: 2, gravity: 7, alpha: 0.8 });
+    for (let i = 0; i < 46 * k; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.puffs.burst(V(p.x + Math.sin(a), p.y + 0.25, p.z + Math.cos(a)), 1, { wisp: true, color, dir: V(Math.sin(a), 0.05, Math.cos(a)), speed: 6 + Math.random() * 5, cone: 0.1, up: 0.5, size: 0.6 * k, life: 1.4, drag: 2.2, gravity: 0.1, alpha: 0.5, grow: 3.4 });
+    }
+  }
+  /** The fine stuff that hangs in the air after a kick, and drifts off on the wind. */
+  powder(at, n, k = 1) {
+    const mars = this.space && at.z < -1000;
+    this.puffs.burst(_m.copy(at).setY(at.y + 0.12), Math.max(1, Math.round(n)), { wisp: true, color: mars ? '#d08a5c' : '#f4f9fd', speed: 1.1 * k, up: 0.9 * k, size: 0.34 * k, life: mars ? 1.7 : 1.1, gravity: 0.15, drag: 1.6, alpha: mars ? 0.5 : 0.38, grow: 2.6, spread: 0.3 * k });
   }
 }
+const _m = V(), _n = V();
 const _c = new THREE.Color(), _p = V(), _q = V(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _e = new THREE.Euler();
