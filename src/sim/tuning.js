@@ -18,7 +18,21 @@ export const WEAPONS = {
   guns: { name: 'Machine gun', short: 'Gun', heat: 0.12, damage: 9, gap: 1 / 13, range: 50, width: 1.1, tall: 1.2, up: 0.75, down: 0.4, spread: 0.015, knock: 0.3 },
   /** A blade of light: no heat, no range, a wide cut in front of him that knocks back bolts. */
   sword: { name: 'Light sword', short: 'Sword', heat: 0, damage: 64, swing: 0.32, strike: 0.11, reach: 4.2, arc: 2.4, knock: 9, bossDamage: 48 },
+  /** Its numbers are in GRENADE. */
+  grenade: { name: 'Grenade launcher', short: 'Grenades', heat: 0 },
   icicle: { name: 'Icicle gun', short: 'Icicles', heat: 0.24, damage: 17, gap: 0.125, speed: 50, range: 44, width: 0.9, burst: 5, burstDamage: 42, reach: 3, turn: 5 },
+};
+/**
+ * The grenade launcher. A round takes `least` to `most` seconds to arrive, about `speed` m/s along the ground, and goes
+ * off within `touch` of an enemy, against ice, or `fuse` seconds after its first bounce. Those within `splash` metres are
+ * hurt too: `splashDamage` at the middle, `edge` at the rim. `steps`: when, as fractions of the `reload`, he opens the
+ * barrel, thumbs in a round, and flips the whole thing round his paw to shut it.
+ */
+export const GRENADE = {
+  reload: 1.2, range: 34, near: 5, width: 0.9, speed: 27, least: 0.22, most: 1.3, gravity: 20, life: 4,
+  touch: 0.45, tickle: 0.9, fuse: 0.55, bounce: 0.45, roll: 0.55,
+  damage: 130, splash: 5.5, splashDamage: 95, edge: 30, knock: 15, breaks: 1.8, blockDamage: 170,
+  steps: { open: 0.17, load: 0.44, flip: 0.58, shut: 0.93 },
 };
 /**
  * Holding fire runs the light sword through a combo, one move after another, like a movie sword fight:
@@ -113,6 +127,30 @@ export const DRAGON = { inhale: 1.25, breath: 2.3, sweep: 0.5, breathReach: 60, 
 };
 /** The Thunder Eagle's wing beat: a ring of wind he can climb over or dive under. */
 export const GUST = { warn: 1.5, speed: 10, reach: 40, height: 2.4, damage: 14 };
+/**
+ * The way to the Moon. Things fall at `gravity` up there (22 on Earth), and he jumps at `jump` m/s.
+ * `launch` is the countdown and climb; `cruise` how fast the ship flies on and `steer` how fast it slides about;
+ * after the bang the leak pushes it at `leak`, swinging round. Rings are `ring` m across the middle.
+ * Coming down: `sink` is the pull on the lander, `burn` its engine, `slide` its little side jets.
+ * `soft` and `bump` m/s: slower than the first is a perfect landing, faster than the second hurts.
+ */
+export const MOON = {
+  gravity: 6.2, jump: 7,
+  launch: 11, lift: 2.4, staged: 7.4, cruise: 21, steer: 10, grip: 1.9, wide: 13, low: 3, high: 19, middle: 11,
+  stun: 2.2, leak: 5.2, ring: 3.6, ringHeal: 6, ringPoints: 50, miss: 5, debris: 9,
+  swing: 8, undock: 3.4, sink: 3.1, burn: 8.2, slide: 7, fall: 10, soft: 2.6, bump: 5, hurt: 18, height: 40, out: 2.8,
+};
+/** The moon buggy: m/s, how it turns (`turn` rad/s), how hard its tyres hold (`grip`), and the spring it jumps on. */
+export const BUGGY = {
+  cruise: 19, fast: 26, slow: 8, boost: 33, push: 13, brake: 20, swerve: 0.72, turn: 3.4, grip: 4.2, float: 7, spin: 6.2,
+  hop: 7.2, bounce: 0.2, stick: 0.3, ram: 150, reach: 1.7, crash: 7, fallHurt: 8, jetOut: 10.5,
+};
+/** What lives there: how high the little green men hop, and what the mother ship does. */
+export const GREEN = { hop: 4.6, stride: 3.6, ring: 9, rest: 0.35 };
+export const MOTHER = {
+  arrive: 3.4, rest: 2.3, alt: 11, orbit: 19, beam: 5.2, chase: 13, beamR: 3.4, hold: 0.85, beamDamage: 16, throw: 8.5,
+  bombs: 7, bombGap: 0.28, bombDamage: 9, warn: 1.25, slam: 0.45, wave: 15, waveReach: 46, waveDamage: 15, waveHeight: 0.7, tired: 3.6,
+};
 /** Sharks and orcas racing the jet ski: how they leap across his bow. */
 export const CHASE = { windup: 0.6, leapTime: 0.95, peak: 2.7, sprint: 13 };
 /** Leviathan. `stalk` is how long his shadow follows the bear, `warn` how long it stays put before he bursts out. */
@@ -224,6 +262,10 @@ export const ENEMY = {
     boss: true, hp: 3300, r: 3.2, speed: 10, damage: 22, center: 0, fish: 0, flies: true, orbit: 22, alt: 11,
     windup: 1.5, diveTime: 1.9, tired: 3, rest: 3, aim: 1, shots: 5, shotGap: 0.3, boltDamage: 7, boltSpeed: 17,
   },
+  // On the Moon.
+  green: { hp: 58, r: 0.6, speed: 6, damage: 7, windup: 0.6, gun: 2.3, boltDamage: 6, boltSpeed: 17, center: 0.8, scale: 1, fish: 1, ray: true },
+  ufo: { hp: 160, r: 1.35, speed: 13, damage: 11, windup: 0.8, diveTime: 1.5, shots: 3, shotGap: 0.18, boltDamage: 6, boltSpeed: 24, lead: 17, up: 5.5, center: 0, fish: 1, flies: true, ray: true },
+  mother: { boss: true, hp: 7400, r: 4.6, speed: 9, damage: 20, center: 0, scale: 1, fish: 0, flies: true, ray: true },
   storm: {
     boss: true, hp: 2200, r: 1.7, speed: 8, turn: 2.6, damage: 20, windup: 0.9, ram: 20, ramTime: 1.2,
     charge: 1.4, fix: 0.55, zapTime: 0.4, reach: 34, width: 0.9, nose: 3, center: 0, scale: 2.7, fish: 0,
@@ -240,6 +282,8 @@ export const SKIN_STATS = {
   // `raygun`: its shots are ray-gun bolts, straight and fast, not snowballs lobbed at him.
   zapper: { hp: 260, speed: 5.8, windup: 0.7, shots: 4, shotGap: 0.2, boltDamage: 9, recover: 0.7, raygun: true, boltSpeed: 32 },
   brute: { hp: 560, speed: 8.4, damage: 21, windup: 0.36, lunge: 19, recover: 0.55, attackers: 3, gun: 2.4, boltSpeed: 30, boltDamage: 10 },
+  // A big clanking robot, on the Moon.
+  robot: { hp: 480, speed: 5.2, damage: 18, windup: 0.6, lunge: 14, recover: 1, attackers: 2, gun: 2.2, boltSpeed: 26, boltDamage: 9 },
   tripod: { hp: 5400, speed: 5, damage: 27, windup: 1 },
 };
 export const MAX_WOLF_ATTACKERS = 2;

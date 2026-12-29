@@ -52,12 +52,12 @@ export function trip(z) {
 
 // ── The sky ───────────────────────────────────────────────────────────────
 const DOME = 820;
-function createDome() {
-  const uniforms = { ...shared, uEarth: { value: 1 }, uMars: { value: 0 }, uWarp: { value: 0 }, uEntry: { value: 0 }, uSun: { value: SUN } };
+export function createDome(sun = SUN) {
+  const uniforms = { ...shared, uEarth: { value: 1 }, uMars: { value: 0 }, uWarp: { value: 0 }, uEntry: { value: 0 }, uNebula: { value: 1 }, uCloud: { value: 0 }, uSun: { value: sun } };
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms,
     vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: /* glsl */ `varying vec3 vD; uniform float uTime, uEarth, uMars, uWarp, uEntry; uniform vec3 uSun; ${NOISE} ${SKY}
+    fragmentShader: /* glsl */ `varying vec3 vD; uniform float uTime, uEarth, uMars, uWarp, uEntry, uNebula, uCloud; uniform vec3 uSun; ${NOISE} ${SKY}
       float h3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       vec3 stars(vec3 d) {
         vec3 c = vec3(0.0);
@@ -77,13 +77,13 @@ function createDome() {
         vec3 d = normalize(vD);
         // Deep space: a band of the Milky Way, clouds of nebula, and stars.
         vec3 band = normalize(vec3(0.35, 0.82, -0.45));
-        float m = exp(-pow(dot(d, band), 2.0) * 14.0);
+        float m = exp(-pow(dot(d, band), 2.0) * 14.0) * uNebula;
         float dust = tri(d, 3.0).x, fine = tri(d, 9.0).x;
         vec3 c = vec3(0.004, 0.006, 0.02);
         c += vec3(0.32, 0.26, 0.42) * m * smoothstep(0.3, 0.8, dust) * (0.5 + fine);
         c -= vec3(0.12, 0.1, 0.12) * m * smoothstep(0.55, 0.75, fine); // dark lanes
         float neb = smoothstep(0.5, 0.85, tri(d * 1.0 + 0.3, 1.6).x);
-        c += mix(vec3(0.35, 0.06, 0.4), vec3(0.03, 0.3, 0.42), smoothstep(0.3, 0.7, tri(d, 2.4).x)) * neb * 0.55;
+        c += mix(vec3(0.35, 0.06, 0.4), vec3(0.03, 0.3, 0.42), smoothstep(0.3, 0.7, tri(d, 2.4).x)) * neb * 0.55 * uNebula;
         c += stars(d) * (1.0 + m * 1.5);
         // The sun: a white-hot disc and a wide glow.
         float s = max(dot(d, uSun), 0.0);
@@ -117,6 +117,7 @@ function createDome() {
         float ray = noise(vec2(atan(d.y, d.x) * 60.0, 0.0)) * noise(vec2(atan(d.y, d.x) * 23.0, 3.0));
         c += vec3(0.45, 0.6, 1.0) * uWarp * smoothstep(0.5, 0.95, ray) * (1.0 - smoothstep(0.55, 0.98, ahead)) * smoothstep(0.1, 0.5, ahead) * 1.4;
         c += vec3(0.4, 0.5, 1.0) * uWarp * pow(ahead, 40.0) * 2.0;
+        c = mix(c, vec3(0.21, 0.29, 0.42) * (0.75 + 0.5 * fbm(vec2(atan(d.x, -d.z) * 2.0, d.y * 3.0 + uTime * 1.6))), uCloud);
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
@@ -127,7 +128,7 @@ function createDome() {
 }
 
 /** A planet, lit by the sun, with a glowing rim of air. `kind` 0 Earth, 1 Moon, 2 Mars. */
-function createPlanet(kind, sun = SUN) {
+export function createPlanet(kind, sun = SUN) {
   const uniforms = { ...shared, uSun: { value: sun }, uKind: { value: kind }, uShow: { value: 1 } };
   const m = new THREE.ShaderMaterial({
     fog: false, transparent: true, depthWrite: false, uniforms,
@@ -174,7 +175,7 @@ function createPlanet(kind, sun = SUN) {
   return { mesh: p, uniforms };
 }
 /** Put a planet `dist` away in direction (el, az), big enough to fill `size` radians. */
-function place(mesh, o, dist) {
+export function place(mesh, o, dist) {
   const d = V(Math.sin(o.az) * Math.cos(o.el), Math.sin(o.el), -Math.cos(o.az) * Math.cos(o.el));
   mesh.position.copy(d.multiplyScalar(dist));
   mesh.scale.setScalar(dist * Math.sin(Math.min(o.size, 1.4)));
@@ -185,7 +186,7 @@ function place(mesh, o, dist) {
 // ── Rock ──────────────────────────────────────────────────────────────────
 const rockMaterial = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, metalness: 0.05, flatShading: true, vertexColors: true });
 /** A lumpy rock: an icosphere pushed in and out. */
-function rockGeometry(rng, r, detail = 1) {
+export function rockGeometry(rng, r, detail = 1) {
   const g = new THREE.IcosahedronGeometry(r, detail);
   const p = g.attributes.position, c = [];
   const sx = 0.75 + rng() * 0.5, sy = 0.65 + rng() * 0.5, sz = 0.75 + rng() * 0.5, seed = rng() * 10;
@@ -288,7 +289,7 @@ function valueNoise(x, z) {
   const u = fx * fx * (3 - 2 * fx), w = fz * fz * (3 - 2 * fz);
   return lerp(lerp(h(i, j), h(i + 1, j), u), lerp(h(i, j + 1), h(i + 1, j + 1), u), w);
 }
-const fbm2 = (x, z) => valueNoise(x, z) * 0.5 + valueNoise(x * 2.1, z * 2.1) * 0.3 + valueNoise(x * 4.3, z * 4.3) * 0.2;
+export const fbm2 = (x, z) => valueNoise(x, z) * 0.5 + valueNoise(x * 2.1, z * 2.1) * 0.3 + valueNoise(x * 4.3, z * 4.3) * 0.2;
 
 /** The red plain: dusty orange where he walks, darker rock, and the rise of the hills on either side. */
 function createMarsGround(level) {
@@ -671,7 +672,7 @@ export function createSpace(scene, source) {
   const cold = new THREE.Color('#c9d8f0'), white = new THREE.Color('#fff4e6'), warm = new THREE.Color('#ffc89a');
   let hazy = true;
   const env = {
-    root, gates, shards, ice: asteroid, blocks, sea: false, space: true, fog: 0.0105, fogColor,
+    root, gates, shards, ice: asteroid, blocks, sea: false, space: true, dust: '#c4673a', fog: 0.0105, fogColor,
     trip: trip(level.start.z),
     warmIce: () => new THREE.Mesh(strata(new THREE.BoxGeometry(1, 1, 1), 0), asteroid),
     syncIce(world, dt) {

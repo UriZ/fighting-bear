@@ -8,7 +8,7 @@ import { botInput } from './sim/bot.js';
 import { LEVELS } from './levels/index.js';
 import { meetGround, pickOnScreen } from './aim.js';
 import { landHeight } from './sim/world.js';
-import { MISSILE } from './sim/tuning.js';
+import { GRENADE, MISSILE } from './sim/tuning.js';
 import { targetable } from './sim/enemies.js';
 import { pickTarget, thumbAim } from './touch.js';
 import { Stage } from './view/stage.js';
@@ -116,7 +116,8 @@ function drawLocks() {
     });
   }
   const armed = sim.weapon === 'missile';
-  hud.locks(marks, armed ? p.ammo : null, 1 - p.reload / MISSILE.reload);
+  const lobbing = sim.weapon === 'grenade';
+  hud.locks(marks, armed ? p.ammo : lobbing ? (p.loadT > 0 ? 0 : 4) : null, lobbing ? 1 - p.loadT / GRENADE.reload : 1 - p.reload / MISSILE.reload, lobbing);
 }
 
 function start(n = current) {
@@ -171,11 +172,11 @@ function tick(raw) {
   shook = view.shake;
   const p = sim.player;
   const boss = sim.enemies.some((e) => e.def.boss);
-  const jet = p.riding && sim.level.kind === 'ocean';
+  const jet = p.riding && sim.level.kind === 'ocean' && !sim.level.moon;
   audio.update(p.firing, (sim.active || p.riding) && sim.phase === 'playing', boss, {
-    weapon: sim.weapon, prop: !!p.flying && !p.jets, jets: p.jets && sim.phase === 'playing' ? p.burn : 0, air: view.env.deep ? 'deep' : view.air.kind, gust: view.air.gust, rush: p.riding && sim.phase === 'playing' ? Math.min(1, Math.hypot(p.vx, p.vz) / 32) : 0,
-    engine: p.jets ? 0 : p.flying ? 0.35 + Math.min(1, Math.hypot(p.vx, p.vz) / 31) * 0.65 : jet ? 0.3 + Math.min(1, Math.hypot(p.vx, p.vz) / 27) * 0.7 + (p.grounded ? 0 : 0.35) : 0,
-    carve: p.riding && p.grounded && !p.flying ? Math.min(1, -p.vz / 26) * (0.55 + 0.45 * Math.abs(p.lean)) : 0,
+    weapon: sim.weapon, prop: !!p.flying && !p.jets, jets: sim.phase !== 'playing' ? 0 : p.jets ? p.burn : view.lunar.power ?? 0, air: view.env.deep ? 'deep' : view.air.kind, gust: view.air.gust, rush: p.riding && sim.phase === 'playing' ? Math.min(1, Math.hypot(p.vx, p.vz) / 32) : 0,
+    engine: p.jets ? 0 : p.buggy ? 0.16 + Math.min(1, Math.hypot(p.vx, p.vz) / 30) * 0.45 + (p.grounded ? 0 : 0.2) : p.flying ? 0.35 + Math.min(1, Math.hypot(p.vx, p.vz) / 31) * 0.65 : jet ? 0.3 + Math.min(1, Math.hypot(p.vx, p.vz) / 27) * 0.7 + (p.grounded ? 0 : 0.35) : 0,
+    carve: p.riding && p.grounded && !p.flying && !p.voyage ? Math.min(1, -p.vz / 26) * (0.55 + 0.45 * Math.abs(p.lean)) : 0,
   });
   hud.update(sim, reticle(), !!sim.player.beamEnd?.id);
   drawLocks();
@@ -201,7 +202,7 @@ function tick(raw) {
         $('#result').textContent = `${m}:${sec}, ${s.kills} ${sim.team ? 'rascals' : 'hunters'} beaten${s.deaths ? `, ${s.deaths} ${s.deaths === 1 ? 'fall' : 'falls'}` : ', never knocked down'}.`;
         if (sim.score) $('#result').textContent += ` ${sim.score} points for tricks!`;
       }
-      $('#dead h2').textContent = sim.team ? 'All tuckered out' : 'The ice took you';
+      $('#dead h2').textContent = sim.team ? 'All tuckered out' : sim.level.moon ? 'The Moon took you' : 'The ice took you';
       $('#dead p').textContent = sim.team ? 'Papa is still in the cage.' : 'The cubs are still waiting.';
       hud.show(sim.phase === 'won' ? 'won' : 'dead');
     }

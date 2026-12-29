@@ -33,7 +33,7 @@ export const PLACES = {
   none: { low: [58, 2, 0.12], high: [180, 4, 0.01], gust: 0.1, echo: 0, now: [], gap: 9 },
 };
 /** How big a throat each animal has: 1 is a large wolf's, higher is smaller and shriller. */
-export const THROATS = { penguin: 2.6, walrus: 0.72, king: 0.55, wolf: 1.2, alpha: 0.85, seal: 1.5, hooded: 1.15, bull: 0.7, sabre: 0.8, lobster: 0.6, shark: 0.7, drake: 1.3, dragon: 0.5 };
+export const THROATS = { penguin: 2.6, walrus: 0.72, king: 0.55, wolf: 1.2, alpha: 0.85, seal: 1.5, hooded: 1.15, bull: 0.7, sabre: 0.8, lobster: 0.6, shark: 0.7, drake: 1.3, dragon: 0.5, green: 2.2 };
 
 export class Audio {
   constructor() {
@@ -646,6 +646,18 @@ export class Audio {
       case 'locked': [0, 0.075].forEach((at) => t({ f: 1900, t: 0.06, g: 0.15, type: 'square', cut: 5000, at })); break;
       case 'launch': n({ f: 500, f2: 2600, t: 0.55, g: 0.5, q: 0.6, attack: 0.02 }); n({ f: 1800, f2: 350, t: 0.9, g: 0.2, q: 0.8, attack: 0.1, at: 0.15 }); t({ f: 170, f2: 55, t: 0.25, g: 0.4, type: 'sine' }); break;
       case 'boom': n({ f: 300, f2: 60, t: 1.6, g: 0.3, q: 0.5, at: 0.05, attack: 0.05 }); t({ f: 125, f2: 28, t: 0.6, g: 0.6, type: 'sine' }); n({ f: 1500, f2: 90, t: 0.7, g: 0.6, q: 0.5 }); n({ f: 4200, f2: 900, t: 0.12, g: 0.3 }); break;
+      // The launcher: a hollow thoonk, the barrel dropping open, the brass, a round pushed home, the swing, and the clack.
+      case 'thump': t({ f: 190, f2: 52, t: 0.26, g: 0.95, type: 'sine' }); t({ f: 420, f2: 130, t: 0.14, g: 0.4, type: 'triangle' }); n({ f: 900, f2: 160, t: 0.3, g: 0.6, q: 0.8 }); n({ f: 2600, f2: 700, t: 0.09, g: 0.3 }); break;
+      case 'gl': {
+        const s = opts?.step;
+        if (s === 'open') { n({ f: 1900, t: 0.04, g: 0.42, q: 4 }); t({ f: 210, f2: 130, t: 0.09, g: 0.24, type: 'triangle', at: 0.03 }); [2700, 3350, 2500].forEach((f, i) => t({ f, t: 0.2, g: 0.06, type: 'sine', at: 0.42 + i * 0.13 })); }
+        else if (s === 'load') { n({ f: 800, f2: 1500, t: 0.09, g: 0.3, q: 2 }); t({ f: 170, f2: 95, t: 0.1, g: 0.38, type: 'sine', at: 0.05 }); }
+        else if (s === 'flip') n({ f: 420, f2: 1500, t: 0.34, g: 0.34, q: 1.3, attack: 0.16 });
+        else { n({ f: 2300, t: 0.05, g: 0.55, q: 3 }); n({ f: 1200, t: 0.07, g: 0.5, q: 3, at: 0.035 }); t({ f: 240, f2: 110, t: 0.11, g: 0.4, type: 'triangle' }); }
+        break;
+      }
+      case 'clink': t({ f: 1500 + Math.random() * 300, f2: 1300, t: 0.12, g: 0.13, type: 'triangle' }); n({ f: 1800, t: 0.04, g: 0.25, q: 3 }); break;
+      case 'grenade': t({ f: 105, f2: 22, t: 1, g: 0.95, type: 'sine' }); n({ f: 2200, f2: 70, t: 1, g: 0.85, q: 0.45 }); n({ f: 5000, f2: 900, t: 0.12, g: 0.45 }); n({ f: 260, f2: 50, t: 2.3, g: 0.45, q: 0.5, at: 0.08, attack: 0.08 }); for (let i = 0; i < 6; i++) n({ f: 1600 + Math.random() * 2200, t: 0.03, g: 0.1, q: 3, at: 0.5 + Math.random() * 0.9 }); break;
       case 'pickup': [392, 523.3, 659.3, 1046.5].forEach((f, i) => t({ f, t: 0.32, g: 0.15, type: 'triangle', at: i * 0.07 })); break;
       case 'shadesOn': t({ f: 240, f2: 1900, t: 0.34, g: 0.12, type: 'sine', attack: 0.05 }); t({ f: 1960, t: 0.14, g: 0.08, type: 'sine', at: 0.32 }); n({ f: 1800, t: 0.05, g: 0.25, q: 4 }); break;
       case 'shadesOff': t({ f: 1500, f2: 260, t: 0.22, g: 0.1, type: 'sine' }); n({ f: 1400, t: 0.05, g: 0.22, q: 4, at: 0.14 }); break;
@@ -699,7 +711,7 @@ export class Audio {
       case 'punchHit': n({ f: 3400, f2: 500, t: 0.09, g: 1.1, q: 0.6 }); n({ f: 1100, f2: 110, t: 0.42, g: 1, q: 0.5 }); t({ f: 165, f2: 34, t: 0.5, g: 0.9, type: 'sine' }); for (const f of [430, 1190]) t({ f, f2: f * 0.94, t: 0.3, g: 0.06, type: 'sine' }); break;
       // Rings: up a scale of five notes, for as long as he doesn't miss.
       case 'halo': {
-        const i = Math.min(14, (opts?.n ?? 1) - 1), f = 523.3 * 2 ** (Math.floor(i / 5) + [0, 2, 4, 7, 9][i % 5] / 12);
+        const i = Math.max(0, Math.min(14, (opts?.n ?? 1) - 1)), f = 523.3 * 2 ** (Math.floor(i / 5) + [0, 2, 4, 7, 9][i % 5] / 12);
         for (const [m, g, at] of [[1, 0.15, 0], [2, 0.07, 0.02], [1.5, 0.08, 0.07], [3, 0.03, 0.09]]) t({ f: f * m, t: 0.6, g: g * 1.7, type: 'sine', at });
         n({ f: 1200, f2: 5200, t: 0.3, g: 0.1, q: 1, attack: 0.05 });
         break;
@@ -725,6 +737,44 @@ export class Audio {
         if (!opts?.soft) { t({ f: 62, f2: 34, t: T, g: 0.55, type: 'sine', attack: 0.1 }); n({ f: 500, f2: 160, t: 1.6, g: 0.14, q: 0.6, at: T * 0.7, attack: 0.4 }); }
         break;
       }
+      // ── The Moon. The bolts of a hatch.
+      case 'hatch': n({ f: 700, f2: 300, t: 0.35, g: 0.25, q: 0.8, attack: 0.1 }); for (const at of [0.3, 0.42]) { n({ f: 1800, f2: 700, t: 0.06, g: 0.4, q: 2, at }); t({ f: 130, f2: 60, t: 0.14, g: 0.4, type: 'sine', at }); } break;
+      // Explosive bolts, and then the next engine catches.
+      case 'stage': n({ f: 3400, f2: 200, t: 0.35, g: 0.9, q: 0.5 }); t({ f: 120, f2: 34, t: 0.5, g: 0.9, type: 'sine' }); n({ f: 220, f2: 900, t: 1.6, g: 0.7, q: 0.5, at: 0.9, attack: 0.15 }); t({ f: 60, f2: 40, t: 1.4, g: 0.5, type: 'sine', at: 0.9 }); break;
+      // All the noise stops at once, and there is only him and a slow high note.
+      case 'hushNow': n({ f: 900, f2: 60, t: 0.8, g: 0.3, q: 0.5 }); for (const [f, at] of [[392, 0.2], [587.3, 0.7], [784, 1.2]]) t({ f, t: 3, g: 0.05, type: 'sine', at, attack: 0.8 }); break;
+      case 'bang': n({ f: 4200, f2: 90, t: 1.3, g: 1.3, q: 0.4 }); t({ f: 130, f2: 20, t: 1.4, g: 1.1, type: 'sine' }); t({ f: 70, f2: 30, t: 2.2, g: 0.5, type: 'sine', at: 0.1 }); n({ f: 700, f2: 180, t: 2.6, g: 0.35, q: 0.7, at: 0.2, attack: 0.1 }); for (let i = 0; i < 9; i++) t({ f: 380 + Math.random() * 900, f2: 300, t: 0.4, g: 0.05, type: 'triangle', at: 0.2 + Math.random() * 1.6 }); break;
+      case 'alarm': for (let i = 0; i < 8; i++) t({ f: i % 2 ? 660 : 880, t: 0.26, g: 0.09, type: 'square', cut: 2400, at: 0.7 + i * 0.3 }); break;
+      case 'rcs': n({ f: 3000, f2: 1700, t: 0.15, g: 0.3, q: 0.7, attack: 0.01 }); break;
+      case 'offCourse': t({ f: 330, f2: 240, t: 0.3, g: 0.25, type: 'square', cut: 1200 }); break;
+      // Behind the Moon the radio hisses and goes; then two notes, and a third as home comes up.
+      case 'farSide': n({ f: 2600, f2: 700, t: 2.2, g: 0.16, q: 0.8 }); for (let i = 0; i < 6; i++) n({ f: 1800 + Math.random() * 1500, t: 0.05, g: 0.14, q: 3, at: Math.random() * 1.8 }); t({ f: 65.4, t: 5, g: 0.22, type: 'sine', attack: 1.6 }); t({ f: 98, t: 5, g: 0.1, type: 'sine', at: 0.4, attack: 1.6 }); break;
+      case 'earthrise': for (const [f, at] of [[261.6, 0], [329.6, 0.5], [392, 1], [523.3, 1.6], [659.3, 2.2], [784, 2.8]]) for (const [m, g] of [[1, 0.08], [2, 0.025]]) t({ f: f * m, t: 4.4 - at, g, type: 'sine', at, attack: 0.6 }); break;
+      // Springs, struts and four wheels snapping out one after another.
+      case 'unfold': n({ f: 500, f2: 1300, t: 1.2, g: 0.2, q: 1.2, attack: 0.4 }); for (let i = 0; i < 4; i++) { const at = 0.6 + i * 0.17; n({ f: 2600, f2: 900, t: 0.05, g: 0.45, q: 2, at }); t({ f: 220 + i * 60, f2: 420 + i * 70, t: 0.16, g: 0.16, type: 'triangle', at }); } t({ f: 1046, t: 0.5, g: 0.1, type: 'sine', at: 1.5 }); break;
+      case 'buggyOn': t({ f: 70, f2: 240, t: 0.7, g: 0.2, cut: 900, attack: 0.1 }); [392, 523.3, 784].forEach((f, i) => t({ f, t: 0.22, g: 0.12, type: 'triangle', at: 0.35 + i * 0.09 })); break;
+      case 'boing': t({ f: 120, f2: 420, t: 0.28, g: 0.32, type: 'triangle' }); t({ f: 240, f2: 830, t: 0.24, g: 0.08, type: 'sine', at: 0.02 }); n({ f: 600, f2: 200, t: 0.12, g: 0.3 }); this.sound('hup'); break;
+      case 'buggyLand': { const g = opts?.gain ?? 1; t({ f: 110, f2: 38, t: 0.3, g: 0.6 * g, type: 'sine' }); n({ f: 900, f2: 200, t: 0.25, g: 0.4 * g, q: 0.6 }); for (let i = 0; i < 3; i++) t({ f: 300 - i * 40, f2: 210, t: 0.09, g: 0.09 * g, type: 'triangle', at: 0.08 + i * 0.09 }); n({ f: 3400, f2: 1500, t: 0.09, g: 0.12 * g, q: 2, at: 0.03 }); break; }
+      case 'fenceOff': t({ f: 900, f2: 40, t: 0.8, g: 0.2, type: 'square', cut: 2400 }); for (let i = 0; i < 6; i++) n({ f: 3600, f2: 1800, t: 0.05, g: 0.3, q: 2, at: i * 0.08 * Math.random() * 2 }); break;
+      // Little green men: a quick high gabble, all question marks. `bye` is one long one going away.
+      case 'gibber': {
+        const k = opts?.pitch ?? 1;
+        if (opts?.bye) { t({ f: 1500, f2: 500, t: 0.7, g: 0.12, type: 'triangle' }); t({ f: 1540, f2: 520, t: 0.7, g: 0.05, type: 'square', cut: 2400 }); break; }
+        for (let i = 0; i < 5; i++) { const f = (520 + Math.random() * 520) * k; this.throat({ at: i * 0.085, t: 0.09, g: 0.2, rasp: 0.1, air: 0.05, sub: 0, pitch: 2, f: [[0, f * 0.4], [0.09, f * (i === 4 ? 0.75 : 0.42)]], vowel: [[0, 500 + Math.random() * 500, 1500 + Math.random() * 1200], [0.09, 800, 2200]] }); t({ f, f2: f * (i === 4 ? 1.7 : 0.9), t: 0.08, g: 0.05, type: 'sine', at: i * 0.085 }); }
+        break;
+      }
+      // The saw and the spinning top: a wavering note that every flying saucer has made since the first one.
+      case 'ufo': {
+        const b = opts?.big ? 0.42 : opts?.pitch ?? 1, T = opts?.big ? 1.7 : 0.9, n0 = opts?.big ? 13 : 9;
+        for (let i = 0; i < n0; i++) { const f = 900 * b * (opts?.down ? 1.6 - i / n0 : opts?.dive ? 1 + i / n0 : 1), d = T / n0; t({ f: f * (i % 2 ? 1.16 : 1), f2: f * (i % 2 ? 1 : 1.16), t: d * 1.5, g: 0.09, type: 'sine', at: i * d, attack: d * 0.4 }); if (opts?.big) t({ f: f * 0.25, t: d * 1.4, g: 0.14, type: 'triangle', at: i * d, attack: d * 0.4 }); }
+        break;
+      }
+      // A long thin voice with nobody in it.
+      case 'eerie': { const line = [659, 784, 740, 494, 587]; line.forEach((f, i) => { t({ f, f2: line[i + 1] ?? f * 0.8, t: 0.62, g: 0.09, type: 'sine', at: i * 0.5, attack: 0.12 }); t({ f: f * 2.01, f2: (line[i + 1] ?? f * 0.8) * 2, t: 0.6, g: 0.02, type: 'sine', at: i * 0.5, attack: 0.15 }); }); break; }
+      case 'beam': for (let i = 0; i < 16; i++) t({ f: 300 + (i % 4) * 110, f2: 360 + (i % 4) * 130, t: 0.17, g: 0.09, type: 'sine', at: i * 0.12, attack: 0.04 }); t({ f: 92, f2: 110, t: 2, g: 0.24, type: 'triangle', attack: 0.2 }); break;
+      case 'abduct': t({ f: 200, f2: 1700, t: 1.1, g: 0.18, type: 'sine', attack: 0.05 }); t({ f: 300, f2: 2500, t: 1.1, g: 0.06, type: 'triangle', attack: 0.05 }); this.sound('hup'); break;
+      case 'plopBomb': t({ f: 640, f2: 150, t: 0.24, g: 0.4, type: 'sine' }); break;
+      case 'servo': n({ f: 1900, f2: 900, t: 0.12, g: 0.3, q: 4 }); t({ f: 160, f2: 420, t: 0.4, g: 0.12, type: 'square', cut: 1400 }); [0.12, 0.24].forEach((at) => t({ f: 880, t: 0.06, g: 0.09, type: 'square', cut: 3000, at })); break;
       case 'farthunder': n({ f: 150, f2: 60, t: 2.6, g: 0.5, q: 0.5, attack: 0.25 }); n({ f: 260, f2: 90, t: 1.5, g: 0.25, q: 0.6, at: 0.7, attack: 0.3 }); t({ f: 48, f2: 31, t: 2.2, g: 0.28, type: 'sine', attack: 0.4 }); break;
       case 'air': n({ f: 500, f2: 1500, t: 0.6, g: 0.2, q: 0.6, attack: 0.15 }); break;
       case 'trick': [523.3, 784, 1046.5].forEach((f, i) => t({ f, t: 0.26, g: 0.15, type: 'triangle', at: i * 0.06 })); n({ f: 900, f2: 300, t: 0.2, g: 0.25 }); break;

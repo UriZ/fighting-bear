@@ -17,6 +17,9 @@ body.playing { cursor: none; }
 #reticle.sight .pips { position: absolute; left: 50%; top: calc(100% + 8px); display: flex; gap: 4px; transform: translateX(-50%); }
 .pips u { width: 6px; height: 13px; border-radius: 3px 3px 1px 1px; background: #dff1fb33; }
 #reticle[data-ammo='4'] .pips u, #reticle[data-ammo='3'] .pips u:nth-child(n + 2), #reticle[data-ammo='2'] .pips u:nth-child(n + 3), #reticle[data-ammo='1'] .pips u:nth-child(n + 4) { background: var(--ember); }
+/* The grenade launcher holds one, and it's a big one. */
+#reticle.one .pips u:nth-child(n + 2) { display: none; }
+#reticle.one .pips u { width: 17px; height: 24px; border-radius: 9px 9px 3px 3px; }
 #reticle[data-ammo='0'] .pips u { background: linear-gradient(0deg, var(--ember) calc(var(--load) * 100%), #dff1fb33 0); }
 #locks div { --c: var(--ember); position: absolute; left: 0; top: 0; will-change: transform; } /* no filters here: redrawing a glow that moves every frame costs more than the whole 3D scene */
 #locks i { position: absolute; width: 28%; height: 28%; border: 0 solid var(--c); }
@@ -93,7 +96,10 @@ kbd { display: block; font: 500 14px 'Barlow Condensed', sans-serif; opacity: .8
 
 h1, h2 { font-weight: 800; font-style: italic; line-height: .84; letter-spacing: -.01em; }
 .screen { position: fixed; inset: 0; padding: clamp(24px, 5vw, 72px); display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 18px; }
-#title { background: linear-gradient(90deg, #061224e6, #06122499 26%, transparent 52%); }
+/* However many levels there are, Start can always be reached: pushed to the bottom while it fits, scrolled when it doesn't. */
+#title { background: linear-gradient(90deg, #061224e6, #06122499 26%, transparent 52%); justify-content: flex-start; overflow-y: auto; touch-action: pan-y; scrollbar-width: none; }
+#title > * { flex-shrink: 0; }
+#title > :first-child { margin-top: auto; }
 h1 { font-size: clamp(60px, min(12.5vw, 14.5vh), 190px); color: #fff; text-shadow: 0 0 44px #5fe0ff66, 0 4px 0 #17446a; }
 .lead { max-width: 19em; font-size: clamp(19px, 1.7vw, 25px); font-weight: 500; }
 .screen h2 { font-size: clamp(60px, 9vw, 140px); color: #fff; }
@@ -172,9 +178,10 @@ dt { opacity: .82; font-weight: 500; }
   .touch h1 br { display: none; }
   .touch .picks button { font-size: 23px; padding: 13px 22px 14px; }
   .touch .levels { gap: 8px; }
-  .touch .levels button { font-size: 17px; padding: 10px 12px 11px; }
+  .touch .levels button { font-size: 16px; padding: 10px 11px 11px; }
   .touch .lead { display: none; }
-  .touch .levels { max-width: 27em; }
+  .touch .levels { max-width: 38em; }
+  .touch .thumbs span { display: none; }
   .touch .thumbs { font-size: 16px; max-width: 24em; }
   .touch .screen h2 { font-size: 64px; }
 }
@@ -195,3 +202,4 @@ dt { opacity: .82; font-weight: 500; }
 @media (orientation: portrait) and (max-width: 360px) { .touch { --u: .82; } }
 @media (max-height: 350px) and (orientation: landscape) { .touch { --u: .9; } }
 @media (max-height: 480px) and (orientation: landscape) { .touch #objective { left: var(--l); right: auto; top: calc(var(--t) + 124px); text-align: left; } .touch #banner { top: 29%; } .touch #banner h2 { font-size: 44px; } .touch #banner p { font-size: 17px; } }
+@media (orientation: portrait) and (max-width: 500px) { .touch .lead, .touch .thumbs span { display: none; } .touch #title { gap: 12px; } .touch #title h1 { font-size: 17vw; } .touch .levels { gap: 8px; } .touch .levels button { font-size: 17px; padding: 9px 11px 10px; } }

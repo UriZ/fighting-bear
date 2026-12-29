@@ -1,11 +1,12 @@
 import { NO_INPUT } from './sim.js';
-import { WEAPONS } from './tuning.js';
+import { MOTHER, WEAPONS } from './tuning.js';
 import { alongCrest, courseX, crestDist, crestZ, pipeAt, sectionAt } from './slope.js';
 import { targetable } from './enemies.js';
 import { wrapAngle } from './math.js';
 import { seaHeight } from './sea.js';
 import { offBreath } from './dragons.js';
 import { pathX } from './forest.js';
+import { landHeight } from './world.js';
 
 /** Plays the game imperfectly. Used to prove the level can be finished, and for ?autoplay. */
 export function botInput(sim) {
@@ -55,6 +56,7 @@ export function botInput(sim) {
     if (gd < 6) input.moveX = input.moveZ = 0;
   } else if (prize?.roof && gd < 4) input.roar = true;
 
+  if (p.voyage) return shipBot(sim, input);
   if (p.jets) jetBot(sim, input);
   else if (p.flying) flyBot(sim, input);
   else if (p.riding && sim.active) {
@@ -72,6 +74,12 @@ export function botInput(sim) {
     [input.moveX, input.moveZ] = [x, z];
     if (boss.state === 'ram' || boss.state === 'mark') input.dash = true;
     if (boss.wave && Math.abs(Math.hypot(p.x - boss.wx, p.z - boss.wz) - boss.wave) < 4) input.jump = true;
+    if (p.buggy) {
+      // Round and round the crater, and away from her beam.
+      const w = c.r * 0.62, b = Math.atan2(p.x - c.x, p.z - c.z) + 0.7;
+      [input.moveX, input.moveZ] = [c.x + Math.sin(b) * w - p.x, c.z + Math.cos(b) * w - p.z].map((q) => q / w);
+      if (boss.state === 'beam' && Math.hypot(p.x - boss.x, p.z - boss.z) < MOTHER.beamR + 3) input.dash = true;
+    }
   } else if (p.riding) {
     const ahead = p.z - 14;
     let want = courseX(sim.level, ahead) + (pipeAt(sim.level, p.z) > 0.5 ? Math.sin(sim.time * 2.2) * 9 : 0);
@@ -80,7 +88,8 @@ export function botInput(sim) {
       for (const o of sim.level.obstacles) if (o.kind === 'berg' && o.z < p.z && o.z > p.z - 34 && Math.abs(o.x - want) < o.r + 2.5 && Math.abs(o.x - courseX(sim.level, o.z)) < 12) want = o.x + (o.x > courseX(sim.level, o.z) ? -1 : 1) * (o.r + 3.5);
     input.moveX = Math.max(-1, Math.min(1, (want - p.x) / 3));
     input.moveZ = 0;
-    if (!p.grounded) [input.moveX, input.moveZ] = p.airLeft > 0.75 ? (sim.time % 2 < 1 ? [0, 1] : [1, 0]) : [0, 0];
+    if (p.buggy) buggyBot(sim, input, want);
+    if (!p.grounded) [input.moveX, input.moveZ] = p.airLeft > (p.buggy ? 1.2 : 0.75) ? (sim.time % 2 < 1 ? [0, 1] : [1, 0]) : [0, 0];
     for (const e of sim.enemies) if (e.type === 'walrus' && Math.abs(e.z - p.z) < 9 && Math.abs(e.x - p.x) < 3) input.jump = true;
     // Out from under falling ice.
     for (const o of sim.seracs ?? []) if (Math.abs(o.x - want) < o.r + 2.5) input.moveX = o.x > p.x ? -1 : 1;
@@ -199,6 +208,31 @@ function cubGoal(sim, enc, near) {
   }
   if (near[0]?.d > 14) return [near[0].e.x, near[0].e.z];
   return [c.x + Math.sin(a) * 5, c.z + Math.cos(a) * 5];
+}
+
+/** To the Moon: from ring to ring, round what is in the way, and down on to the landing place at a sensible speed. */
+function shipBot(sim, input) {
+  const p = sim.player, L = sim.level, v = p.voyage;
+  const steer = (want, at, speed) => Math.max(-1, Math.min(1, (want - at) / 2.5 - speed * 0.12));
+  if (v.phase === 'down') {
+    const { x, z } = L.moon.land, up = p.y - landHeight(L, p.x, p.z);
+    input.moveX = steer(x, p.x, p.vx * 2);
+    input.moveZ = steer(z, p.z, p.vz * 2);
+    input.rise = p.vy < -Math.min(8, 1.4 + up * 0.22) ? 1 : 0;
+    return input;
+  }
+  let [x, y] = L.rings[v.next] ?? [0, 11];
+  for (const [dx, dy, dz, r] of L.debris) if (dz < p.z && dz > p.z - 16 && Math.hypot(dx - p.x, dy - p.y) < r + 2) [x, y] = [p.x + Math.sign(p.x - dx || 1) * 4, p.y + Math.sign(p.y - dy || 1) * 3];
+  input.moveX = steer(x, p.x, p.vx);
+  input.moveZ = -steer(y, p.y, p.vy);
+  return input;
+}
+
+/** In the buggy: flat out at a rille, round the rocks. */
+function buggyBot(sim, input, want) {
+  const p = sim.player;
+  input.moveX = Math.max(-1, Math.min(1, (want - p.x) / 5));
+  if (sim.level.moon.rilles.some((r) => p.z > r.z && p.z < r.z + 60)) [input.moveX, input.moveZ] = [Math.max(-1, Math.min(1, (courseX(sim.level, p.z - 14) - p.x) / 5)), -1];
 }
 
 /** The sea plane: cruise at a good height, round the tall spires, circle the Thunder Eagle and slip his dives and his wind. */

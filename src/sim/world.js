@@ -1,10 +1,11 @@
 import { createRng, smoothstep } from './math.js';
-import { ICE } from './tuning.js';
+import { ICE, MOON, PLAYER } from './tuning.js';
 import { seabedHeight } from './dive.js';
 import { courseX, slopeHeight, snowHeight } from './slope.js';
 import { laneHalf, seaHeight } from './sea.js';
 import { caveFloor, caveHalf } from './cave.js';
 import { marsRelief } from './relief.js';
+import { moonHeight } from './moonland.js';
 import { drifts, plantForest } from './forest.js';
 
 export const FLOE_TOP = 0.55;
@@ -19,7 +20,13 @@ export function floeRadius(floe, angle) {
   );
 }
 
+/** On the Moon's own ground, and not on the ice at the launch pad or on the way between. */
+export const onMoon = (level, z) => !!level.moon && z < level.moon.from;
+/** How hard things fall at `z`: gently, on the Moon. */
+export const gravityAt = (level, z) => (onMoon(level, z) ? MOON.gravity : PLAYER.gravity);
+
 export function landHeight(level, x, z) {
+  if (onMoon(level, z)) return moonHeight(level, x, z);
   if (level.kind === 'slope') return slopeHeight(level, x, z);
   if (level.kind === 'deep') return seabedHeight(level, x, z);
   if (level.kind === 'cave') return caveFloor(level, x, z);
@@ -49,6 +56,7 @@ const RELIEF = { h: 0, crater: 0, rim: 0 };
 export function buildWorld(level) {
   if (level.kind === 'slope') return buildSlope(level);
   if (level.kind === 'deep') return buildDeep(level);
+  if (level.moon) return buildMoon(level);
   if (level.kind === 'ocean') return buildOcean(level);
   if (level.kind === 'cave') return buildCave(level);
   if (level.forest) return buildForest(level);
@@ -120,6 +128,13 @@ function buildOcean(level) {
   };
 }
 
+/** The Moon: boulders on its own ground, with everything on the way measured from the middle of it. */
+function buildMoon(level) {
+  const place = (o) => ({ ...o, x: o.x + courseX(level, o.z) });
+  const blocks = level.obstacles.map(place).map((o, i) => ({ ...o, id: i + 1, kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, maxHp: o.hp, y: landHeight(level, o.x, o.z) - 0.3 }));
+  return { ...level, clock: 0, obstacles: blocks, cracks: [], holes: [], floes: [], lava: [], spawns: level.spawns.map(place), checkpoints: level.checkpoints.map(place) };
+}
+
 /** A forest: every tree he can reach can be felled, and at the far end stands the cage. */
 let planted = null;
 export const forestOf = (level) => (planted?.id === level.id ? planted : (planted = { id: level.id, ...plantForest(level) }));
@@ -168,7 +183,7 @@ export function surfaceAt(level, x, z) {
     if (d < f.r * 1.15 && d < floeRadius(f, Math.atan2(dz, dx))) return { kind: 'floe', height: FLOE_TOP };
   }
   const h = landHeight(level, x, z);
-  if (['slope', 'deep', 'cave'].includes(level.kind)) return { kind: 'land', height: h };
+  if (['slope', 'deep', 'cave'].includes(level.kind) || onMoon(level, z)) return { kind: 'land', height: h };
   return h > 0.05 ? { kind: 'land', height: h } : { kind: 'water', height: SWIM_Y + seaHeight(level, x, z) };
 }
 

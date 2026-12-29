@@ -4,6 +4,7 @@ import { SKY, updateSky } from './skybeasts.js';
 import { updateSabre, updateSeal } from './cavebeasts.js';
 import { updateMammoth } from './firebeasts.js';
 import { updateLobster } from './lobster.js';
+import { updateGreen, updateMother, updateUfo } from './moonbeasts.js';
 import { updateChief, updateMarmot, updateSquirrel } from './forestbeasts.js';
 import { updatePenguin, updateRunner, updateWalrus } from './slopebeasts.js';
 import { approach, clamp, turnToward, wrapAngle } from './math.js';
@@ -13,8 +14,8 @@ import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS, SKIN_STATS } from './tunin
 /** Those that live under the ice, and have the run of all three dimensions. */
 const DEEP = ['diver', 'eel', 'hunter', 'storm'];
 const SEALS = ['seal', 'hooded', 'bull'];
-const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre', 'mammoth', 'lobster', 'marmot', 'squirrel', 'chief'];
-const START = { marmot: 'burrow', squirrel: 'run', chief: 'circle', penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle', drake: 'circle', dragon: 'rise' };
+const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre', 'mammoth', 'lobster', 'marmot', 'squirrel', 'chief', 'green'];
+const START = { green: 'hop', ufo: 'circle', mother: 'circle', marmot: 'burrow', squirrel: 'run', chief: 'circle', penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle', drake: 'circle', dragon: 'rise' };
 const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
 const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
 const enter = (e, state) => {
@@ -28,7 +29,7 @@ export function createEnemy(sim, spec) {
   return {
     // `skin` dresses it as something else (a martian fights like a wolf); `minions` is what a boss calls up.
     id: sim.nextId++, type: spec.type, skin: spec.skin, minions: spec.minions, def, aquatic,
-    x: spec.x, z: spec.z, y: DEEP.includes(spec.type) ? DIVE.cruise : def.flies ? Math.max(sim.player.y + 4, 8) : aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
+    x: spec.x, z: spec.z, y: DEEP.includes(spec.type) ? DIVE.cruise : def.flies ? Math.max(sim.player.y + (sim.level.moon ? 14 : 4), 8) : aquatic ? -3 : surfaceAt(sim.level, spec.x, spec.z).height,
     yaw: 0, pitch: 0, hp: def.hp, maxHp: def.hp, r: def.r,
     state: START[spec.type] ?? (aquatic ? 'circle' : 'chase'), t: 0, kx: 0, kz: 0, stun: 0, hit: false, speed: 0,
     side: sim.rng() < 0.5 ? -1 : 1, wait: (SEALS.includes(spec.type) ? 0.3 : 1.2) + sim.rng() * (SEALS.includes(spec.type) ? 1 : 1.8), attacks: 0, summoned: false,
@@ -56,7 +57,7 @@ export function chill(sim, e, dt) {
 const BUSY = [...FLYING, 'roar', 'dive', 'mark', 'slide', 'zap', 'storm'];
 /** Where a helpless swimmer floats: just under the waves, or wherever he was if there is ice overhead. */
 const adrift = (sim, e, depth) => (sim.level.kind === 'deep' ? e.y : depth);
-const CALM = { seal: 'chase', hooded: 'chase', bull: 'chase', wolf: 'chase', alpha: 'chase', walrus: 'recover', king: 'recover', penguin: 'slide' };
+const CALM = { seal: 'chase', hooded: 'chase', bull: 'chase', wolf: 'chase', alpha: 'chase', green: 'hop', walrus: 'recover', king: 'recover', penguin: 'slide' };
 /** Shocked: he forgets what he was doing and sways on the spot. Swimmers float up. @returns true while he's held */
 function dazed(sim, e, dt) {
   if (!(e.shock > 0)) return false;
@@ -71,7 +72,7 @@ function dazed(sim, e, dt) {
   e.pitch *= Math.exp(-5 * dt);
   const { riding, z } = sim.player;
   if (riding && !e.def.boss && e.z > z + 16) e.hp = 0; // left behind
-  if (e.def.flies) e.y = Math.max(e.y, 2); // hanging on the wind, dazed
+  if (e.def.flies) e.y = Math.max(e.y, 2, surfaceAt(sim.level, e.x, e.z).height + 2); // hanging on the wind, dazed
   else if (!e.aquatic) e.y = surfaceAt(sim.level, e.x, e.z).height;
   else if (e.state !== 'beached' && (sim.level.kind === 'deep' || isWater(sim.level, e.x, e.z))) e.y = approach(e.y, adrift(sim, e, -0.2), 5 * dt);
   return true;
@@ -94,7 +95,10 @@ export function updateEnemy(sim, e, dt) {
   if (!e.chilled) e.frost = Math.max(0, e.frost - FROST.thaw * dt);
   dt *= 1 - 0.5 * e.frost; // slower as the frost bites
   e.t += dt;
-  if (SKY.includes(e.type)) updateSky(sim, e, dt);
+  if (e.type === 'green') updateGreen(sim, e, dt);
+  else if (e.type === 'ufo') updateUfo(sim, e, dt);
+  else if (e.type === 'mother') updateMother(sim, e, dt);
+  else if (SKY.includes(e.type)) updateSky(sim, e, dt);
   else if (DEEP.includes(e.type)) updateDeep(sim, e, dt);
   else if (e.type === 'whale') updateWhale(sim, e, dt);
   else if (SEALS.includes(e.type)) updateSeal(sim, e, dt);

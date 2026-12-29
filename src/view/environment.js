@@ -2,8 +2,8 @@ import { HEAT } from './shades.js';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { createRng } from '../sim/math.js';
-import { FLOE_TOP, buildWorld, floeRadius, landHeight, surfaceAt } from '../sim/world.js';
-import { ICE } from '../sim/tuning.js';
+import { FLOE_TOP, buildWorld, floeRadius, landHeight, onMoon, surfaceAt } from '../sim/world.js';
+import { ICE, MOON } from '../sim/tuning.js';
 import { courseX, rampLift, snowHeight } from '../sim/slope.js';
 import { seaHeight } from '../sim/sea.js';
 import { Shore, seaLook } from './water.js';
@@ -497,12 +497,12 @@ export class Shards {
     this.list = this.list.filter((o) => (o.t += dt) < o.life);
     const deep = level.kind === 'deep';
     this.list.forEach((o, i) => {
-      o.v.y -= (deep ? 6 : 20) * dt;
+      o.v.y -= (deep ? 6 : onMoon(level, o.p.z) ? MOON.gravity : 20) * dt;
       if (deep) o.v.multiplyScalar(Math.exp(-1.6 * dt));
       o.p.addScaledVector(o.v, dt);
       o.r.x += o.w * dt;
       o.r.z += o.w * 0.7 * dt;
-      if (o.v.y < 0 && (o.p.y < 3 || deep || level.kind === 'slope')) {
+      if (o.v.y < 0 && (o.p.y < 3 || deep || level.kind === 'slope' || level.moon)) {
         const g = surfaceAt(level, o.p.x, o.p.z);
         if (g.kind === 'water') {
           // Bob at the waterline.

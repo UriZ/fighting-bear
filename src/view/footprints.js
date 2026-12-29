@@ -11,6 +11,7 @@ const HALF = [0.56, 0.68];
 export const GROUND = {
   snow: { dark: '#1d3f70', light: '#f4faff', deep: 0.8 },
   sand: { dark: '#4a3418', light: '#ffe9c0', deep: 0.7 },
+  moon: { dark: '#26262a', light: '#d8d4cc', deep: 0.75 },
   mars: { dark: '#3c1408', light: '#f0905c', deep: 0.6 },
 };
 

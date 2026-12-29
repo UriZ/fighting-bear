@@ -52,8 +52,8 @@ const duel = () => {
 };
 
 describe('Rocket Paws', () => {
-  it('is the last level, and can be won, over and over', () => {
-    expect(LEVELS.at(-1)).toBe(level12);
+  it('is the twelfth level, and can be won, over and over', () => {
+    expect(LEVELS[11]).toBe(level12);
     for (const seed of [21, 22, 23, 24]) {
       const s = new Sim(level12, { seed });
       const ev = run(s, 240, (q) => (q.phase === 'dead' && q.respawn(), botInput(q)));

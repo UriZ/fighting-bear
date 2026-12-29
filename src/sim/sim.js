@@ -1,6 +1,6 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
-import { SWIM_Y, buildWorld, floeAt, halfAt, isWater, pushOut, rayHit, surfaceAt } from './world.js';
-import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, SUB, TANK, WEAPONS, WHALE } from './tuning.js';
+import { SWIM_Y, buildWorld, floeAt, gravityAt, halfAt, isWater, onMoon, pushOut, rayHit, surfaceAt } from './world.js';
+import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, MOON, PLAYER, RIDE, ROAR, SUB, TANK, WEAPONS, WHALE } from './tuning.js';
 import { diveRange, updateDepth } from './dive.js';
 import { updatePlunge } from './plunge.js';
 import { mount, updateRide } from './ride.js';
@@ -9,6 +9,7 @@ import { seaHeight } from './sea.js';
 import { updateMissiles } from './missiles.js';
 import { updateBelt } from './belt.js';
 import { addCases, dropFind, giveFind, placeFinds, reaches, shakeFinds, updateFinds } from './finds.js';
+import { updateGrenades } from './grenades.js';
 import { fireIcicle, updateSpikes } from './icicles.js';
 import { fireGuns } from './guns.js';
 import { openCrack, riverAt, updateLava } from './lava.js';
@@ -18,6 +19,7 @@ import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enem
 import { lastStand } from './dragons.js';
 import { CREW, faint, fell, gather, hurtCub, standing, updateBalls, updateCubWeapons, updateFalls, updateMates } from './team.js';
 import { keepOnLedge } from './jets.js';
+import { parkLander, unfoldBuggy } from './moon.js';
 import { crackCheck, startAvalanche, updateAvalanche } from './avalanche.js';
 
 export const STEP = 1 / 60;
@@ -47,6 +49,7 @@ export class Sim {
     this.bolts = [];
     /** Homing missiles in the air, and the enemies they would go for: `{ id, t, need, on }`. */
     this.missiles = [];
+    this.grenades = [];
     this.locks = [];
     this.cleared = 0;
     this.active = false;
@@ -75,6 +78,8 @@ export class Sim {
     /** What there is to find: `pickups` are out in the level, `finds` are still being carried by enemies. */
     placeFinds(this);
     if (this.level.board) this.pickups.push({ ...this.level.board, id: 'board', board: true });
+    /** Where the lander came down on the Moon, once it has. */
+    this.lander = null;
     /** Spikes in the air from the icicle gun. */
     this.spikes = [];
     this.spawned = 0;
@@ -105,6 +110,7 @@ export class Sim {
       grounded: true, swimming: false, shotT: 0, riding: false,
       beltCd: 0, beltT: 0,
       ammo: MISSILE.salvo, reload: 0, salvo: false, launchT: 0, trigger: null,
+      loadT: 0, lob: 0,
       diving: false, under: false,
     };
     if (this.team) gather(this);
@@ -128,6 +134,7 @@ export class Sim {
     this.fish = [];
     this.bolts = [];
     this.missiles = [];
+    this.grenades = [];
     this.locks = [];
     this.pulse = null;
     this.falling = [];
@@ -141,6 +148,7 @@ export class Sim {
     const L = this.level;
     L.clock = this.time;
     addCases(this);
+    parkLander(this);
     if (L.spawns && !wasActive) {
       const c = this.check;
       this.placePlayer(c ?? L.start);
@@ -239,7 +247,7 @@ export class Sim {
     }
 
     if (input.jump && !deep && (p.grounded || p.swimming)) {
-      p.vy = PLAYER.jump;
+      p.vy = onMoon(this.level, p.z) ? MOON.jump : PLAYER.jump;
       p.grounded = false;
       p.swimming = false;
       this.emit('jump');
@@ -255,7 +263,7 @@ export class Sim {
     const enc = this.encounter;
     // He can't swim off without the jet ski.
     const board = this.pickups.find((o) => o.ride);
-    p.z = clamp(p.z, Math.max(enc ? enc.gateZ + 1.6 : this.level.home.z - 3, board ? board.z - 1 : -Infinity), this.active ? enc.backZ : p.z < this.level.rideEnd ? this.level.rideEnd : this.level.maxZ);
+    p.z = clamp(p.z, Math.max(enc ? enc.gateZ + 1.6 : this.level.home.z - 3, board ? board.z - 1 : -Infinity), this.active ? enc.backZ : onMoon(this.level, p.z) && p.z > this.level.rideEnd ? this.level.moon.land.z + 28 : p.z < this.level.rideEnd ? this.level.rideEnd : this.level.maxZ);
 
     if (this.level.clouds) keepOnLedge(this, ...from, isWater);
     if (p.diving) return updateDepth(this, dt, input);
@@ -270,7 +278,7 @@ export class Sim {
       } else {
         p.grounded = false;
         p.swimming = false;
-        p.vy -= PLAYER.gravity * dt;
+        p.vy -= gravityAt(this.level, p.z) * dt;
         p.y += p.vy * dt;
       }
     }
@@ -341,7 +349,7 @@ export class Sim {
   /** A hard landing: cracks spread, then the ice gives way. */
   crackAt(x, z, force = 1) {
     const L = this.level;
-    if (L.kind === 'slope' || L.kind === 'cave' || L.forest || surfaceAt(L, x, z).kind === 'water') return;
+    if (L.kind === 'slope' || L.kind === 'cave' || L.forest || onMoon(L, z) || surfaceAt(L, x, z).kind === 'water') return;
     let c = L.cracks.find((o) => Math.hypot(o.x - x, o.z - z) < ICE.spotRadius);
     if (!c) L.cracks.push((c = { id: this.nextId++, x, z, n: 0, t: 0 }));
     c.n += force;
@@ -414,6 +422,8 @@ export class Sim {
     const dx = Math.sin(p.yaw);
     const dz = Math.cos(p.yaw);
 
+    // Nobody shoots out of a space ship's window.
+    if (p.voyage) return void Object.assign(p, { firing: false, beamEnd: null });
     if (this.team) {
       updateCubWeapons(this, dt, input);
       return this.updatePaws(dt, input, dx, dz);
@@ -426,7 +436,7 @@ export class Sim {
     updateMissiles(this, dt, input.fire);
     updateBelt(this, dt, input.belt);
     updateSword(this, dt, input.fire && this.weapon === 'sword');
-    p.firing = input.fire && !p.overheated && this.weapon !== 'missile' && this.weapon !== 'sword';
+    p.firing = input.fire && !p.overheated && !['missile', 'sword', 'grenade'].includes(this.weapon);
     if (p.firing) {
       p.heat += WEAPONS[this.weapon].heat * dt;
       if (p.heat >= 1) {
@@ -448,6 +458,8 @@ export class Sim {
       p.heat = Math.max(0, p.heat - BEAM.cool * dt);
       if (p.overheated && p.heat <= BEAM.resumeAt) p.overheated = false;
     }
+    // After the beam is put away, as aiming a round leaves its own mark for the crosshair.
+    updateGrenades(this, dt, input);
 
     if (input.blast && p.blastCd <= 0) {
       p.blastCd = BLAST.cooldown;
@@ -548,7 +560,7 @@ export class Sim {
   updatePickups(dt) {
     const p = this.player;
     // The jet ski drifts over to meet him, so it can't be missed. The jet suit stays on its pad.
-    for (const o of this.pickups) if (o.ride && o.ride !== 'jets' && Math.abs(o.z - p.z) < 14) o.x = approach(o.x, p.x, 5 * dt);
+    for (const o of this.pickups) if (o.ride && !['jets', 'moonship', 'buggy'].includes(o.ride) && Math.abs(o.z - p.z) < 14) o.x = approach(o.x, p.x, 5 * dt);
     updateFinds(this, dt);
     this.pickups = this.pickups.filter((o) => {
       if (!reaches(p, o)) return true;
@@ -689,7 +701,7 @@ export class Sim {
       // From one racing boat to another, so to speak.
       vx: Math.sin(a) * s + (p.riding ? p.vx : 0), vy: ((p.y + 1.2 - y) / dist) * s, vz: Math.cos(a) * s + (p.riding ? p.vz : 0), t: 0, damage: e.def.boltDamage,
       // A martian's ray gun: the view draws it green.
-      ray: !!e.skin, from: e.id,
+      ray: !!e.skin || !!e.def.ray, from: e.id,
     };
     this.bolts.push(b);
     this.emit('bolt', { x: b.x, y: b.y, z: b.z, ray: b.ray, id: e.id });
@@ -732,10 +744,10 @@ export class Sim {
         const c = standing(this).find((o) => Math.hypot(b.x - o.x, b.z - o.z) < 0.45 + 0.3 && b.y > o.y - 0.1 && b.y < o.y + 1.5);
         if (c && hurtCub(this, c, b.damage, { x: b.x - b.vx, z: b.z - b.vz })) b.dead = true;
       }
-      const near = !this.team && Math.hypot(b.x - p.x, b.z - p.z) < p.radius + 0.3 && b.y > p.y - 0.1 && b.y < p.y + 2.7;
+      const near = !this.team && Math.hypot(b.x - p.x, b.z - p.z) < p.radius + (b.wide ?? 0.3) && b.y > p.y - (b.wide ?? 0.1) && b.y < p.y + 2.7;
       if (near && this.hurtPlayer(b.damage, { x: b.x - b.vx, z: b.z - b.vz })) b.dead = true;
       if (blocked || b.y < surfaceAt(this.level, b.x, b.z).height) b.dead = true;
-      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray, cone: b.cone, frost: b.frost });
+      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray, cone: b.cone, frost: b.frost, plasma: b.plasma });
     }
     this.bolts = this.bolts.filter((b) => !b.dead && b.t < 2.5);
   }
@@ -768,6 +780,7 @@ export class Sim {
   updateEncounter(dt) {
     const enc = this.encounter;
     const p = this.player;
+    if (p.voyage) return;
     if (!enc) {
       const h = this.level.home;
       // The rescue isn't over till the cage is open.
@@ -800,6 +813,7 @@ export class Sim {
     this.active = false;
     this.bolts = [];
     this.cleared++;
+    if (enc.id === 'contact') unfoldBuggy(this);
     this.emit('cleared', { id: enc.id, gateZ: enc.gateZ });
   }
 }

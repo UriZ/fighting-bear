@@ -25,6 +25,7 @@ export const level5 = {
     { gear: 'shades', carrier: 'hooded', wave: 1 },
     { weapon: 'icicle', roof: true, x: 0, z: -71 },
     { gear: 'belt', carrier: 'bull' },
+    { weapon: 'grenade', carrier: 'hooded', wave: 1, after: -90 },
     { weapon: 'missile', ice: true, x: 4.5, z: -136 },
   ],
   encounters: [

@@ -8,6 +8,7 @@ import { compact, furMaterials, glow, ivory, metal, spikes, wornMetal } from './
 import { createShades } from './shades.js';
 import { createPod } from './missiles.js';
 import { createBelt } from './belt.js';
+import { createBandolier, createRound, loadPose } from './launcher.js';
 import { REACH, bladeQuaternion, swordBody, swordPose, trailFrom, trailQuaternion } from './sword.js';
 import { createDiveGear, createSub } from './deep.js';
 import { Follow } from './jetpose.js';
@@ -218,6 +219,11 @@ export class BearView {
       this.belt = createBelt();
       this.belt.visible = false;
       rig.attach('hips', this.belt, BELT);
+      // His spare grenades, on a belt over the shoulder, and the one in his paw while he loads it.
+      this.skin = [g, geo.plates].map((o) => new THREE.Mesh(o, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+      this.round = createRound();
+      this.round.visible = false;
+      this.group.add(this.round);
       const gear = (this.gear = createDiveGear());
       this.fitMask(gear.mask);
       rig.attach('chest', gear.tanks, [0, 1.8, -0.84]);
@@ -441,6 +447,24 @@ export class BearView {
     for (const g of Object.values(this.guns)) g.visible = g === this.gun && !this.towed;
     for (const s of ['L', 'R']) this[`cannon${s}`].visible = !this.gun && !this.towed;
     if (this.towed) this.gun = null;
+  }
+  /** The belt of grenades goes on with the launcher, and is only made when he first has one. */
+  bandolier(on) {
+    if (on && !this.rounds) this.rounds = this.rig.attach('chest', createBandolier(this.skin), [0, 0, 0]);
+    if (this.rounds) this.rounds.visible = on;
+  }
+  /** Reloading the grenade launcher: `k` runs 0 to 1. The holder swings the gun; the left paw follows `loadPaw`. */
+  poseLoad(k) {
+    const q = (this.loading = loadPose(k)), h = this.holder, u = this.gun.userData;
+    u.spin.rotation.x = q.open * 0.95;
+    u.shell.visible = q.full;
+    // Broken open he tips it up to see into it; then it swings right round his paw, out clear of his side.
+    h.position.x -= q.out * 0.62;
+    h.position.y += q.out * 0.22 + q.open * (1 - q.out) * 0.12;
+    h.position.z += q.out * 0.28;
+    h.rotation.x += -q.open * (1 - q.out) * 0.3 + q.flip * Math.PI * 2;
+    h.rotation.y -= q.out * 0.12;
+    h.updateMatrix();
   }
   /** The light sword, and the arc of light it leaves. */
   addSword(sword, trail) {
@@ -947,7 +971,8 @@ export class BearView {
       this.holder.position.set(-0.2 + sway, 1.2 + s.fireR * 0.14 + Math.sin(o.aimPitch ?? 0) * 0.35 - rd * 0.22 + breathe * 0.012 + sw * 0.35, 0.5 - jolt + slam * 0.1 + sw * 0.4);
       this.holder.rotation.set(-(o.aimPitch ?? 0) + (1 - s.fireR) * 0.1 - jolt * 0.35, (1 - s.fireR) * 0.16, 0);
       this.holder.updateMatrix();
-      if (o.fire) this.gun.userData.spin.rotation.z += dt * 26;
+      if (this.gun.userData.launcher) this.poseLoad(o.load ?? 1);
+      else if (o.fire) this.gun.userData.spin.rotation.z += dt * 26;
       this.gun.visible = sw < 0.6 || s.fireR > 0.3;
       if (this.gun.userData.sword) this.poseSword(o, dt, breathe, sw);
     }
@@ -1008,7 +1033,17 @@ export class BearView {
         if (x > 0) _a.lerp(_b.set(0.35, 0.22, 0.42), s.grab);
         hand.lerp(_a, rd * (1 - up) * (1 - rake));
       }
-      if (held > 0.01) hand.lerp(_b.copy(this.gun.userData.grips[side]).applyMatrix4(this.holder.matrix), held);
+      if (held > 0.01) {
+        _b.copy(this.gun.userData.grips[side]).applyMatrix4(this.holder.matrix);
+        if (x > 0 && this.gun.userData.launcher) {
+          // To the belt for a round, up to the breech with it, then out of the way while the gun goes round.
+          const q = this.loading;
+          _b.lerp(POUCH, Math.min(1, q.paw) - Math.max(0, q.paw - 1));
+          if (q.paw > 1) _b.lerp(_c.copy(this.gun.userData.breech).applyMatrix4(this.holder.matrix), q.paw - 1);
+          _b.lerp(ASIDE, q.free);
+        }
+        hand.lerp(_b, held);
+      }
       // In a one-handed move the left paw is out for balance instead.
       if (x > 0 && this.gun?.userData.sword && this.one > 0) hand.lerp(this.freePaw, held * this.one);
       if (bar > 0.01) {
@@ -1049,6 +1084,10 @@ export class BearView {
         c.scale.setScalar(Math.max(0.001, 1 - calm));
       }
     }
+    if (this.round) {
+      this.round.visible = held > 0.5 && !!this.gun.userData.launcher && this.loading.carry;
+      if (this.round.visible) this.group.worldToLocal(b.handL.localToWorld(this.round.position.set(0.02, -0.06, 0.32)));
+    }
     if (this.pods) this.updatePods(dt, o.aimPitch ?? 0);
     this.uniforms.uFlash.value = s.hurt * 0.5;
     if (this.core) this.core.material.color.set('#4fdcff').multiplyScalar(1.8 + Math.sin(t * 5) * 0.4 + s.fireR * 1.5);
@@ -1058,5 +1097,7 @@ const _q = new THREE.Quaternion(), _g = new THREE.Quaternion(), _h = new THREE.Q
 const NO_HUG = {};
 /** The light sword on guard: blade up and forward. */
 const GUARD = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.1, 0.25, 0));
+/** Where his left paw finds the next grenade, and where it waits while the launcher swings. */
+const POUCH = V(0.16, 1.62, 0.92), ASIDE = V(0.82, 1.25, 0.72);
 const BUTTON = V(-0.06, BELT[1] - 1.0 + 0.04, 0.86);
 const _a = V(0, 0, 0), _b = V(0, 0, 0), _c = V(0, 0, 0), _u = V(0, 0, 0), UP = V(0, 1, 0);

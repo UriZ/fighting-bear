@@ -30,6 +30,7 @@ export const AIRS = {
 
 /** Which air belongs to a level. `trip` (the Mars level's) says whether he's at the pad, in space or on Mars. */
 export function airOf(level, trip) {
+  if (level.moon) return (trip?.earthSky ?? 1) > 0.4 ? 'arctic' : 'none';
   if (level.space) return !trip ? 'none' : trip.marsSky > 0.4 ? 'mars' : trip.earthSky > 0.4 ? 'arctic' : 'none';
   if (level.forest) return 'forest';
   if (level.jets) return 'cloud';

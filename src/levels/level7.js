@@ -40,6 +40,7 @@ export const level7 = {
     { weapon: 'mega', carrier: 'alpha' },
     { weapon: 'sword', ice: true, x: 0, z: -66 },
     { gear: 'belt', ice: true, x: 12, z: -132 },
+    { weapon: 'grenade', ice: true, x: 0, z: -170 },
     { weapon: 'missile', ice: true, x: -10, z: -196 },
   ],
   encounters: [

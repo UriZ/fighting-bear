@@ -55,7 +55,7 @@ export const level8 = {
     rock(6, -720), rock(-7, -755, 13), rock(-7, -790), rock(8, -820, 12),
     rock(0, -860), rock(-6, -895, 14), rock(7, -930), rock(2, -960, 12), rock(-8, -990), rock(7, -1010, 13),
   ],
-  pickups: [{ weapon: 'missile', carrier: 'eagle', after: -200, last: { x: 0, z: -1500 } }],
+  pickups: [{ weapon: 'missile', carrier: 'eagle', after: -200, last: { x: 0, z: -1500 } }, { weapon: 'grenade', carrier: 'alpha' }],
   checkpoints: [{ x: 0, z: -200 }, { x: 0, z: -500 }, { x: 0, z: -700 }, { x: 0, z: -1050 }, { x: 0, z: -1300 }, { x: 0, z: -1530 }],
   spawns: [
     ...drones(-140, 3),

@@ -10,5 +10,6 @@ import { level9 } from './level9.js';
 import { level10 } from './level10.js';
 import { level11 } from './level11.js';
 import { level12 } from './level12.js';
+import { level13 } from './level13.js';
 
-export const LEVELS = [level1, level2, level3, level4, level5, level6, level7, level8, level9, level10, level11, level12];
+export const LEVELS = [level1, level2, level3, level4, level5, level6, level7, level8, level9, level10, level11, level12, level13];

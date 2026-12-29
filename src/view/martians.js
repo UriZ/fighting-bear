@@ -23,18 +23,18 @@ const PURPLE = { c: '#7b3fb0', m: 0, r: 0.5 }, HULL = { c: '#7d8794', m: 0.85, r
 const GLOW = (c) => ({ c, e: 1 });
 
 /** A mesh made of Kit parts. */
-function part(mat, f) {
+export function part(mat, f) {
   const k = new Kit();
   f(k);
   const m = new THREE.Mesh(k.build(), mat);
   m.castShadow = true;
   return m;
 }
-const glassMat = new THREE.MeshPhysicalMaterial({ color: '#d8f8ff', roughness: 0.02, transparent: true, opacity: 0.2, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide });
-const additive = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+export const glassMat = new THREE.MeshPhysicalMaterial({ color: '#d8f8ff', roughness: 0.02, transparent: true, opacity: 0.2, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide });
+export const additive = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 
 /** What every enemy view has: a group, a flash for hits, and the warmth the game view sets. */
-class Machine {
+export class Machine {
   constructor(look = {}) {
     this.group = new THREE.Group();
     this.group.rotation.order = 'YXZ';

@@ -1,7 +1,19 @@
-import { BELT, BLAST, CLAW, PLAYER, RIDE, ROAR, TEAM, WEAPONS } from './sim/tuning.js';
+import { landHeight } from './sim/world.js';
+import { BELT, BLAST, CLAW, MOON, PLAYER, RIDE, ROAR, TEAM, WEAPONS } from './sim/tuning.js';
 
 const $ = (s) => document.querySelector(s);
 const scaleX = (el, k) => (el.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`);
+
+/** What the line at the top says on the way to the Moon: how far there is to go, and how fast she is coming down. */
+function tripLine(sim) {
+  const p = sim.player, v = p.voyage;
+  if (v.phase === 'launch') return 'Hold on tight';
+  if (v.phase === 'cruise') return v.blown ? 'Hold her steady: stay in the rings' : 'Fly through the rings';
+  if (v.phase === 'swing') return 'Round the far side';
+  if (v.phase === 'landed') return 'Home is this way';
+  const up = Math.max(0, Math.round(p.y - landHeight(sim.level, p.x, p.z))), down = -p.vy;
+  return `${up} m up: ${down > MOON.bump ? 'TOO FAST, engine!' : down > MOON.soft ? 'a bit fast' : 'nice and slow'}`;
+}
 
 export class Hud {
   constructor() {
@@ -49,7 +61,7 @@ export class Hud {
     t.classList.add('show');
   }
   /** Brackets around missile targets: `{ x, y, size, k, on, hunted, dist }`, with `k` running to 1 as the lock closes. */
-  locks(list, ammo, reload) {
+  locks(list, ammo, reload, one = false) {
     this.marks.forEach((m, i) => {
       const o = list[i];
       m.hidden = !o;
@@ -63,6 +75,7 @@ export class Hud {
       m.lastChild.textContent = o.hunted ? `${o.dist} m` : o.on ? 'LOCK' : '';
     });
     this.reticle.classList.toggle('sight', ammo !== null);
+    this.reticle.classList.toggle('one', one);
     if (ammo !== null) {
       this.reticle.dataset.ammo = ammo;
       this.reticle.style.setProperty('--load', reload);
@@ -130,12 +143,12 @@ export class Hud {
     for (const el of document.querySelectorAll('[data-k=belt]')) el.hidden = !sim.belt;
     $('[data-t=swap]').hidden = sim.weapons.length < 2 && !team;
     $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].short ?? WEAPONS[sim.weapon].name.split(' ')[0];
-    $('[data-t=sink]').hidden = !(p.diving || p.under || p.swimming || p.dunk > 0 || p.jets || (p.riding && !sim.level.space && (sim.level.kind === 'ocean' || sim.avalanche?.on && sim.level.surf)));
-    $('[data-t=jump] span').textContent = p.diving || p.under ? 'Up' : p.jets ? 'Punch' : p.flying ? 'Loop' : 'Jump';
-    for (const el of document.querySelectorAll('[data-k=dash] span')) el.textContent = p.flying ? 'Roll' : 'Dash';
+    $('[data-t=sink]').hidden = !(p.diving || p.under || p.swimming || p.dunk > 0 || p.jets || (p.voyage && p.voyage.phase === 'cruise') || (p.riding && !sim.level.space && !sim.level.moon && (sim.level.kind === 'ocean' || sim.avalanche?.on && sim.level.surf)));
+    $('[data-t=jump] span').textContent = p.diving || p.under ? 'Up' : p.jets ? 'Punch' : p.voyage ? (p.voyage.phase === 'cruise' ? 'Up' : 'Engine') : p.flying ? 'Loop' : 'Jump';
+    for (const el of document.querySelectorAll('[data-k=dash] span')) el.textContent = p.flying ? 'Roll' : p.buggy ? 'Rocket' : 'Dash';
     const board = sim.pickups.find((o) => o.board);
     const near = sim.active || p.riding ? null : sim.pickups.find((o) => (o.ice || o.roof) && Math.hypot(o.x - p.x, o.z - p.z) < 14);
-    $('#objective').textContent = near ? (near.ice ? 'Smash the ice' : 'Roar at the roof') : board ? ({ jets: 'Put on the jet suit', jetski: 'Find the jet ski', plane: sim.level.space ? 'Get in the rocket' : 'Get in the sea plane' }[board.ride] ?? 'Find the snowboard') : p.riding ? `${sim.score} points` : !sim.encounter ? (team ? (sim.level.obstacles.some((o) => o.look === 'cage') ? 'Break Papa\'s cage' : 'Hug Papa') : 'Go home') : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
+    $('#objective').textContent = near ? (near.ice ? 'Smash the ice' : 'Roar at the roof') : board ? ({ jets: 'Put on the jet suit', moonship: 'Climb in the rocket', buggy: 'Get in the Moon buggy', jetski: 'Find the jet ski', plane: sim.level.space ? 'Get in the rocket' : 'Get in the sea plane' }[board.ride] ?? 'Find the snowboard') : p.voyage ? tripLine(sim) : p.riding ? `${sim.score} points` : !sim.encounter ? (team ? (sim.level.obstacles.some((o) => o.look === 'cage') ? 'Break Papa\'s cage' : 'Hug Papa') : 'Go home') : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
     this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;
     this.reticle.classList.toggle('hot', p.overheated);
     this.reticle.classList.toggle('lock', locked);

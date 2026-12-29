@@ -8,6 +8,7 @@ import { updateFlight } from './fly.js';
 import { armGuns } from './guns.js';
 import { updateDuck } from './plunge.js';
 import { updateJets, wearJets } from './jets.js';
+import { boardMoon, updateMoon } from './moon.js';
 
 const TAU = Math.PI * 2;
 
@@ -19,7 +20,8 @@ const TAU = Math.PI * 2;
 export function mount(sim, fresh = false) {
   const p = sim.player;
   Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0, dunk: 0, under: false });
-  if (sim.level.jets) wearJets(sim, fresh);
+  if (sim.level.moon) boardMoon(sim, fresh);
+  else if (sim.level.jets) wearJets(sim, fresh);
   else if (sim.level.sky) {
     Object.assign(p, { flying: true, takeoff: fresh ? 0 : takeoffTime(sim.level), loop: 0, roll: 0, pitch: 0, landing: false, catching: null, vx: 0, vy: 0, vz: fresh ? (sim.level.space ? 0 : -6) : -FLY.speed });
     if (!fresh) Object.assign(p, { grounded: false, y: FLY.cruise });
@@ -110,6 +112,7 @@ export function bounce(sim, b) {
 export function updateRide(sim, dt, input) {
   if (sim.player.jets) return updateJets(sim, dt, input);
   if (sim.player.flying) return updateFlight(sim, dt, input);
+  if (sim.level.moon) return updateMoon(sim, dt, input);
   const p = sim.player;
   const L = sim.level;
   const mx = clamp(input.moveX, -1, 1);
