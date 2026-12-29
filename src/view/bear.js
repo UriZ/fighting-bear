@@ -10,6 +10,7 @@ import { createPod } from './missiles.js';
 import { createBelt } from './belt.js';
 import { REACH, bladeQuaternion, swordBody, swordPose, trailFrom, trailQuaternion } from './sword.js';
 import { createDiveGear, createSub } from './deep.js';
+import { Follow } from './jetpose.js';
 
 const BONES = [
   { name: 'hips', pos: [0, 1.0, 0] },
@@ -368,6 +369,8 @@ export class BearView {
     }
     pack.rotation.x = 0.12;
     rig.attach('chest', pack, [0, 1.74, -0.53]);
+    /** What the jet suit goes on instead of. */
+    this.packs = [pack];
     compact(pack);
     pack.userData.keep = true;
     this.core = core;
@@ -394,7 +397,9 @@ export class BearView {
         cuff.add(seg);
       }
       cuff.quaternion.setFromUnitVectors(V(0, 0, 1), rig.rest[`hand${s}`].clone().sub(rig.rest[`fore${s}`]).normalize());
-      rig.attach(`fore${s}`, cuff, [1.04 * x, 1.34, 0.29]);
+      rig.attach(`fore${s}`, compact(cuff), [1.04 * x, 1.34, 0.29]);
+      cuff.userData.keep = true;
+      this.packs.push(cuff);
     }
     this.muzzleLight = { R: 0, L: 0 };
   }
@@ -618,8 +623,104 @@ export class BearView {
    * @param o.vx,o.vz velocity in bear space, o.fire beam on, o.air, o.swim, o.dash
    * @param o.hug the reunion: `open`, `wrap`, `sit` and `lift` for him, `hold` and `turn` (which cheek) for a cub
    * @param o.aimPitch up/down aim, o.pose 'hero' for the title shot
+   * @param o.jets in the jet suit: `{ pose, weight, fire, blast, aim, aimL }`, see `jetPose`; laid over the rest by `weight`
    */
   update(dt, o) {
+    const j = o.jets;
+    if (!j) {
+      this.limbs = null;
+      return this.move(dt, o);
+    }
+    if (j.weight >= 0.999) return this.fly(dt, o);
+    // Between flying and standing: both, and every joint part of the way.
+    const { bones } = this.rig, hips = bones.hips.position;
+    this.move(dt, { ...o, jets: null });
+    const was = Object.values(bones).map((b) => [b, b.quaternion.clone()]), at = hips.clone();
+    this.fly(0, { ...o, still: dt });
+    for (const [b, q] of was) b.quaternion.copy(q.slerp(b.quaternion, j.weight));
+    hips.copy(at.lerp(hips, j.weight));
+  }
+
+  /** In the air on four jets. The limbs hang on springs, so they swing past where they're sent and settle. */
+  fly(dt, o) {
+    const { bones: b, rest } = this.rig, s = this.s, { pose: q, fire, blast, aim, aimL } = o.jets, t = o.time;
+    for (const k of ['claw', 'roar', 'hurt', 'fireL', 'press', 'toss']) s[k] = Math.max(0, s[k] - dt / { claw: CLAW_TIME, roar: ROAR.time, hurt: 0.35, fireL: 0.5, press: PRESS_TIME, toss: 0.34 }[k]);
+    s.fireR = damp(s.fireR, o.fire ? 1 : 0, 18, dt);
+    s.kick = Math.max(0, s.kick - dt * 14);
+    this.lungs.update(dt, 0.5);
+    this.steps = [];
+    this.paddle = null;
+    this.sink = 0;
+    const fill = this.lungs.fill, { inhale, blast: roar, shake } = roarShape(this.roarTime), pt = s.press > 0 ? (1 - s.press) * PRESS_TIME : 9;
+    const burst = Math.max(roar, step(pt, 0.23, 0.34) * (1 - step(pt, 0.6, PRESS_TIME)));
+    this.pressed = step(pt, 0, 0.13) * (1 - step(pt, 0.22, 0.32));
+    const [curl, lean, twist] = q.bend, buzz = Math.sin(t * 61) * 0.006 * (o.jets.burn ?? 0);
+
+    b.hips.position.set(0, rest.hips.y - q.sink, 0);
+    b.hips.rotation.set(curl * 0.4, -lean * 0.3 + q.twist * 0.2, twist * 0.5);
+    b.spine.rotation.set(curl * 0.4 - s.hurt * 0.25, -lean * 0.4 + q.twist * 0.4, twist * 0.5 + buzz);
+    b.chest.rotation.set(curl * 0.5 - inhale * 0.2 + roar * 0.08, -lean * 0.3 + q.twist * 0.4, twist * 0.4 - buzz);
+    const ribs = 1 + fill * 0.012 + inhale * 0.05;
+    b.chest.scale.setScalar(ribs);
+    for (const k of ['neck', 'armL', 'armR']) b[k].scale.setScalar(1 / ribs);
+    // His eyes stay on where he's going, however he lies and however far he tips.
+    const lift = clamp(q.lift + curl, -0.5, 1.3), look = this.glances.update(dt, 0), turn = this.eyes ??= new Spring(120, 14);
+    turn.step(dt, lean);
+    b.neck.rotation.set(-lift * 0.52 - inhale * 0.1 + roar * 0.12, -turn.x * 0.9 - q.twist * 0.5, 0);
+    b.head.rotation.set(-lift * 0.5 + inhale * 0.25 - roar * 0.15 + Math.sin(t * 1.7) * 0.02, -turn.x * 0.9 - q.twist * 0.5 + roar * Math.sin(t * 46) * 0.045 + shake * Math.sin(this.roarTime * 25) * 0.2, -q.level);
+    this.twitch(dt, t, { blast: Math.max(roar, 0.6 * (1 - o.jets.hover)), shook: 0, look, run: 0, ph: t * 9, happy: false, hero: false });
+    b.tail.rotation.set(-0.3 + Math.sin(t * 19) * 0.12, lean * 0.8 + Math.sin(t * 13) * 0.1, 0);
+    s.mouth = damp(s.mouth, Math.max(roar, s.hurt, o.jets.shout ?? 0, 0.2 + fill * 0.08 - inhale * 0.2), 14, dt);
+    b.jaw.rotation.x = (1 - s.mouth) * -0.36 + roar * 0.2;
+    for (const f of this.teeth) f.visible = true;
+    // Fur pressed flat by the wind, and shaken by the jets.
+    const wind = (1 - o.jets.hover) * 0.7, u = this.uniforms;
+    u.uPush.value.set(-lean * 0.8, -Math.sin(q.pitch) * wind, -Math.cos(q.pitch) * wind);
+    u.uRuffle.value = 0.1 + 0.12 * (o.jets.burn ?? 0);
+
+    this.group.updateWorldMatrix(true, false);
+    b.hips.updateWorldMatrix(false, true);
+    this.limbs ??= { handL: new Follow(120, 13), handR: new Follow(120, 13), footL: new Follow(80, 11), footR: new Follow(80, 11) };
+    const time = dt || (o.still ?? 0);
+    for (const side of ['L', 'R']) {
+      const x = side === 'L' ? 1 : -1, foot = this.limbs[`foot${side}`].step(q.foot[side], time);
+      this.rig.reach(`leg${side}`, _b.set(...foot), _a.set(x * 0.35, 0.1, 1));
+      // Toes pointed, soles to the wind: that's where the jets are.
+      b[`foot${side}`].quaternion.slerp(_q.identity(), q.kneel > 0.5 ? 0 : 1);
+      b[`foot${side}`].rotateX(q.kneel > 0.5 ? (x < 0 ? 0.9 : 0) : 0.22);
+    }
+    for (const side of ['L', 'R']) {
+      const x = side === 'L' ? 1 : -1, k = side === 'R' ? fire : blast, dir = side === 'R' ? aim : aimL;
+      const hand = _b.set(...this.limbs[`hand${side}`].step(q.hand[side], time, 1 + (o.jets.sharp ?? 0) * 3));
+      if (k > 0.01) {
+        // Out at whoever he's shooting at.
+        const from = this.group.worldToLocal(b[`arm${side}`].getWorldPosition(_a));
+        const to = _g.setFromRotationMatrix(_m.extractRotation(this.group.matrixWorld)).invert();
+        _c.copy(dir).applyQuaternion(to).multiplyScalar(1.0 - (side === 'R' ? s.fireR * 0.03 * (1 + Math.sin(t * 60)) : s.fireL ** 2 * 0.3)).add(from);
+        hand.lerp(_c, k);
+      }
+      if (burst > 0) hand.lerp(_a.set(1.36 * x + Math.sin(t * 41 + x) * 0.02, 2.1, 0.25), burst * 0.85);
+      this.rig.reach(`arm${side}`, hand, _a.set(...q.pole[side]));
+      b[`hand${side}`].quaternion.slerp(_q.identity(), 0.75 * (1 - q.kneel));
+      const c = this[`cannon${side}`];
+      c.position.copy(c.userData.home ??= c.position.clone());
+      c.scale.setScalar(1);
+      c.quaternion.copy(c.userData.along);
+      if (k > 0.01) {
+        c.parent.updateWorldMatrix(true, false);
+        _m.lookAt(_a.copy(dir), _c.set(0, 0, 0), _u.set(0, 1, 0).applyQuaternion(this.group.quaternion).addScaledVector(dir, 0.01));
+        _h.setFromRotationMatrix(_m);
+        _q.setFromRotationMatrix(_m.extractRotation(c.parent.matrixWorld)).invert();
+        c.quaternion.slerp(_q.multiply(_h), k);
+        c.translateZ(side === 'R' ? -s.kick * 0.06 : -(s.fireL ** 2) * 0.3);
+      }
+    }
+    if (this.pods) this.updatePods(dt, q.pitch);
+    this.uniforms.uFlash.value = s.hurt * 0.5;
+    if (this.core) this.core.material.color.set('#4fdcff').multiplyScalar(1.8 + Math.sin(t * 5) * 0.4 + s.fireR * 1.5);
+  }
+
+  move(dt, o) {
     const { bones: b, rest } = this.rig;
     const s = this.s;
     for (const k of ['claw', 'roar', 'hurt', 'fireL', 'press', 'toss']) s[k] = Math.max(0, s[k] - dt / { claw: CLAW_TIME, roar: ROAR.time, hurt: 0.35, fireL: 0.5, press: PRESS_TIME, toss: 0.34 }[k]);
@@ -958,4 +1059,4 @@ const NO_HUG = {};
 /** The light sword on guard: blade up and forward. */
 const GUARD = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.1, 0.25, 0));
 const BUTTON = V(-0.06, BELT[1] - 1.0 + 0.04, 0.86);
-const _a = V(0, 0, 0), _b = V(0, 0, 0), _c = V(0, 0, 0), UP = V(0, 1, 0);
+const _a = V(0, 0, 0), _b = V(0, 0, 0), _c = V(0, 0, 0), _u = V(0, 0, 0), UP = V(0, 1, 0);

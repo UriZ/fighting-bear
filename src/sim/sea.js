@@ -25,7 +25,9 @@ export function seaHeight(level, x, z) {
 
 /** Half the width of open water at `z`: a lane between the icebergs, opening out round the whale. */
 export function laneHalf(level, z) {
-  const a = level.kind === 'ocean' && level.encounters.at(-1).arena;
+  // (On the jet flight there are two fights in the open; everywhere else only the last.)
+  const near = level.jets ? level.encounters.reduce((a, b) => (Math.abs(b.arena.z - z) < Math.abs(a.arena.z - z) ? b : a)) : level.encounters.at(-1);
+  const a = level.kind === 'ocean' && near.arena;
   return a ? lerp(level.halfWidth, a.r, smoothstep(a.r + 55, a.r, Math.abs(z - a.z))) : level.halfWidth;
 }
 /** What the board or the jet ski runs on. */

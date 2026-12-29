@@ -14,7 +14,7 @@ import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS, SKIN_STATS } from './tunin
 const DEEP = ['diver', 'eel', 'hunter', 'storm'];
 const SEALS = ['seal', 'hooded', 'bull'];
 const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre', 'mammoth', 'lobster', 'marmot', 'squirrel', 'chief'];
-const START = { marmot: 'burrow', squirrel: 'run', chief: 'circle', penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle' };
+const START = { marmot: 'burrow', squirrel: 'run', chief: 'circle', penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle', drake: 'circle', dragon: 'circle' };
 const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
 const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
 const enter = (e, state) => {

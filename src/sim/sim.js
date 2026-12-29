@@ -1,5 +1,5 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
-import { SWIM_Y, buildWorld, floeAt, halfAt, pushOut, rayHit, surfaceAt } from './world.js';
+import { SWIM_Y, buildWorld, floeAt, halfAt, isWater, pushOut, rayHit, surfaceAt } from './world.js';
 import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, PLAYER, RIDE, ROAR, SUB, TANK, WEAPONS, WHALE } from './tuning.js';
 import { diveRange, updateDepth } from './dive.js';
 import { updatePlunge } from './plunge.js';
@@ -16,6 +16,7 @@ import { updateSword } from './sword.js';
 import { shakeIcicles, updateIcicles } from './cavebeasts.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
 import { CREW, faint, fell, gather, hurtCub, standing, updateBalls, updateCubWeapons, updateFalls, updateMates } from './team.js';
+import { keepOnLedge } from './jets.js';
 import { crackCheck, startAvalanche, updateAvalanche } from './avalanche.js';
 
 export const STEP = 1 / 60;
@@ -243,6 +244,7 @@ export class Sim {
       this.emit('jump');
     }
 
+    const from = [p.x, p.z];
     p.x += p.vx * dt;
     p.z += p.vz * dt;
     if (CLAW.cooldown - p.clawCd < CLAW.lungeTime) this.lunge(dt);
@@ -254,6 +256,7 @@ export class Sim {
     const board = this.pickups.find((o) => o.ride);
     p.z = clamp(p.z, Math.max(enc ? enc.gateZ + 1.6 : this.level.home.z - 3, board ? board.z - 1 : -Infinity), this.active ? enc.backZ : p.z < this.level.rideEnd ? this.level.rideEnd : this.level.maxZ);
 
+    if (this.level.clouds) keepOnLedge(this, ...from, isWater);
     if (p.diving) return updateDepth(this, dt, input);
     if (updatePlunge(this, dt, input)) return;
     const surface = surfaceAt(this.level, p.x, p.z);
@@ -447,7 +450,7 @@ export class Sim {
 
     if (input.blast && p.blastCd <= 0) {
       p.blastCd = BLAST.cooldown;
-      const ice = rayHit(this.level, p.x, p.z, dx, dz, BLAST.range);
+      const ice = rayHit(this.level, p.x, p.z, dx, dz, BLAST.range, p.jets ? p.y : undefined);
       const range = ice.dist;
       const hits = this.alongRay(dx, dz, range, BLAST.width);
       const y = hits[0] ? hits[0].e.y + hits[0].e.def.center : p.y + 1.2;
@@ -495,14 +498,14 @@ export class Sim {
   /** What a shot from the bear meets. Also leaves `beamEnd` for the view and the crosshair. */
   trace(dx, dz, reach, width) {
     const p = this.player;
-    const ice = rayHit(this.level, p.x, p.z, dx, dz, reach);
+    const ice = rayHit(this.level, p.x, p.z, dx, dz, reach, p.jets ? p.y : undefined);
     const hits = this.alongRay(dx, dz, ice.dist, width);
     const e = hits[0]?.e;
     if (e?.def.half) p.beamEnd = { x: p.x + dx * hits[0].along, y: e.y + e.def.center, z: p.z + dz * hits[0].along, id: e.id };
     else if (e) p.beamEnd = { x: e.x, y: e.y + e.def.center, z: e.z, id: e.id };
     else {
       const x = p.x + dx * ice.dist, z = p.z + dz * ice.dist;
-      const y = this.level.kind === 'slope' ? Math.max(surfaceAt(this.level, x, z).height + 0.9, p.y - ice.dist * 0.35) : p.y + (p.flying ? 2.2 : 0.9);
+      const y = this.level.kind === 'slope' ? Math.max(surfaceAt(this.level, x, z).height + 0.9, p.y - ice.dist * 0.35) : p.y + (p.jets ? 1.5 : p.flying ? 2.2 : 0.9);
       p.beamEnd = { x, y, z, id: 0, block: ice.block?.id ?? 0 };
     }
     return { hits, ice };
@@ -543,8 +546,8 @@ export class Sim {
 
   updatePickups(dt) {
     const p = this.player;
-    // The jet ski drifts over to meet him, so it can't be missed.
-    for (const o of this.pickups) if (o.ride && Math.abs(o.z - p.z) < 14) o.x = approach(o.x, p.x, 5 * dt);
+    // The jet ski drifts over to meet him, so it can't be missed. The jet suit stays on its pad.
+    for (const o of this.pickups) if (o.ride && o.ride !== 'jets' && Math.abs(o.z - p.z) < 14) o.x = approach(o.x, p.x, 5 * dt);
     updateFinds(this, dt);
     this.pickups = this.pickups.filter((o) => {
       if (!reaches(p, o)) return true;
@@ -717,7 +720,7 @@ export class Sim {
     for (const b of this.bolts) {
       b.t += dt;
       const len = Math.hypot(b.vx, b.vz);
-      const { block: blocked } = rayHit(this.level, b.x, b.z, b.vx / len, b.vz / len, len * dt);
+      const { block: blocked } = rayHit(this.level, b.x, b.z, b.vx / len, b.vz / len, len * dt, p.jets ? b.y : undefined);
       if (blocked) this.damageBlock(blocked, ICE.boltDamage);
       b.x += b.vx * dt;
       b.y += b.vy * dt;
@@ -730,7 +733,7 @@ export class Sim {
       const near = !this.team && Math.hypot(b.x - p.x, b.z - p.z) < p.radius + 0.3 && b.y > p.y - 0.1 && b.y < p.y + 2.7;
       if (near && this.hurtPlayer(b.damage, { x: b.x - b.vx, z: b.z - b.vz })) b.dead = true;
       if (blocked || b.y < surfaceAt(this.level, b.x, b.z).height) b.dead = true;
-      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray, cone: b.cone });
+      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray, cone: b.cone, frost: b.frost });
     }
     this.bolts = this.bolts.filter((b) => !b.dead && b.t < 2.5);
   }
@@ -739,7 +742,7 @@ export class Sim {
     const p = this.player;
     for (const f of this.fish) {
       f.t += dt;
-      const floor = p.diving ? p.y + 0.9 : Math.max(0.2, surfaceAt(this.level, f.x, f.z).height + 0.5);
+      const floor = p.diving || p.jets ? p.y + 0.9 : Math.max(0.2, surfaceAt(this.level, f.x, f.z).height + 0.5);
       const ex = p.x - f.x;
       const ez = p.z - f.z;
       const d = Math.hypot(ex, ez);

@@ -14,7 +14,7 @@ const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
 describe('the air', () => {
   it('every level has its own, and a sound to go with it', () => {
-    expect(LEVELS.map((l) => airOf(l, l.space && trip(l.start.z)))).toEqual(['arctic', 'slope', 'none', 'ocean', 'cave', 'sky', 'fire', 'arctic', 'slope', 'surf', 'forest']);
+    expect(LEVELS.map((l) => airOf(l, l.space && trip(l.start.z)))).toEqual(['arctic', 'slope', 'none', 'ocean', 'cave', 'sky', 'fire', 'arctic', 'slope', 'surf', 'forest', 'cloud']);
     for (const k of Object.keys(AIRS)) expect(PLACES[k], k).toBeDefined();
   });
   it('to Mars: snow at the pad, nothing in space, red dust once he is down', () => {

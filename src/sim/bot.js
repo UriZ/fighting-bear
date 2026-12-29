@@ -4,6 +4,7 @@ import { alongCrest, courseX, crestDist, crestZ, pipeAt, sectionAt } from './slo
 import { targetable } from './enemies.js';
 import { wrapAngle } from './math.js';
 import { seaHeight } from './sea.js';
+import { offBreath } from './dragons.js';
 import { pathX } from './forest.js';
 
 /** Plays the game imperfectly. Used to prove the level can be finished, and for ?autoplay. */
@@ -54,7 +55,8 @@ export function botInput(sim) {
     if (gd < 6) input.moveX = input.moveZ = 0;
   } else if (prize?.roof && gd < 4) input.roar = true;
 
-  if (p.flying) flyBot(sim, input);
+  if (p.jets) jetBot(sim, input);
+  else if (p.flying) flyBot(sim, input);
   else if (p.riding && sim.active) {
     // Round the whale, off the marks, and over his wave.
     const c = enc.arena, boss = sim.enemies.find((e) => e.def.boss) ?? c;
@@ -226,4 +228,31 @@ function flyBot(sim, input) {
   input.aimX = far ? p.x + Math.sin(p.heading) * 20 : t.x;
   input.aimZ = far ? p.z + Math.cos(p.heading) * 20 : t.z;
   if (!far) input.aiming = true;
+}
+
+/** In the jet suit: through the rings, round the towers; in a fight, round the dragon and away from his breath. */
+function jetBot(sim, input) {
+  const p = sim.player, L = sim.level, boss = sim.enemies.find((e) => e.def.boss);
+  let alt = 11, want = p.x;
+  if (sim.active) {
+    // Now one way round, now the other, going up and down.
+    input.moveX = Math.sin(sim.time * 0.5) > 0 ? 1 : -1;
+    alt = 11 + Math.sin(sim.time * 0.9) * 5;
+    if (boss?.state === 'breath') input.moveX = wrapAngle(boss.beam.yaw - Math.atan2(p.x - boss.x, p.z - boss.z)) > 0 ? 1 : -1;
+    if (boss?.beam && offBreath(boss, { x: p.x, y: p.y + 1.35, z: p.z }) < 2.6) input.dash = true;
+    if (boss?.state === 'tired' || (!boss && sim.time % 4 < 1 / 60)) input.jump = true;
+  } else {
+    want = courseX(L, p.z - 22);
+    const next = (L.halos ?? []).find((h) => !h.done && h.z < p.z && h.z > p.z - 45);
+    if (next) [want, alt] = [next.x, next.y - 1.35];
+    for (const o of L.obstacles)
+      if (o.z < p.z && o.z > p.z - 34 && p.y < o.y + o.h + 1 && Math.abs(o.x - want) < o.r + 2.4 && Math.abs(o.x - courseX(L, o.z)) < 13) want = o.x + (o.x > courseX(L, o.z) ? -1 : 1) * (o.r + 3.2);
+    input.moveX = Math.max(-1, Math.min(1, (want - p.x) / 3));
+  }
+  for (const e of sim.enemies) if (e.state === 'dive' && Math.hypot(e.x - p.x, e.z - p.z) < 6) input.dash = true;
+  for (const b of sim.bolts) if (Math.hypot(b.x - p.x, b.z - p.z) < 4 && sim.time % 1.4 < 0.3) input.dash = true;
+  input.moveZ = Math.max(-1, Math.min(1, (p.y - alt) / 2.5));
+  const t = sim.enemies.filter(targetable).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+  if (t && Math.hypot(t.x - p.x, t.z - p.z) < 45) Object.assign(input, { aimX: t.x, aimZ: t.z, aiming: true });
+  else Object.assign(input, { aimX: p.x + Math.sin(p.heading) * 20, aimZ: p.z + Math.cos(p.heading) * 20 });
 }

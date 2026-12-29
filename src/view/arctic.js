@@ -107,7 +107,7 @@ export const thorn = (r, len, dir, n = 5) => {
   return g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), V(...dir).normalize()));
 };
 export const faceted = (g) => {
-  g = g.toNonIndexed();
+  if (g.index) g = g.toNonIndexed();
   g.computeVertexNormals();
   return g;
 };

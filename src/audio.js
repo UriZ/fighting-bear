@@ -25,6 +25,7 @@ export const PLACES = {
   cave: { low: [130, 1.2, 0.07], high: [900, 2, 0.004], gust: 0.3, echo: 0.42, now: ['drip', 'drip', 'drip', 'icegroan'], gap: 2 },
   ocean: { low: [380, 0.4, 0.07], high: [2800, 0.4, 0.02], gust: 0.9, echo: 0.07, now: ['lap', 'lap', 'gull'], gap: 4 },
   sky: { low: [620, 0.5, 0.1], high: [2600, 0.5, 0.02], gust: 0.7, echo: 0.03, now: ['gull'], gap: 12 },
+  cloud: { low: [210, 0.6, 0.09], high: [2100, 0.7, 0.012], gust: 1.1, echo: 0.12, now: ['farthunder', 'moan'], gap: 9 },
   surf: { low: [300, 0.35, 0.1], high: [3400, 0.4, 0.026], gust: 0.7, echo: 0.04, now: ['lap', 'gull'], gap: 5 },
   fire: { low: [75, 0.9, 0.16], high: [700, 0.5, 0.008], gust: 0.6, echo: 0.1, now: ['plop', 'plop', 'icetick'], gap: 1.8 },
   mars: { low: [240, 3.4, 0.17], high: [5200, 0.5, 0.017], gust: 1.8, echo: 0.12, now: ['moan'], gap: 10 },
@@ -32,7 +33,7 @@ export const PLACES = {
   none: { low: [58, 2, 0.12], high: [180, 4, 0.01], gust: 0.1, echo: 0, now: [], gap: 9 },
 };
 /** How big a throat each animal has: 1 is a large wolf's, higher is smaller and shriller. */
-export const THROATS = { penguin: 2.6, walrus: 0.72, king: 0.55, wolf: 1.2, alpha: 0.85, seal: 1.5, hooded: 1.15, bull: 0.7, sabre: 0.8, lobster: 0.6, shark: 0.7 };
+export const THROATS = { penguin: 2.6, walrus: 0.72, king: 0.55, wolf: 1.2, alpha: 0.85, seal: 1.5, hooded: 1.15, bull: 0.7, sabre: 0.8, lobster: 0.6, shark: 0.7, drake: 1.3, dragon: 0.5 };
 
 export class Audio {
   constructor() {
@@ -393,6 +394,16 @@ export class Audio {
       this.motor.notes.push(o);
     }
     this.motor.cut.connect(this.motor.gain).connect(this.out);
+    // The jet suit: a roar low down, the tearing sound of the flame above it, and four little turbines whining, each
+    // a hair out of tune with the next.
+    this.jets = { roar: this.hiss(170, 0.5), tear: this.hiss(1100, 0.6), whine: this.gain(0, this.out), notes: [] };
+    for (const k of [1, 1.013, 1.5, 1.52]) {
+      const o = c.createOscillator();
+      o.type = 'triangle';
+      o.connect(this.jets.whine);
+      o.start();
+      this.jets.notes.push([o, k]);
+    }
   }
   /** A steady band of noise, silent until its gain is raised: the ice ray, and the board's edge on snow. */
   hiss(hz, q) {
@@ -409,7 +420,7 @@ export class Audio {
     return v;
   }
   /** Beam hum plus a war-drum pulse while `fighting`. */
-  update(firing, fighting, boss, { weapon = 'laser', carve = 0, engine = 0, prop = false, air = 'arctic', gust = 0, rush = 0 } = {}) {
+  update(firing, fighting, boss, { weapon = 'laser', carve = 0, engine = 0, prop = false, air = 'arctic', gust = 0, rush = 0, jets = 0 } = {}) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.place(air, gust, rush);
@@ -420,6 +431,14 @@ export class Audio {
     // The sea plane's engine is a deeper, steadier drone than the jet ski's.
     this.motor.notes.forEach((o, i) => o.frequency.setTargetAtTime(prop ? (34 + engine * 46) * (1 + i * 0.5) : (48 + engine * 95) * (1 + i * 0.507), now, 0.09));
     this.motor.cut.frequency.setTargetAtTime(prop ? 200 + engine * 520 : 260 + engine * 900, now, 0.09);
+    // `jets` is how hard they are burning: about 0.7 cruising, 1.6 in a rocket punch.
+    const flutter = 0.88 + Math.random() * 0.24;
+    this.jets.roar.gain.setTargetAtTime(jets * 0.34 * flutter, now, 0.05);
+    this.jets.roar.band.frequency.setTargetAtTime(110 + jets * 150, now, 0.06);
+    this.jets.tear.gain.setTargetAtTime(jets * jets * 0.075 * flutter, now, 0.05);
+    this.jets.tear.band.frequency.setTargetAtTime(480 + jets * 620, now, 0.06);
+    this.jets.whine.gain.setTargetAtTime(jets ? 0.004 + jets * 0.004 : 0, now, 0.08);
+    for (const [o, k] of this.jets.notes) o.frequency.setTargetAtTime((420 + jets * 620) * k, now, 0.12);
     if (!fighting) {
       this.nextBeat = Math.max(this.nextBeat, now);
       this.beat = 0;
@@ -660,6 +679,53 @@ export class Audio {
         t({ f: 95, f2: 60, t: 0.6, g: 0.3, cut: 380, type: 'sawtooth' });
         break;
       }
+      // ── The jet suit. A piece snapping on: magnets pull, metal claps, a lock turns, one note higher each time.
+      case 'clamp': {
+        const k = 1.12 ** (opts?.n ?? 0);
+        t({ f: 180 * k, f2: 420 * k, t: 0.1, g: 0.09, type: 'triangle' });
+        n({ f: 2600, f2: 900, t: 0.06, g: 0.5, q: 1.5, at: 0.02 }); t({ f: 150, f2: 62, t: 0.16, g: 0.5, type: 'sine', at: 0.02 });
+        for (const [m, g] of [[1, 0.09], [2.76, 0.05], [5.4, 0.025]]) t({ f: 520 * k * m, t: 0.34, g, type: 'sine', at: 0.02 });
+        n({ f: 4200, t: 0.03, g: 0.22, q: 4, at: 0.15 }); t({ f: 1040 * k, t: 0.13, g: 0.05, type: 'sine', at: 0.18 });
+        break;
+      }
+      // A click, a cough, and then they catch.
+      case 'jetsOn': for (const at of [0, 0.09]) n({ f: 3200, t: 0.03, g: 0.3, q: 5, at }); n({ f: 500, f2: 150, t: 0.16, g: 0.5, q: 0.6, at: 0.1 }); n({ f: 180, f2: 1500, t: 0.7, g: 0.55, q: 0.5, at: 0.24, attack: 0.12 }); t({ f: 110, f2: 44, t: 0.5, g: 0.6, type: 'sine', at: 0.24 }); t({ f: 240, f2: 1250, t: 1.1, g: 0.05, type: 'triangle', at: 0.2, attack: 0.5 }); break;
+      case 'jetLift': n({ f: 2800, f2: 260, t: 0.5, g: 0.8, q: 0.4 }); t({ f: 105, f2: 27, t: 1.1, g: 0.95, type: 'sine' }); n({ f: 900, f2: 170, t: 2.4, g: 0.7, q: 0.4, attack: 0.04 }); t({ f: 300, f2: 1500, t: 1.6, g: 0.05, type: 'triangle', attack: 0.6 }); break;
+      // Every jet flat out at once, with a shout behind it.
+      case 'rocketPunch':
+        n({ f: 420, f2: 3000, t: 0.36, g: 1.3, q: 0.6, attack: 0.02 }); n({ f: 1500, f2: 260, t: 0.7, g: 0.6, q: 0.6, at: 0.16, attack: 0.05 }); t({ f: 140, f2: 44, t: 0.42, g: 1, type: 'sine' }); t({ f: 380, f2: 1700, t: 0.34, g: 0.06, type: 'sawtooth', cut: 2600 });
+        this.throat({ t: 0.5, g: 0.85, rasp: 0.85, flutter: 34, air: 0.4, f: [[0, 120], [0.09, 205], [0.5, 128]], vowel: [[0, 450, 900], [0.1, 860, 1350], [0.5, 520, 950]] });
+        break;
+      case 'punchHit': n({ f: 3400, f2: 500, t: 0.09, g: 1.1, q: 0.6 }); n({ f: 1100, f2: 110, t: 0.42, g: 1, q: 0.5 }); t({ f: 165, f2: 34, t: 0.5, g: 0.9, type: 'sine' }); for (const f of [430, 1190]) t({ f, f2: f * 0.94, t: 0.3, g: 0.06, type: 'sine' }); break;
+      // Rings: up a scale of five notes, for as long as he doesn't miss.
+      case 'halo': {
+        const i = Math.min(14, (opts?.n ?? 1) - 1), f = 523.3 * 2 ** (Math.floor(i / 5) + [0, 2, 4, 7, 9][i % 5] / 12);
+        for (const [m, g, at] of [[1, 0.15, 0], [2, 0.07, 0.02], [1.5, 0.08, 0.07], [3, 0.03, 0.09]]) t({ f: f * m, t: 0.6, g: g * 1.7, type: 'sine', at });
+        n({ f: 1200, f2: 5200, t: 0.3, g: 0.1, q: 1, attack: 0.05 });
+        break;
+      }
+      case 'corkscrew': for (let i = 0; i < 3; i++) n({ f: 420 + i * 120, f2: 1900 + i * 260, t: 0.17, g: 0.75, q: 1, at: i * 0.12, attack: 0.05 }); this.sound('hup'); break;
+      case 'jetsOff': n({ f: 1300, f2: 90, t: 0.8, g: 0.35, q: 0.5 }); t({ f: 900, f2: 90, t: 1.3, g: 0.045, type: 'triangle' }); for (let i = 0; i < 5; i++) t({ f: 1900 + Math.random() * 900, t: 0.03, g: 0.035, type: 'triangle', at: 0.7 + i * 0.17 + Math.random() * 0.08 }); break;
+      // ── The white dragons. A ball of splinters, spat.
+      case 'frost': n({ f: 700, f2: 3600, t: 0.2, g: 0.5, q: 0.9, attack: 0.03 }); for (let i = 0; i < 4; i++) t({ f: 2300 + i * 460, f2: 1700 + i * 380, t: 0.16, g: 0.04, type: 'sine', at: 0.03 + i * 0.025 }); break;
+      // The whole sky drawn in through his teeth; then out again, as cold as it goes.
+      case 'inhale': { const T = opts?.t ?? 1.4; n({ f: 260, f2: 2300, t: T, g: 0.6, q: 1.1, attack: T * 0.85 }); t({ f: 58, f2: 118, t: T, g: 0.4, type: 'sine', attack: T * 0.8 }); t({ f: 700, f2: 2100, t: T, g: 0.04, type: 'sine', attack: T * 0.9 }); break; }
+      case 'breath': {
+        const T = opts?.t ?? 2;
+        n({ f: 2600, f2: 1700, t: T, g: 0.6, q: 0.5, attack: 0.05 }); n({ f: 340, f2: 190, t: T, g: 0.8, q: 0.5, attack: 0.05 });
+        for (let i = 0; i < T * 9; i++) t({ f: 2400 + Math.random() * 2800, f2: 1500, t: 0.09, g: 0.03, type: 'triangle', at: Math.random() * T * 0.9 });
+        this.throat({ t: T, g: 0.5, rasp: 1, flutter: 19, air: 0.6, pitch: 0.5, f: [[0, 190], [0.2, 240], [T * 0.8, 200], [T, 120]], vowel: [[0, 600, 1100], [0.2, 900, 1500], [T, 420, 800]], loud: [[0, 0], [0.08, 1], [T * 0.8, 0.8], [T, 0]] });
+        break;
+      }
+      // Two throats a little apart, one torn and low, the other high and thin above it, and the hills answering.
+      case 'dragon': {
+        const k = opts?.pitch ?? 1, T = opts?.soft ? 0.8 : 1.7, g = opts?.soft ? 0.45 : 0.75;
+        this.throat({ t: T, g, rasp: 1, flutter: 23 * Math.min(1.5, k), air: 0.5, sub: 0.5, pitch: k * 0.62, f: [[0, 130], [T * 0.16, 235], [T * 0.6, 205], [T, 96]], vowel: [[0, 380, 800], [T * 0.2, 900, 1450], [T * 0.6, 780, 1300], [T, 360, 760]], loud: [[0, 0], [T * 0.12, 1], [T * 0.6, 0.85], [T, 0]] });
+        this.throat({ at: 0.05, t: T * 0.85, g: g * 0.42, rasp: 0.6, flutter: 41, air: 0.3, sub: 0, pitch: k, f: [[0, 520], [T * 0.2, 900], [T * 0.5, 760], [T * 0.85, 400]], vowel: [[0, 1100, 2300], [T * 0.85, 800, 1700]] });
+        if (!opts?.soft) { t({ f: 62, f2: 34, t: T, g: 0.55, type: 'sine', attack: 0.1 }); n({ f: 500, f2: 160, t: 1.6, g: 0.14, q: 0.6, at: T * 0.7, attack: 0.4 }); }
+        break;
+      }
+      case 'farthunder': n({ f: 150, f2: 60, t: 2.6, g: 0.5, q: 0.5, attack: 0.25 }); n({ f: 260, f2: 90, t: 1.5, g: 0.25, q: 0.6, at: 0.7, attack: 0.3 }); t({ f: 48, f2: 31, t: 2.2, g: 0.28, type: 'sine', attack: 0.4 }); break;
       case 'air': n({ f: 500, f2: 1500, t: 0.6, g: 0.2, q: 0.6, attack: 0.15 }); break;
       case 'trick': [523.3, 784, 1046.5].forEach((f, i) => t({ f, t: 0.26, g: 0.15, type: 'triangle', at: i * 0.06 })); n({ f: 900, f2: 300, t: 0.2, g: 0.25 }); break;
       case 'dash': n({ f: 500, f2: 1900, t: 0.24, g: 0.26, q: 0.7 }); this.sound('hup'); break;

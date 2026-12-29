@@ -3,39 +3,43 @@
 import { approach, clamp, lerp, turnToward, wrapAngle } from './math.js';
 import { seaHeight } from './sea.js';
 import { GUST } from './tuning.js';
+import { updateDragon, updateDrake } from './dragons.js';
 
-export const SKY = ['gull', 'eagle', 'flyfish', 'roc'];
-/** Where he can be hit: the middle of him, sitting in the plane. */
-const body = (p) => ({ x: p.x, y: p.y + 2.1, z: p.z });
-const dist3 = (e, q) => Math.hypot(e.x - q.x, e.y - q.y, e.z - q.z);
+export const SKY = ['gull', 'eagle', 'flyfish', 'roc', 'drake', 'dragon'];
+/** Where he can be hit: the middle of him, sitting in the plane or flying by himself. */
+export const body = (p) => ({ x: p.x, y: p.y + (p.jets ? 1.35 : 2.1), z: p.z });
+export const dist3 = (e, q) => Math.hypot(e.x - q.x, e.y - q.y, e.z - q.z);
 const enter = (e, state) => {
   e.state = state;
   e.t = 0;
 };
-/** Which way the plane is going, flat. */
-function ahead(p) {
+/** Which way the plane is going, flat; or which way he's facing, when he can fly sideways. */
+export function ahead(p) {
+  if (p.jets) return [Math.sin(p.heading), Math.cos(p.heading)];
   const s = Math.hypot(p.vx, p.vz);
   return s > 1 ? [p.vx / s, p.vz / s] : [Math.sin(p.heading ?? Math.PI), Math.cos(p.heading ?? Math.PI)];
 }
 
 /** Keep pace with him while closing on a spot that moves with him. */
-function keep(e, p, gx, gy, gz, sprint, dt) {
+export function keep(e, p, gx, gy, gz, sprint, dt) {
   const k = 1 - Math.exp(-6 * dt);
-  e.vx = lerp(e.vx ?? p.vx, p.vx + clamp((gx - e.x) * 1.5, -sprint, sprint), k);
-  e.vz = lerp(e.vz ?? p.vz, p.vz + clamp((gz - e.z) * 1.5, -sprint, sprint), k);
+  // A rocket punch takes them by surprise: wings out, they all but stop, and he is on them.
+  const startled = p.punch > 0;
+  e.vx = lerp(e.vx ?? p.vx, startled ? p.vx * 0.2 : p.vx + clamp((gx - e.x) * 1.5, -sprint, sprint), k);
+  e.vz = lerp(e.vz ?? p.vz, startled ? p.vz * 0.2 : p.vz + clamp((gz - e.z) * 1.5, -sprint, sprint), k);
   e.x += (e.vx + e.kx) * dt;
   e.z += (e.vz + e.kz) * dt;
   e.y += clamp((gy - e.y) * 2, -9, 9) * dt;
   e.speed = Math.hypot(e.vx, e.vz);
 }
 /** A straight line through where he will be halfway along it. */
-function aimDive(e, p, T) {
+export function aimDive(e, p, T) {
   const q = body(p);
   const tx = q.x + p.vx * T * 0.5, ty = q.y + (p.vy ?? 0) * T * 0.25, tz = q.z + p.vz * T * 0.5;
   Object.assign(e, { sx: e.x, sy: e.y, sz: e.z, ex: 2 * tx - e.x, ey: Math.max(2 * ty - e.y, ty - 3, 0.8), ez: 2 * tz - e.z, hit: false });
 }
 /** Fly the dive. @returns true when it's over */
-function dive(sim, e, T, dt) {
+export function dive(sim, e, T, dt) {
   const p = sim.player, t = Math.min(1, e.t / T);
   const px = e.x, pz = e.z;
   e.x = lerp(e.sx, e.ex, t);
@@ -53,6 +57,8 @@ function dive(sim, e, T, dt) {
 
 export function updateSky(sim, e, dt) {
   if (e.type === 'roc') return updateRoc(sim, e, dt);
+  if (e.type === 'drake') return updateDrake(sim, e, dt);
+  if (e.type === 'dragon') return updateDragon(sim, e, dt);
   if (e.type === 'flyfish') return updateFlyfish(sim, e, dt);
   updateBird(sim, e, dt);
 }

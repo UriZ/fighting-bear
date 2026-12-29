@@ -34,6 +34,8 @@ export function landHeight(level, x, z) {
     const h = -3 + smoothstep(0, 1.4, edge) * 3.6 + bumps * inland + Math.min(Math.pow(side, 1.25) * 0.3, 5 + side * 0.06) * smoothstep(0, 34, edge);
     if (h > best) best = h;
   }
+  // Level ground under a landing pad.
+  for (const o of level.pads ?? []) best += (o.h - best) * (1 - smoothstep(o.r, o.r + 3, Math.hypot(x - o.x, z - o.z)));
   if (level.forest) return best + drifts(level, x, z);
   return level.relief ? best + marsRelief(level, x, z, RELIEF).h : best;
 }
@@ -95,7 +97,14 @@ function buildOcean(level) {
   const blocks = level.obstacles.map((o) => ({ ...place(o), kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: o.h ?? 2.4 + rng() * 1.2, hp: o.hp ?? ICE.coverHp, y: -0.6 }));
   const berg = (o, h) => blocks.push({ ...o, kind: 'berg', w: o.r * 2.3, d: o.r * 2.3, h, hp: Math.round(o.r * ICE.bergHpPerMetre), y: -1 });
   for (const o of level.bergs) berg(place(o), o.h ?? 5 + rng() * 5);
-  for (let z = -16; z > level.rideEnd - 4; z -= 11 + rng() * 9)
+  // Over the clouds: great towers standing well apart, with sky between them.
+  if (level.jets)
+    for (let z = -44; z > level.rideEnd + 30; z -= 19 + rng() * 17)
+      for (const s of [-1, 1]) {
+        const r = 4.5 + rng() * 5.5, at = z - (s > 0 ? 9 : 0);
+        berg({ x: courseX(level, at) + s * (laneHalf(level, at) + r + 3 + rng() * 13), z: at, r }, 14 + rng() * 40);
+      }
+  for (let z = -16; !level.jets && z > level.rideEnd - 4; z -= 11 + rng() * 9)
     for (const s of [-1, 1]) {
       // In space the lane is walled only through the asteroid belt; everywhere else it's open sky.
       if (level.belt && (z > level.belt.from || z < level.belt.to)) continue;
@@ -107,6 +116,7 @@ function buildOcean(level) {
     ...level, clock: 0, obstacles: blocks, cracks: [], holes: [], lava: (level.lava ?? []).map((o) => ({ ...o })),
     floes: level.floes.map((f, i) => ({ ...f, id: i, strain: 0, gone: 0 })),
     spawns: level.spawns.map(place), checkpoints: level.checkpoints.map(place),
+    halos: (level.halos ?? []).map((o, i) => ({ ...place(o), id: i + 1 })),
   };
 }
 
@@ -180,14 +190,15 @@ export function pushOut(level, body, radius) {
 }
 
 /** First solid ice along a unit ray: `{ dist, block }`, with `dist` capped at `max`. */
-export function rayHit(level, x, z, dx, dz, max) {
+/** The first block along a flat ray. Fired from `y` up in the air, it passes over anything lower. */
+export function rayHit(level, x, z, dx, dz, max, y = -Infinity) {
   let best = max;
   let block = null;
   for (const o of level.obstacles) {
     const ox = o.x - x;
     const oz = o.z - z;
     const along = ox * dx + oz * dz;
-    if (along <= 0) continue;
+    if (along <= 0 || y > (o.y ?? 0) + o.h) continue;
     const perp2 = ox * ox + oz * oz - along * along;
     if (perp2 >= o.r * o.r) continue;
     const hit = along - Math.sqrt(o.r * o.r - perp2);

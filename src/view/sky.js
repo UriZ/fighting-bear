@@ -222,8 +222,8 @@ export class Scarf {
     });
     this.wind = 0;
   }
-  /** `wind` 0 hangs down, 1 streams straight back and flaps hard. Positions are in the chest bone's model space. */
-  update(dt, t, wind) {
+  /** `wind` 0 hangs down, 1 streams straight back and flaps hard; `flat` how far (in radians) he lies on his front. Positions are in the chest bone's model space. */
+  update(dt, t, wind, flat = 0) {
     this.wind = damp(this.wind, wind, 3, dt);
     const w = this.wind;
     for (const m of this.tails) {
@@ -233,7 +233,8 @@ export class Scarf {
         const u = j / this.N, step = len / this.N;
         // From hanging to streaming, with a ripple that grows towards the end.
         const flap = Math.sin(t * (5 + w * 13) - u * 7 + ph) * (0.05 + w * 0.22) * u;
-        const back = lerp(0.25, 1, w), down = lerp(1, 0.12, w);
+        const b0 = lerp(0.25, 1, w), d0 = lerp(1, 0.12, w), c = Math.cos(flat), q = Math.sin(flat);
+        const back = b0 * c - d0 * q * 0.25, down = d0 * c + b0 * q;
         if (j) {
           x += side * step * 0.12 * (1 - w) + Math.sin(t * 3.1 + u * 4 + ph) * 0.02 * w;
           y -= step * down;

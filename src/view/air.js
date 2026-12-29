@@ -21,6 +21,7 @@ export const AIRS = {
   cave: { shape: 'glint', color: '#ffe9bd', wind: [0.12, 0.1], gust: 0.15, fall: 0.07, n: 0.25, size: 0.03, veil: { color: '#bfe0ee', k: 0.13, h: 1.1 } },
   ocean: { shape: 'drop', color: '#e6f5fc', wind: [2.4, 1.6], gust: 1.8, fall: 0.5, n: 0.35, size: 0.028, veil: { color: '#d8ebf4', k: 0.17, h: 1.8 } },
   sky: { shape: 'glint', color: '#f4fbff', wind: [1.5, 1.5], gust: 1, fall: 0.3, n: 0.25, size: 0.035 },
+  cloud: { shape: 'crystal', color: '#ffe6ea', wind: [1.4, 2.2], gust: 1.2, fall: 0.35, n: 0.45, size: 0.06, glint: 0.5 },
   surf: { shape: 'drop', color: '#fff6e4', wind: [1.8, 1.2], gust: 1.4, fall: 0.4, n: 0.35, size: 0.028, veil: { color: '#eef8fb', k: 0.13, h: 1.6 } },
   fire: { shape: 'ash', color: '#c2b2ae', wind: [0.9, 0.5], gust: 1.1, fall: 0.42, n: 0.75, size: 0.085, veil: { color: '#6a4a48', k: 0.26, h: 2.2 } },
   mars: { shape: 'grain', color: '#ffb582', wind: [6.5, 1.8], gust: 7, fall: 0.25, n: 1, size: 0.062, veil: { color: '#e08d5c', k: 0.85, h: 2.7 }, devils: true },
@@ -31,6 +32,7 @@ export const AIRS = {
 export function airOf(level, trip) {
   if (level.space) return !trip ? 'none' : trip.marsSky > 0.4 ? 'mars' : trip.earthSky > 0.4 ? 'arctic' : 'none';
   if (level.forest) return 'forest';
+  if (level.jets) return 'cloud';
   if (level.surf) return 'surf';
   if (level.fire) return 'fire';
   return { deep: 'none', ocean: level.board?.ride === 'plane' ? 'sky' : 'ocean', cave: 'cave', slope: 'slope', sky: 'sky' }[level.kind] ?? 'arctic';
@@ -43,7 +45,7 @@ export function gustAt(t) {
 }
 
 /** How cold it is to breathe: 1 clouds with every breath, 0 never. */
-export const coldOf = (air) => ({ arctic: 1, slope: 1, forest: 1, cave: 0.85, sky: 0.7, ocean: 0.8, surf: 0.4, fire: 0.3 })[air] ?? 0;
+export const coldOf = (air) => ({ arctic: 1, slope: 1, forest: 1, cave: 0.85, sky: 0.7, cloud: 0.8, ocean: 0.8, surf: 0.4, fire: 0.3 })[air] ?? 0;
 
 function specks() {
   const few = matchMedia('(pointer: coarse)').matches, n = few ? 600 : 1500, rng = createRng(17);

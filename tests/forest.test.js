@@ -28,7 +28,7 @@ const upTo = (type, state, seed = 1) => {
 };
 
 describe('Save Papa!', () => {
-  it('is the last level, and can be won, over and over', () => {
+  it('can be won, over and over', () => {
     expect(LEVELS[10]).toBe(level11);
     for (const seed of [11, 12, 13, 14]) {
       const s = new Sim(level11, { seed });

@@ -48,6 +48,9 @@ import { createSurf, waterHeight } from './surfworld.js';
 import { createForest } from './forestworld.js';
 import { RodentView } from './rodents.js';
 import { Crew } from './crew.js';
+import { createCloudWorld } from './cloudworld.js';
+import { DragonView } from './dragons.js';
+import { JetFlight } from './jetflight.js';
 import { Air, coldOf } from './air.js';
 import { ROAR, breathe, roarBreath, roarShape } from './breath.js';
 import { Life, tumble } from './life.js';
@@ -57,14 +60,14 @@ const HERO = { x: 1.35, z: -117.2 };
 const damp = THREE.MathUtils.damp;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-const BEASTS = { gull: BirdView, eagle: BirdView, roc: BirdView, flyfish: FlyfishView, penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView, mammoth: MammothView, lobster: LobsterView, marmot: RodentView, squirrel: RodentView, chief: RodentView };
+const BEASTS = { drake: DragonView, dragon: DragonView, gull: BirdView, eagle: BirdView, roc: BirdView, flyfish: FlyfishView, penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView, mammoth: MammothView, lobster: LobsterView, marmot: RodentView, squirrel: RodentView, chief: RodentView };
 const makeBeast = (e) => {
   const View = SKINS[e.skin] ?? BEASTS[e.type];
   return View ? new View(e) : createBeast(e);
 };
 /** Scenery for each kind of level, and the animals to sculpt before its first fight. */
 const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
-const CAST = { forest: ['marmot', 'squirrel', 'chief'], surf: ['lobster'], avalanche: ['wolf:white', 'alpha:white'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
+const CAST = { jets: ['gull', 'eagle', 'drake', 'dragon'], forest: ['marmot', 'squirrel', 'chief'], surf: ['lobster'], avalanche: ['wolf:white', 'alpha:white'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 // What each animal noise becomes on Mars (null: nothing).
 const MARS_SOUNDS = { growl: ['martian'], squawk: ['charge'], screech: ['charge', 'martian'], trumpet: ['charge', 'slam'], bigcat: ['slam'], bolt: ['raygun'], whale: ['slam'], splash: null };
@@ -241,13 +244,14 @@ export class GameView {
     };
     stage.resize();
     this.crew = new Crew(this);
+    this.jets = new JetFlight(this);
     this.buildHeroSet();
     this.placeCubs();
     this.warmUp();
   }
 
   envFor(level) {
-    if (!this.envs.has(level.id)) this.envs.set(level.id, (level.forest ? createForest : level.space ? createSpace : level.surf ? createSurf : BUILD[level.kind] ?? createEnvironment)(this.scene, level));
+    if (!this.envs.has(level.id)) this.envs.set(level.id, (level.jets ? createCloudWorld : level.forest ? createForest : level.space ? createSpace : level.surf ? createSurf : BUILD[level.kind] ?? createEnvironment)(this.scene, level));
     return this.envs.get(level.id);
   }
   /** Change scenery. The first visit builds it, which takes a moment. */
@@ -267,6 +271,7 @@ export class GameView {
     this.plane = this.space ? this.rocket : this.seaplane;
     this.board = this.flier ? this.plane : this.jet ? this.jetski : level.surf ? this.surfboard : this.snowboard;
     this.aviator(false);
+    this.jets.set(level);
     this.wake.list = [];
     this.bear.dive(!!this.env.deep);
     this.stage.grade.uniforms.uWater.value = this.env.deep ? 1 : 0;
@@ -282,7 +287,7 @@ export class GameView {
       this.ava.visible = true;
     }
     this.stage.resize();
-    if (fresh) this.warmUp(CAST[level.forest ? 'forest' : level.surf ? 'surf' : level.avalanche ? 'avalanche' : level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
+    if (fresh) this.warmUp(CAST[level.jets ? 'jets' : level.forest ? 'forest' : level.surf ? 'surf' : level.avalanche ? 'avalanche' : level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
   }
   placeCubs() {
     const { home } = this.level;
@@ -513,6 +518,7 @@ export class GameView {
     return key;
   }
   reset() {
+    this.jets?.reset();
     this.tracks.clear();
     for (const b of this.beasts.values()) this.scene.remove(b.group);
     for (const d of this.dying) this.scene.remove(d.view.group);
@@ -610,6 +616,9 @@ export class GameView {
     if (sim.phase === 'won') return this.composeReunion(this.meetAt(sim));
     if (sim.team) return this.crew.shot(sim, ax, az);
     if (p.under) return this.composeUnder(p, ax, az);
+    if (p.jets) return this.jets.shot(sim, ax);
+    const down = this.jets.landed(sim);
+    if (down) return down;
     const slope = this.world.kind === 'slope';
     const floor = slope || this.env.sea ? rideHeight(this.world, p.x, p.z) : 0;
     if (p.flying) return this.composeFlight(sim, p, ax);
@@ -745,6 +754,7 @@ export class GameView {
   }
   splash(p, size, n = 40) {
     if (this.wet) return this.fizz(V(p.x, (p.y ?? DIVE.cruise) + 1, p.z), n, { speed: 5 * size, spread: size });
+    if (this.env.clouds) return this.jets.plume(p, 0.5 + size * 0.7, n);
     const at = V(p.x, this.seaY(p.x, p.z) + 0.05, p.z);
     this.puffs.burst(at, n, { color: '#dff2fa', speed: 3.2 * size, up: 9 * Math.sqrt(size), size: 0.17 * size, life: 1.1, gravity: 13, spread: 0.7 * size });
     this.puffs.burst(at, n / 4, { color: '#bfe0ee', speed: 2 * size, up: 3, size: 0.9 * size, life: 0.9, gravity: 4, spread: size, alpha: 0.3, grow: 1 });
@@ -769,6 +779,7 @@ export class GameView {
     }
     if (this.ava?.handle(ev, this, hud, sim)) return;
     if (sim.team && this.crew.handle(ev, sim, hud)) return;
+    if (this.jets.handle(ev, sim, hud)) return;
     switch (ev.type) {
       case 'shot': {
         const r = this.rounds[(this.nextRound = ((this.nextRound ?? 0) + 1) % this.rounds.length)];
@@ -1536,7 +1547,7 @@ export class GameView {
         this.puffs.burst(V(roc.wx + Math.cos(a) * roc.wave, roc.wy + (Math.random() - 0.5) * 2, roc.wz + Math.sin(a) * roc.wave), 3, { color: '#eef7fc', speed: 2, size: 0.6, life: 0.5, gravity: 0, alpha: 0.4, grow: 1.4 });
       }
     }
-    const balls = sim.bolts.filter((o) => o.snow), bolts = sim.bolts.filter((o) => !o.snow && !o.ray && !o.cone), rays = sim.bolts.filter((o) => o.ray);
+    const balls = sim.bolts.filter((o) => o.snow), bolts = sim.bolts.filter((o) => !o.snow && !o.ray && !o.cone && !o.frost), rays = sim.bolts.filter((o) => o.ray);
     this.snowballs.forEach((m, i) => {
       m.visible = !!balls[i];
       if (balls[i]) m.position.copy(balls[i]);
@@ -1602,6 +1613,7 @@ export class GameView {
     this.env.shards.eye = cam.position;
     this.env.syncIce(sim.level, dt);
     this.env.syncSim?.(sim, dt);
+    this.jets.foes(sim, dt);
     this.spikes.update(sim, dt);
     this.wake.update(sim.level, this.jet && p.riding && (!p.flying || p.grounded) ? p : null, dt);
     this.showPickups(sim, t);
@@ -1666,7 +1678,7 @@ export class GameView {
       this.camPos.copy(goal.pos);
       this.camLook.copy(goal.look);
     }
-    const follow = sim.phase === 'won' ? 2 : sim.enemies.some((e) => e.def.boss) && !p.riding ? 3.2 : p.riding ? 9 : 7;
+    const follow = sim.phase === 'won' ? 2 : p.jets ? (p.focus ? 5.5 : 8) : sim.enemies.some((e) => e.def.boss) && !p.riding ? 3.2 : p.riding ? 9 : 7;
     this.camPos.x = damp(this.camPos.x, goal.pos.x, follow, rawDt);
     this.camPos.y = damp(this.camPos.y, goal.pos.y, follow * 0.6, rawDt);
     this.camPos.z = damp(this.camPos.z, goal.pos.z, follow, rawDt);
@@ -1693,8 +1705,10 @@ export class GameView {
     // Bear.
     const g = bear.group;
     const down = sim.phase === 'dead' ? (this.fall = Math.min(1, (this.fall ?? 0) + dt * 1.6)) : (this.fall = 0);
-    const ride = p.riding && sim.phase === 'playing' ? this.poseRide(sim, dt) : null;
-    if (!ride) {
+    const jets = this.jets.pose(sim, dt);
+    const ride = p.riding && !jets && sim.phase === 'playing' ? this.poseRide(sim, dt) : null;
+    if (!ride && !(jets?.weight >= 1)) {
+      const at = jets && g.position.clone(), way = jets && g.quaternion.clone();
       g.position.set(p.x, p.y + (this.env.deep ? 0 : bear.sink * (1 - this.under)), p.z);
       // Under water his whole body points where he's going, up or down.
       this.nose = damp(this.nose ?? 0, p.diving || p.under ? THREE.MathUtils.clamp(-p.vy * 0.075, -0.5, 0.5) : 0, 6, dt);
@@ -1708,10 +1722,16 @@ export class GameView {
         g.position.x -= Math.sin(p.yaw) * mid * Math.sin(flip);
         g.position.z -= Math.cos(p.yaw) * mid * Math.sin(flip);
       }
+      // Getting up off his knee after a landing: part of the way between the two.
+      if (jets) {
+        g.position.lerp(at, jets.weight);
+        g.quaternion.slerp(way, jets.weight);
+      }
       if (!this.board.userData.waiting) this.board.visible = !!this.dropBoard;
     }
     bear.tow(!!sim.sub && sim.level.kind === 'deep');
-    bear.wield(sim.weapon);
+    // In the suit every weapon fires from his arms, so that they're free to steer.
+    bear.wield(jets && sim.weapon !== 'missile' ? 'laser' : sim.weapon);
     if (sim.phase === 'won') bear.armed = false;
     // The helmet and scarf go on with the plane and stay on, hug included.
     const flown = !!this.flier && !sim.pickups.some((o) => o.board);
@@ -1743,7 +1763,7 @@ export class GameView {
     this.pitch = damp(this.pitch ?? 0, aimPitch, 16, rawDt);
     const alive = sim.phase === 'playing';
     bear.update(dt, {
-      ride,
+      ride, jets,
       vx: alive && !ride ? p.vx * c - p.vz * s : 0, vz: alive && !ride ? p.vx * s + p.vz * c : 0,
       time: t, fire: p.firing && sim.weapon !== 'guns', swing: p.swing, swingDir: p.swingDir, move: swordMove(p).name, air: !p.grounded && !p.swimming, swim: p.swimming, dash: p.dashT > 0, aimPitch: this.pitch,
       free: sim.phase === 'won', alert: sim.active || sim.enemies.length > 0, happy: sim.phase === 'won' || (p.z < this.level.home.z + 30 && !sim.enemies.length),
@@ -1751,6 +1771,7 @@ export class GameView {
     });
     this.slash.update(bear.clawTime);
     g.updateWorldMatrix(true, true);
+    this.jets.burn(sim, dt, rawDt);
     this.steam(bear, dt);
     this.pressPrints(sim, p, dt);
     const blink = p.invuln > 0 && this.hurt > 0.05 ? 0.35 + 0.35 * Math.sin(t * 40) : 0;
@@ -1805,7 +1826,7 @@ export class GameView {
     this.boomLight(dt);
     const pulse = sim.pulse;
     this.wave.update(_p.set(p.x, Math.max(p.y, 0) + 0.05, p.z), pulse?.r ?? 0, BELT.radius);
-    this.stars.update(sim.enemies.filter((e) => (e.shock > 0 || (['mammoth', 'lobster'].includes(e.type) && e.state === 'tired')) && !(e.frozen > 0)), t);
+    this.stars.update(sim.enemies.filter((e) => (e.shock > 0 || (['mammoth', 'lobster', 'dragon'].includes(e.type) && e.state === 'tired')) && !(e.frozen > 0)), t);
     this.lightning(sim, dt, t, cam);
     this.flight.update(sim.missiles, dt, t, cam, this.sparks, this.puffs);
     this.lightR.position.copy(from);
@@ -2175,6 +2196,7 @@ export class GameView {
     const live = new Set();
     this.board.userData.waiting = false;
     for (const o of sim.pickups) {
+      if (o.board && this.level.jets) continue; // the suit stands there itself
       if (o.air || o.fly || o.roof || o.ice) continue;
       const y = this.env.deep ? DIVE.cruise - 0.3 : o.sunk ? o.y : surfaceAt(this.world, o.x, o.z).height;
       if (o.board && this.space) {
