@@ -485,7 +485,7 @@ export class GameView {
       this.audio.submerge(true);
     }
     for (const o of this.env.above) o.visible = false;
-    this.undersea.update(sim.level, this.stage.camera, _p.copy(sim.player), (x, z) => this.seaY(x, z));
+    this.undersea.update(sim.level, this.stage.camera, _p.copy(sim.player), (x, z) => this.seaY(x, z), !!sim.player.below);
   }
   /** What everything leaves in the ground. His paw prints, wherever he walks: each where the foot came down, and two deep ones where he lands from a jump. */
   pressPrints(sim, p, dt) {
@@ -604,8 +604,8 @@ export class GameView {
   /** Under water with him, and low enough to see the surface over his head. */
   composeUnder(p, ax, az) {
     const back = p.riding ? 8.5 : 7.4 + az, x = p.riding ? p.x + (p.flying || this.level.surf ? 1.5 : 0) : p.x * 0.94 - ax * 0.7, z = p.z + back;
-    const roof = this.env.sea || this.level.surf ? this.seaY(x, z) - 1.2 : surfaceAt(this.world, x, z).kind === 'floe' ? -3 : -1.1;
-    const floor = this.undersea.floorAt(this.world, x, z) + 0.9;
+    const roof = this.env.sea || this.level.surf ? this.seaY(x, z) - 1.2 : p.below || surfaceAt(this.world, x, z).kind === 'floe' ? -3 : -1.1;
+    const floor = this.undersea.floorAt(this.world, x, z, p.below) + 0.9;
     return { pos: V(x, Math.max(floor, Math.min(roof, p.y + 2.1)), z), look: V(p.x + ax, p.y + 1.5, p.z - 5.5) };
   }
   composeShot(sim, aim) {
@@ -1672,8 +1672,9 @@ export class GameView {
     // Camera.
     const goal = this.cameraGoal(sim, aim);
     // Down through the water he is followed, but not through the ice: a camera inside a floe sees nothing.
-    const iced = this.wasUnder !== undefined && this.wasUnder !== !!p.under && !this.env.deep && surfaceAt(sim.level, this.camPos.x, this.camPos.z).kind === 'floe';
+    const iced = this.wasUnder !== undefined && this.wasUnder !== !!p.under && !this.env.deep && (p.below || this.wasBelow || surfaceAt(sim.level, this.camPos.x, this.camPos.z).kind === 'floe');
     this.wasUnder = !!p.under;
+    this.wasBelow = p.under && p.below;
     if (goal.snap || iced) {
       this.camPos.copy(goal.pos);
       this.camLook.copy(goal.look);

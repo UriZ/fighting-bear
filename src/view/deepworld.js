@@ -112,7 +112,13 @@ export function shaftMaterial(color, power, fog = {}) {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
     uniforms: { ...shared, ...fogged, ...fog, uColor: { value: new THREE.Color(color).multiplyScalar(power) } },
-    vertexShader: `varying vec2 vU; varying vec3 vN, vV, vW; void main() { vU = uv; vW = (modelMatrix * vec4(position, 1.0)).xyz; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+    vertexShader: `varying vec2 vU; varying vec3 vN, vV, vW; void main() {
+      // Drawn one at a time, or many together, each with a place of its own.
+      vec4 at = vec4(position, 1.0); vec3 n = normal;
+      #ifdef USE_INSTANCING
+        at = instanceMatrix * at; n = mat3(instanceMatrix) * n;
+      #endif
+      vU = uv; vW = (modelMatrix * at).xyz; vec4 mv = modelViewMatrix * at; vN = normalize(normalMatrix * n); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec2 vU; varying vec3 vN, vV, vW; uniform vec3 uColor; uniform float uTime; ${NOISE} ${FOG}
       void main() {
         float f = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);

@@ -179,7 +179,7 @@ function updateWolf(sim, e, dt) {
     }
   } else if (e.state === 'lunge') {
     walk(sim, e, Math.sin(e.yaw) * d.lunge, Math.cos(e.yaw) * d.lunge, dt);
-    if (!e.hit && dist < e.r + p.radius + 0.35 && p.y - e.y < 1.3) {
+    if (!e.hit && dist < e.r + p.radius + 0.35 && p.y - e.y < 1.3 && !p.under) {
       e.hit = true;
       sim.hurtPlayer(d.damage, e);
     }

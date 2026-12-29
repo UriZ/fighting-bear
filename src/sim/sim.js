@@ -259,7 +259,7 @@ export class Sim {
 
     if (this.level.clouds) keepOnLedge(this, ...from, isWater);
     if (p.diving) return updateDepth(this, dt, input);
-    if (updatePlunge(this, dt, input)) return;
+    if (updatePlunge(this, dt, input, ...from)) return;
     const surface = surfaceAt(this.level, p.x, p.z);
     const wasAir = !p.grounded && !p.swimming;
     if (p.vy > 0 || p.y > surface.height + 0.05) {

@@ -59,8 +59,9 @@ export const MISSILE = {
 export const FROST = { after: 0.6, hold: 3.6, bossAfter: 2.2, bossHold: 1.8, thaw: 0.4, brittle: 1.6 };
 /** Under water. `cruise` is the depth he drifts back to; `floor` and `roof` keep his body clear of the seabed and the ice. */
 export const DIVE = { speed: 7.2, accel: 26, rise: 6.2, riseAccel: 26, drift: 1.6, cruise: 4.2, floor: 0.2, roof: 2.8, dashSpeed: 18 };
-/** Diving from the surface: how deep the sea is, how fast he floats up or swims up, how fast throws him out, and how low he is under a floe. */
-export const PLUNGE = { depth: 8.5, float: 2.4, up: 8, leapAt: 6, roof: -4.3 };
+/** Diving from the surface: how deep the sea is, how fast he floats up or swims up, how fast throws him out, and how low
+ * he is under a floe. `shelf` is how far the floor drops below the ice he walks on; `butt`, seconds to break up through it. */
+export const PLUNGE = { depth: 8.5, float: 2.4, up: 8, leapAt: 6, roof: -4.3, shelf: 5.6, butt: 0.3 };
 /** Ducking a jet ski, plane or surfboard under: metres down, speeds, the longest he can hold it, and the wait before the next. */
 export const DUCK = { depth: 3.6, sink: 8, rise: 9.5, accel: 42, longest: 2.2, cooldown: 1 };
 /** The mini sub tows him: faster every way, and a dash rams whatever is in front. */

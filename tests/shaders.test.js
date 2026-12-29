@@ -17,3 +17,8 @@ it('the northern lights have no seam behind the start: both ends of the circle a
   expect(SKY).toMatch(/smoothstep\(2\.5, 3\.14159, abs\(a\)\) \* 0\.5/);
   expect(SKY).toContain('skyAround(a - sign(a) * 6.28318, h, t, rich), seam)');
 });
+
+it('draws each of many light shafts in its own place', async () => {
+  const { shaftMaterial } = await import('../src/view/deepworld.js');
+  expect(shaftMaterial('#ffffff', 1).vertexShader).toContain('instanceMatrix');
+});

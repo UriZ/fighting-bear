@@ -8,7 +8,7 @@ import { bedHeight, hasSea, plungeRange } from '../src/sim/plunge.js';
 import { courseX, seaHeight } from '../src/sim/sea.js';
 import { NO_INPUT, STEP, Sim } from '../src/sim/sim.js';
 import { DUCK } from '../src/sim/tuning.js';
-import { SWIM_Y, landHeight } from '../src/sim/world.js';
+import { SWIM_Y, landHeight, surfaceAt } from '../src/sim/world.js';
 
 const run = (s, sec, input = {}) => {
   const ev = [];
@@ -175,5 +175,94 @@ describe('ducking a ride under the water', () => {
     run(s, 1.5);
     expect(p.under).toBe(false);
     expect(Number.isFinite(p.y)).toBe(true);
+  });
+});
+
+describe('under the ice he walks on', () => {
+  /** Breaks through the snow where he stands, as three hard landings do, and drops in. */
+  const breakIn = (level, x, z) => {
+    const s = new Sim(level);
+    if (s.level.spawns) s.level.spawns = [];
+    s.placePlayer({ x, z });
+    expect(surfaceAt(s.level, x, z).kind).toBe('land');
+    for (let i = 0; i < 3; i++) s.crackAt(x, z);
+    run(s, 0.6);
+    expect(s.player.swimming).toBe(true);
+    return s;
+  };
+  // Every level where the snow is over the sea: at the start, as a player would try it.
+  const places = LEVELS.filter(hasSea).flatMap((L) => [[2, 6], [-5, 10], [3, 0]].map(([x, z]) => [L.name, L, x, z]));
+  it.each(places)('%s: dives through a hole in the ice, down to the sea floor', (_, L, x, z) => {
+    const s = breakIn(L, x, z), p = s.player;
+    const ev = run(s, 2, { rise: -1 });
+    expect(kinds(ev)).toContain('plunge');
+    expect(p.under).toBe(true);
+    expect(p.y).toBeLessThan(-5);
+    // Let go, he floats back up into the hole.
+    run(s, 4);
+    expect(p.under).toBe(false);
+    expect(p.swimming).toBe(true);
+  });
+  it('dives through a hole right at the edge too, even where there is little water', () => {
+    let tried = 0;
+    for (let z = -20; z > -200; z -= 1.5) {
+      const s = new Sim(level1);
+      if (surfaceAt(s.level, 2, z).kind !== 'land') continue;
+      s.cleared = 9;
+      s.placePlayer({ x: 2, z });
+      s.openHole(2, z, 1.9);
+      run(s, 0.6);
+      tried++;
+      expect(kinds(run(s, 1, { rise: -1 })), `z ${z}`).toContain('plunge');
+      expect(s.player.under, `z ${z}`).toBe(true);
+    }
+    expect(tried).toBeGreaterThan(5);
+  });
+  it('swims about beneath the ice, which keeps him down until he butts up through it', () => {
+    const s = breakIn(level1, 2, 6), p = s.player;
+    run(s, 1.5, { rise: -1 });
+    run(s, 1, { moveZ: 1 });
+    run(s, 2);
+    expect(p.under).toBe(true);
+    expect(surfaceAt(s.level, p.x, p.z).kind).toBe('land');
+    expect(p.y).toBeCloseTo(-4.3, 1);
+    const ev = run(s, 2, { rise: 1 });
+    expect(kinds(ev)).toContain('hole');
+    expect(ev.find((e) => e.type === 'breach')).toMatchObject({ leap: true });
+    expect(p.under).toBe(false);
+    expect(p.y).toBeGreaterThan(-1.2);
+  });
+  it('still gets out when the hole has frozen over above him', () => {
+    const s = breakIn(level1, 2, 6), p = s.player;
+    run(s, 18, { rise: -1 });
+    expect(s.level.holes).toHaveLength(0);
+    expect(p.under).toBe(true);
+    run(s, 2, { rise: 1 });
+    expect(p.under).toBe(false);
+  });
+  it('is always between the floor and the ice, wherever he swims', () => {
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, -0.7], [-0.7, 0.7]]) {
+      const s = breakIn(level1, 2, 6), p = s.player;
+      run(s, 1.5, { rise: -1 });
+      run(s, 7, (q) => {
+        if (p.under && p.below) {
+          const r = plungeRange(q.level, p.x, p.z, true);
+          expect(r.lo).toBeLessThan(r.hi);
+          expect(p.y).toBeGreaterThanOrEqual(r.lo - 0.05);
+        }
+        return { ...NO_INPUT, moveX: dx, moveZ: dz };
+      });
+      run(s, 2, { rise: 1 });
+      expect(p.under).toBe(false);
+    }
+  });
+  it('is out of reach of a wolf on the ice above', () => {
+    const s = breakIn(level1, 2, 6), p = s.player;
+    run(s, 1.5, { rise: -1 });
+    run(s, 0.8, { moveZ: 1 });
+    p.invuln = 0;
+    const e = s.spawn({ type: 'wolf', x: p.x, z: p.z });
+    run(s, 4, () => { if (e.state !== 'lunge') Object.assign(e, { state: 'lunge', t: 0, hit: false }); Object.assign(e, { x: p.x, z: p.z }); return { ...NO_INPUT, rise: -1 }; });
+    expect(p.hp).toBe(100);
   });
 });
