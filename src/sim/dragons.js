@@ -1,9 +1,10 @@
 // The white dragons. Small ones, drakes, race along in front of him and spit frost over their shoulders. The big one,
-// Old Winter, fights him in the open sky: a long breath of frost to slide away from, a volley of ice to weave through,
-// and a charge, after which he hangs there out of breath.
-import { approach, clamp, turnToward, wrapAngle } from './math.js';
+// Old Winter, comes up out of the clouds and fights him in the open sky: a long breath of frost to slide away from, a
+// volley of ice to weave through, and a charge, after which he hangs there out of breath. Once he is angry he also goes
+// down under the cloud, a glow that hunts about below, and bursts up through it.
+import { approach, clamp, lerp, smoothstep, turnToward, wrapAngle } from './math.js';
 import { DRAGON } from './tuning.js';
-import { aimDive, ahead, body, dist3, dive, keep } from './skybeasts.js';
+import { aimDive, ahead, body, dist3, dive, fence, keep, pen } from './skybeasts.js';
 
 const enter = (e, state) => {
   e.state = state;
@@ -13,7 +14,7 @@ const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
 
 /** Where the frost comes out: his mouth, ahead of the middle of him and a little above. */
 export function maw(e) {
-  const k = e.r * (e.type === 'dragon' ? 2.1 : 1.4);
+  const k = e.r * (e.type === 'dragon' ? 2.4 : 1.7);
   return { x: e.x + Math.sin(e.yaw) * k, y: e.y + e.r * 0.35, z: e.z + Math.cos(e.yaw) * k };
 }
 /** One ball of frost, `off` radians to the side of him and `rise` above. It moves with the air they both fly through. */
@@ -44,7 +45,9 @@ export function updateDrake(sim, e, dt) {
   // Weaving from side to side, up and down, like something swimming.
   const w = sim.time * 0.9 + e.id * 2.1, side = e.side * e.gap * 1.5 + Math.sin(w) * 3 * (acting ? 0.3 : 1);
   const lead = d.lead + e.lead * 0.6;
-  keep(e, p, p.x + fx * lead - fz * side, clamp(p.y + d.up + Math.sin(w * 1.4) * 1.8, 4, 25), p.z + fz * lead + fx * side, e.stun > 0 ? 4 : d.speed, dt);
+  const [gx, gz] = fence(sim, p.x + fx * lead - fz * side, p.z + fz * lead + fx * side);
+  keep(e, p, gx, clamp(p.y + d.up + Math.sin(w * 1.4) * 1.8, 4, 25), gz, e.stun > 0 ? 4 : d.speed, dt);
+  pen(sim, e, dt);
   e.yaw = turnToward(e.yaw, acting || sim.active ? yawTo(e, p) : Math.atan2(e.vx, e.vz), (acting ? 7 : 4) * dt);
   e.pitch = approach(e.pitch, acting ? -Math.atan2(body(p).y - e.y, lead) * 0.6 : 0, 2 * dt);
   if (e.stun > 0) return void enter(e, 'circle');
@@ -79,7 +82,9 @@ export function updateDrake(sim, e, dt) {
 }
 
 // ── Old Winter ────────────────────────────────────────────────────────────
-const CYCLE = ['inhale', 'windup', 'volley', 'windup'];
+const CALM = ['inhale', 'volley', 'windup'], FURY = ['under', 'volley', 'windup', 'inhale', 'windup'];
+/** Down in the cloud nothing can reach him. */
+const DEEP = -9, HIDDEN = -2.5;
 /** How far a point is from the line of his breath, or Infinity if it's not in front of him. */
 export function offBreath(e, q) {
   const m = maw(e), c = Math.cos(e.beam.pitch), dx = Math.sin(e.beam.yaw) * c, dy = Math.sin(e.beam.pitch), dz = Math.cos(e.beam.yaw) * c;
@@ -87,11 +92,61 @@ export function offBreath(e, q) {
   return along < 0 || along > DRAGON.breathReach ? Infinity : Math.hypot(x - dx * along, y - dy * along, z - dz * along);
 }
 
+/** Beaten, but not gone at once: he hangs there with the light breaking out of him, and then he goes. */
+export function lastStand(sim, e) {
+  Object.assign(e, { hp: 1, state: 'fall', t: 0, done: true, beam: null, frozen: 0, frost: 0, shock: 0, stun: 0, hidden: false, speed: 0, y0: e.y });
+  sim.bolts = sim.bolts.filter((b) => !b.frost);
+  sim.emit('fall', { id: e.id, x: e.x, y: e.y, z: e.z, time: DRAGON.fall });
+  for (const o of [...sim.enemies]) if (o !== e && o.hp > 0) sim.damage(o, o.hp * 9);
+}
+/** A roar that shoves him back through the air. */
+function roar(sim, e) {
+  const p = sim.player, d = Math.hypot(p.x - e.x, p.z - e.z) || 1;
+  if (d < 40) {
+    p.vx += ((p.x - e.x) / d) * DRAGON.push;
+    p.vz += ((p.z - e.z) / d) * DRAGON.push;
+  }
+  sim.emit('roar2', { id: e.id, ...maw(e), angry: !!e.summoned });
+}
+
 export function updateDragon(sim, e, dt) {
   const p = sim.player, d = e.def, a = sim.encounter?.arena ?? { x: e.x, z: e.z, r: 44 };
   const angry = e.hp < e.maxHp * 0.5, pace = angry ? 0.78 : 1;
-  if (angry && !e.summoned) {
+  if (e.state === 'fall') {
+    const q = sim.player;
+    q.invuln = Math.max(q.invuln, 0.5);
+    e.yaw = turnToward(e.yaw, yawTo(e, p), 0.8 * dt);
+    e.pitch = approach(e.pitch, 0, dt);
+    e.y = approach(e.y, clamp(e.y0 + 2, 9, 17), 3.2 * dt);
+    if (e.t < DRAGON.fall) return;
+    e.state = 'circle';
+    return sim.damage(e, 1e6);
+  }
+  if (e.state === 'rise') {
+    // Up through the cloud ahead of him, higher and higher, until he fills the sky; and then he says so.
+    if (!e.risen) {
+      const d = Math.hypot(a.x - p.x, a.z - p.z) || 1, far = Math.min(d + 6, 30);
+      Object.assign(e, { risen: 1, x: p.x + ((a.x - p.x) / d) * far, z: p.z + ((a.z - p.z) / d) * far, y: DEEP, hidden: true });
+      e.yaw = yawTo(e, p);
+    }
+    const k = clamp((e.t - 0.7) / 1.15, 0, 1), was = e.y;
+    e.y = lerp(DEEP, 15, 1 - (1 - k) ** 2.2);
+    e.pitch = 1.25 * (1 - smoothstep(0.35, 1, k)) * smoothstep(0, 0.1, k);
+    e.hidden = e.y < HIDDEN;
+    if (was < 0 && e.y >= 0) sim.emit('burst', { id: e.id, x: e.x, y: 0, z: e.z, big: true });
+    e.yaw = turnToward(e.yaw, yawTo(e, p), 2 * dt);
+    if (e.risen === 1 && e.t > 1.6) {
+      e.risen = 2;
+      roar(sim, e);
+    }
+    if (e.t > DRAGON.rise) enter(e, 'circle');
+    return;
+  }
+  if (angry && !e.summoned && !['dive', 'under', 'breach'].includes(e.state)) {
     e.summoned = true;
+    e.attacks = 0;
+    enter(e, 'roar');
+    roar(sim, e);
     sim.emit('enrage', { id: e.id, title: 'Old Winter is angry', text: 'And here come his drakes' });
     for (const s of [-1, 1]) {
       const k = sim.spawn({ type: 'drake', x: e.x + s * 6, z: e.z });
@@ -118,9 +173,16 @@ export function updateDragon(sim, e, dt) {
       e.pitch = approach(e.pitch, -Math.cos(sim.time * 0.7) * 0.22, dt);
       e.y = approach(e.y, y, 5 * dt);
       if (e.t < d.rest * pace) break;
-      const next = CYCLE[e.attacks++ % CYCLE.length];
+      const cycle = angry ? FURY : CALM, next = cycle[e.attacks++ % cycle.length];
       e.shots = 0;
       enter(e, next);
+      if (next === 'under') {
+        e.fx = e.x + Math.sin(e.yaw) * 9;
+        e.fz = e.z + Math.cos(e.yaw) * 9;
+        e.y0 = e.y;
+        sim.emit('under', { id: e.id, x: e.x, y: e.y, z: e.z });
+        break;
+      }
       sim.emit(next === 'windup' ? 'windup' : 'inhale', { id: e.id, kind: 'dragon', x: e.x, y: e.y, z: e.z, time: (next === 'inhale' ? DRAGON.inhale : DRAGON.aim) * pace });
       break;
     }
@@ -170,6 +232,49 @@ export function updateDragon(sim, e, dt) {
       enter(e, 'tired');
       sim.emit('tired', { id: e.id, x: e.x, y: e.y, z: e.z });
       break;
+    case 'roar':
+      face(4);
+      hold(clamp(p.y + 3, 8, 19), 6);
+      e.pitch = approach(e.pitch, 0, 2 * dt);
+      if (e.t > DRAGON.roar) enter(e, 'circle');
+      break;
+    case 'under': {
+      const was = e.y, k = clamp(e.t / 0.9, 0, 1);
+      if (k < 1) {
+        // Over and down, head first.
+        e.x += Math.sin(e.yaw) * 13 * dt * (1 - k);
+        e.z += Math.cos(e.yaw) * 13 * dt * (1 - k);
+        e.y = lerp(e.y0, DEEP, k * k);
+        e.pitch = approach(e.pitch, -1.2, 3.5 * dt);
+        if (was >= 0 && e.y < 0) sim.emit('burst', { id: e.id, x: e.x, y: 0, z: e.z });
+      } else if (e.t < DRAGON.under) {
+        const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz), go = Math.min(d, DRAGON.seek * dt);
+        if (d > 0.01) [e.x, e.z] = [e.x + (dx / d) * go, e.z + (dz / d) * go];
+        e.yaw = yawTo(e, p);
+      } else if (!e.set) {
+        e.set = true;
+        sim.emit('stir', { id: e.id, x: e.x, y: 0, z: e.z, time: DRAGON.stir });
+      }
+      e.speed = 0;
+      e.hidden = e.y < HIDDEN;
+      if (e.t < DRAGON.under + DRAGON.stir) break;
+      Object.assign(e, { hit: false, set: false });
+      enter(e, 'breach');
+      break;
+    }
+    case 'breach': {
+      const was = e.y, k = clamp(e.t / DRAGON.breach, 0, 1);
+      e.y = lerp(DEEP, 21, 1 - (1 - k) ** 1.6);
+      e.pitch = k < 0.6 ? 1.4 : approach(e.pitch, 0, 4 * dt);
+      e.hidden = e.y < HIDDEN;
+      if (was < 0 && e.y >= 0) sim.emit('burst', { id: e.id, x: e.x, y: 0, z: e.z, big: true });
+      if (!e.hit && dist3(e, body(p)) < e.r + 1.3) {
+        e.hit = true;
+        sim.hurtPlayer(DRAGON.breachDamage, e);
+      }
+      if (k >= 1 && e.t > DRAGON.breach + 0.4) enter(e, 'circle');
+      break;
+    }
     case 'tired':
       face(1.2);
       e.speed = 0;
@@ -180,6 +285,6 @@ export function updateDragon(sim, e, dt) {
   }
   const ax = e.x - a.x, az = e.z - a.z, m = Math.hypot(ax, az), max = a.r + 4;
   if (m > max) [e.x, e.z] = [a.x + (ax / m) * max, a.z + (az / m) * max];
-  e.y = Math.max(e.y, 4);
+  if (e.state !== 'under' && e.state !== 'breach') e.y = Math.max(e.y, 4);
   e.yaw = wrapAngle(e.yaw);
 }

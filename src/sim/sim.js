@@ -15,6 +15,7 @@ import { openCrack, riverAt, updateLava } from './lava.js';
 import { updateSword } from './sword.js';
 import { shakeIcicles, updateIcicles } from './cavebeasts.js';
 import { chill, createEnemy, damageScale, targetable, updateEnemy } from './enemies.js';
+import { lastStand } from './dragons.js';
 import { CREW, faint, fell, gather, hurtCub, standing, updateBalls, updateCubWeapons, updateFalls, updateMates } from './team.js';
 import { keepOnLedge } from './jets.js';
 import { crackCheck, startAvalanche, updateAvalanche } from './avalanche.js';
@@ -649,8 +650,9 @@ export class Sim {
 
   /** `quiet`: no hit flash, sound or hit-stop, for damage that ticks every frame. */
   damage(e, amount, { kx = 0, kz = 0, beam = false, quiet = false } = {}) {
-    if (e.hp <= 0) return;
+    if (e.hp <= 0 || e.state === 'fall') return;
     e.hp -= amount * damageScale(e);
+    if (e.type === 'dragon' && e.hp <= 0 && !e.done) return lastStand(this, e);
     if (!e.def.boss) {
       e.kx += kx;
       e.kz += kz;

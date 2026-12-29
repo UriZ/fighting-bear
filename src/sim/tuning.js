@@ -100,10 +100,16 @@ export const JETS = {
   strafe: 13.5, face: 2.6, range: 17, rangeSmall: 14,
   punchTime: 0.85, punchCd: 1.9, punchSpeed: 34, punchDamage: 95, punchReach: 1.9, punchSeek: 26,
   roll: 0.8, rollSide: 15, rollPoints: 50, halo: 3.7, haloBoost: 0.7, haloHeal: 3, smashPoints: 75, bump: 9,
+  knock: 1.15, relight: 0.62, knockBack: 15, knockSide: 6.5, drop: 17, graze: 6, // flying into something: see `crash` in jets.js
   clamps: [0.35, 0.6, 0.85, 1.1], catch: 1.5, suit: 2.4, lift: 1.7, approach: 58, land: 3.6,
 };
-/** Old Winter's frost: how long he breathes in, how long out, how fast it comes round after him, and how wide it is. */
-export const DRAGON = { inhale: 1.25, breath: 2.3, sweep: 0.5, breathReach: 60, breathWide: 1.7, breathDamage: 13, aim: 1, volleyGap: 0.75 };
+/**
+ * Old Winter. His frost: how long he breathes in, how long out, how fast it comes round after him, and how wide it is.
+ * `rise` is his entrance and `fall` his end; `under` the cloud he hunts at `seek` m/s, stops, and `stir` s later comes up.
+ */
+export const DRAGON = { inhale: 1.25, breath: 2.3, sweep: 0.5, breathReach: 60, breathWide: 1.7, breathDamage: 13, aim: 1, volleyGap: 0.75,
+  rise: 2.9, roar: 1.7, push: 13, under: 2.5, seek: 9.5, stir: 0.8, breach: 1, breachDamage: 20, fall: 3,
+};
 /** The Thunder Eagle's wing beat: a ring of wind he can climb over or dive under. */
 export const GUST = { warn: 1.5, speed: 10, reach: 40, height: 2.4, damage: 14 };
 /** Sharks and orcas racing the jet ski: how they leap across his bow. */
@@ -210,7 +216,7 @@ export const ENEMY = {
     shots: 4, shotGap: 0.16, boltDamage: 7, boltSpeed: 15,
   },
   dragon: {
-    boss: true, hp: 6200, r: 3.1, speed: 13, damage: 22, center: 0, fish: 0, flies: true, orbit: 22, alt: 13,
+    boss: true, hp: 8200, r: 3.1, speed: 13, damage: 22, center: 0, fish: 0, flies: true, orbit: 22, alt: 13,
     windup: 1.35, diveTime: 1.7, tired: 3, rest: 2.3, boltDamage: 8, boltSpeed: 17,
   },
   roc: {

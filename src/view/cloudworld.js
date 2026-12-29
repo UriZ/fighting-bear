@@ -105,7 +105,7 @@ export function bakePuffs(N = 512) {
 
 /** The top of the clouds, as a height above y = 0. Low down the lane, banked up into hills on both sides. */
 const CLOUD = /* glsl */ `
-  uniform vec4 uWake[${WAKES}]; uniform vec4 uFlash, uJet; uniform float uGlow;
+  uniform vec4 uWake[${WAKES}]; uniform vec4 uFlash, uJet, uLurk; uniform float uGlow;
   uniform sampler2D uPuff; uniform vec4 uLand;
   /** Slowly rolling, and pushed about so that the tile never shows. */
   vec2 heap(vec2 p) { return (p + vec2(sin(p.y * 0.047 + sin(p.x * 0.021) * 1.3), sin(p.x * 0.039 + 2.0 + sin(p.y * 0.027))) * 6.0 + uTime * vec2(0.12, 0.35)) / 84.0; }
@@ -124,7 +124,7 @@ const CLOUD = /* glsl */ `
     return k;
   }`;
 
-const uniforms = () => ({ ...shared, uPuff: { value: bakePuffs() }, uLand: { value: new THREE.Vector4() }, uFlash: { value: new THREE.Vector4(0, 0, 40, 0) }, uGlow: { value: 0 }, uJet: { value: new THREE.Vector4(0, 50, 0, 0) }, uWake: { value: Array.from({ length: WAKES }, () => new THREE.Vector4(0, 0, 1, 0)) } });
+const uniforms = () => ({ ...shared, uPuff: { value: bakePuffs() }, uLand: { value: new THREE.Vector4() }, uFlash: { value: new THREE.Vector4(0, 0, 40, 0) }, uGlow: { value: 0 }, uJet: { value: new THREE.Vector4(0, 50, 0, 0) }, uLurk: { value: new THREE.Vector4(0, 0, 9, 0) }, uWake: { value: Array.from({ length: WAKES }, () => new THREE.Vector4(0, 0, 1, 0)) } });
 
 function createDome(u) {
   const m = new THREE.ShaderMaterial({
@@ -192,6 +192,10 @@ function createClouds(u) {
         // Lightning, somewhere down inside.
         vec2 f = vW.xz - uFlash.xy;
         c += vec3(0.62, 0.68, 1.6) * uGlow * exp(-dot(f, f) / (uFlash.z * uFlash.z)) * (0.35 + 0.9 * smoothstep(0.3, 0.75, fbm(vW.xz * 0.09 + 2.0)));
+        // Something down there, hunting: cold light that swells and narrows, with a dark shape in the middle of it.
+        vec2 l = vW.xz - uLurk.xy; float lurk = dot(l, l) / (uLurk.z * uLurk.z);
+        c += vec3(0.12, 0.75, 1.7) * uLurk.w * exp(-lurk) * (0.35 + 0.9 * smoothstep(0.25, 0.7, fbm(vW.xz * 0.22 + uTime * 0.35)));
+        c *= 1.0 - 0.55 * min(uLurk.w, 1.0) * exp(-lurk * 9.0);
         // His jets light it up from close by.
         vec3 j = vW - uJet.xyz;
         c += vec3(0.75, 0.62, 0.85) * uJet.w * 5.0 / (6.0 + dot(j, j));
@@ -664,6 +668,7 @@ export function createCloudWorld(scene, source) {
       }
       halos.sync(sim.level, dt, shared.uTime.value, p, Math.max(-1e9, ...gates.filter((g) => g.group.visible && g.t < 0).map((g) => g.z)));
     },
+    lurk: u.uLurk.value,
     beacon: den.userData.beacon,
     setPixelScale() {},
     update(dt, focus, camera) {

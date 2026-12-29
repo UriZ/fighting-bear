@@ -14,7 +14,7 @@ import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS, SKIN_STATS } from './tunin
 const DEEP = ['diver', 'eel', 'hunter', 'storm'];
 const SEALS = ['seal', 'hooded', 'bull'];
 const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre', 'mammoth', 'lobster', 'marmot', 'squirrel', 'chief'];
-const START = { marmot: 'burrow', squirrel: 'run', chief: 'circle', penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle', drake: 'circle', dragon: 'circle' };
+const START = { marmot: 'burrow', squirrel: 'run', chief: 'circle', penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle', drake: 'circle', dragon: 'rise' };
 const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
 const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
 const enter = (e, state) => {
@@ -40,7 +40,7 @@ export function createEnemy(sim, spec) {
 export const targetable = (e) => e.hp > 0 && !e.hidden && (!e.aquatic || e.y > -1.5);
 export const damageScale = (e) => (e.frozen > 0 ? FROST.brittle : 1) * (e.state === 'beached' || e.state === 'tired' || (e.state === 'leap' && !e.def.boss) ? 1.5 : 1);
 
-const FLYING = ['leap', 'lunge', 'hop', 'dart', 'ram', 'slide', 'climb', 'perch', 'drop'];
+const FLYING = ['leap', 'lunge', 'hop', 'dart', 'ram', 'slide', 'climb', 'perch', 'drop', 'rise', 'under', 'breach', 'fall'];
 /** Ice ray: frost builds up until he's frozen solid, but never in mid-leap. */
 export function chill(sim, e, dt) {
   const { boss } = e.def;
@@ -53,7 +53,7 @@ export function chill(sim, e, dt) {
 }
 
 /** Moves that have to finish before a shock can hold him: nobody hangs in the air, and the orca doesn't stop out of sight. */
-const BUSY = [...FLYING, 'dive', 'mark', 'slide', 'zap', 'storm'];
+const BUSY = [...FLYING, 'roar', 'dive', 'mark', 'slide', 'zap', 'storm'];
 /** Where a helpless swimmer floats: just under the waves, or wherever he was if there is ice overhead. */
 const adrift = (sim, e, depth) => (sim.level.kind === 'deep' ? e.y : depth);
 const CALM = { seal: 'chase', hooded: 'chase', bull: 'chase', wolf: 'chase', alpha: 'chase', walrus: 'recover', king: 'recover', penguin: 'slide' };

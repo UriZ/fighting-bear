@@ -15,10 +15,10 @@ const layer = (base, ...over) => over.reduce((p, [q, k]) => (k > 0 ? mix(p, q, h
 /**
  * @param f hover 0..1, sx/sy the stick (right, up), boost/punch 0..1, roll 0..1 through a corkscrew and `rollDir`, brake
  *   0..1, fire/blast how far the right/left arm is out shooting, burn the engine as a whole, land 0..1 coming down and
- *   `kneel` 0..1 once he's down, suit 0..1 standing in it before lift-off, forth how fast he goes forwards in a fight, t time.
+ *   `kneel` 0..1 once he's down, suit 0..1 standing in it before lift-off, tumble 0..1 knocked out of the air, forth how fast he goes forwards in a fight, t time.
  */
 export function jetPose(f) {
-  const { hover: h = 0, sx = 0, sy = 0, boost = 0, punch = 0, roll = 0, rollDir = 1, fire = 0, blast = 0, burn = 0.7, land = 0, kneel = 0, suit = 0, forth = 0, t = 0 } = f;
+  const { hover: h = 0, sx = 0, sy = 0, boost = 0, punch = 0, roll = 0, rollDir = 1, fire = 0, blast = 0, burn = 0.7, land = 0, kneel = 0, suit = 0, forth = 0, tumble = 0, t = 0 } = f;
   const up = Math.max(0, sy), down = Math.max(0, -sy), c = 1 - h, calm = (1 - punch) * (1 - suit) * (1 - kneel);
   const spin = roll > 0 ? Math.sin(Math.PI * roll) : 0, flare = land * (1 - kneel);
   const hand = {}, foot = {}, jet = {}, pole = {};
@@ -50,6 +50,8 @@ export function jetPose(f) {
     p = layer(p, [[(1.06 + suit * burn * 0.04 * Math.sin(t * 47 + s)) * s, 1.12, 0.22], suit]);
     // Down on one knee: left fist on the snow, right arm flung up behind.
     p = layer(p, [s > 0 ? [0.5, 0.42, 1.05] : [-1.24, 2.02, -0.42], kneel]);
+    // Knocked spinning: everything flung out, windmilling.
+    if (tumble > 0) p = layer(p, [[1.45 * s, 2.0 + 0.55 * Math.sin(t * 13 + s * 1.6), 0.15 + 0.6 * Math.cos(t * 13 + s * 1.6)], tumble]);
     hand[side] = p;
     // Elbows out to the side and a little back, whichever way he's lying.
     pole[side] = [s, -0.1 - 0.4 * h, -0.5 + 0.2 * h];
@@ -67,6 +69,7 @@ export function jetPose(f) {
     let q = mix(legs, stand, h);
     if (roll > 0) q = layer(q, [[0.16 * s, 0.12, s * 0.06], spin]);
     q = layer(q, [[0.36 * s, 0.26, 0.4 + s * 0.12], flare * 0.9], [[0.17 * s, 0.1, -0.06 + s * 0.05], punch], [[0.44 * s, 0.14, 0.03], suit], [s > 0 ? [0.46, 0.14, 0.52] : [-0.42, 0.2, -0.5], kneel]);
+    if (tumble > 0) q = layer(q, [[0.6 * s, 0.42, 0.55 * Math.sin(t * 11 + s * 1.5)], tumble]);
     foot[side] = q;
 
     // Whoever pushes hardest burns brightest. An arm that's busy shooting shuts its jet, and the rest make up for it.

@@ -4,7 +4,6 @@
 import { approach, clamp, lerp, smoothstep, turnToward, wrapAngle } from './math.js';
 import { courseX, laneHalf } from './sea.js';
 import { landHeight } from './world.js';
-import { bounce } from './ride.js';
 import { JETS, PLAYER, RIDE } from './tuning.js';
 
 const ease = (x) => smoothstep(0, 1, x);
@@ -16,7 +15,7 @@ export function wearJets(sim, fresh) {
   const p = sim.player;
   Object.assign(p, {
     flying: true, jets: true, grounded: fresh, takeoff: fresh ? 0 : JETS.suit + JETS.lift, landing: null, pitch: 0, roll: 0, loop: 0,
-    punch: 0, punchCd: 0, struck: [], hover: fresh ? 1 : 0, sx: 0, sy: 0, burn: fresh ? 0 : 0.7, heading: Math.PI, yaw: Math.PI,
+    punch: 0, punchCd: 0, struck: [], hover: fresh ? 1 : 0, knock: 0, sx: 0, sy: 0, burn: fresh ? 0 : 0.7, heading: Math.PI, yaw: Math.PI,
     vx: 0, vy: 0, vz: fresh ? 0 : -JETS.speed, streak: 0, focus: null, wet: false,
   });
   if (!fresh) p.y = JETS.cruise;
@@ -84,13 +83,60 @@ function touchDown(sim, dt) {
 /** Whoever he's facing in a fight: the boss, or the middle of whoever is left. */
 function focusOn(sim, arena, dt) {
   const p = sim.player, live = sim.enemies.filter((e) => e.hp > 0), boss = live.find((e) => e.def.boss);
-  const at = boss ? [boss] : live.filter((e) => e.type === 'drake').length ? live.filter((e) => e.type === 'drake') : live;
+  // Out of sight under the cloud: he keeps to the middle and watches the glow.
+  const lost = boss?.hidden || boss?.state === 'under';
+  const at = lost ? [{ x: arena.x, y: 7, z: arena.z }] : boss ? [boss] : live.filter((e) => e.type === 'drake').length ? live.filter((e) => e.type === 'drake') : live;
   const n = at.length || 1, mid = (k, other) => (at.length ? at.reduce((s, e) => s + e[k], 0) / n : other);
   const want = { x: mid('x', arena.x), y: mid('y', p.y), z: mid('z', arena.z - 4) };
   p.focus ??= { ...want };
   const k = 1 - Math.exp(-(boss ? 5 : 2.5) * dt);
   for (const a of ['x', 'y', 'z']) p.focus[a] += (want[a] - p.focus[a]) * k;
   return p.focus;
+}
+
+/**
+ * Into something that won't give. Along the side of it he only scrapes; head on he is thrown back off it, the jets
+ * cut out and he drops, tumbling, until they catch again.
+ */
+function crash(sim, b, dt) {
+  const p = sim.player, dx = p.x - b.x, dz = p.z - b.z, d = Math.hypot(dx, dz) || 1, nx = dx / d, nz = dz / d, min = b.r + p.radius, top = b.y + b.h - 0.4;
+  if (p.vy < 0 && p.y - p.vy * dt >= top) {
+    // Down on top of it: he bounces off his feet.
+    p.y = top;
+    p.vy = 7;
+    sim.emit('scrape', { x: p.x, y: p.y, z: p.z });
+    return;
+  }
+  p.x = b.x + nx * min;
+  p.z = b.z + nz * min;
+  const into = -(p.vx * nx + p.vz * nz), at = { x: b.x + nx * b.r, y: p.y + JET_MID, z: b.z + nz * b.r };
+  if (into <= 0) return;
+  if (into < JETS.graze || p.knock > 0) {
+    p.vx += nx * (into + 2);
+    p.vz += nz * (into + 2);
+    if (!(p.knock > 0)) sim.emit('scrape', at);
+    return;
+  }
+  sim.hurtPlayer(JETS.bump, b);
+  // Off to the side of it as well, so that he comes round it and not into it again.
+  const side = Math.abs(dx) > 0.4 ? Math.sign(dx) : Math.sign(courseX(sim.level, p.z) - b.x) || 1;
+  p.vx = nx * JETS.knockBack * 0.5 + side * JETS.knockSide;
+  p.vz = nz * JETS.knockBack;
+  p.vy = 4.5;
+  Object.assign(p, { knock: JETS.knock, knockDir: side, punch: 0, boost: 0, roll: 0 });
+  p.invuln = Math.max(p.invuln, JETS.knock + 0.2);
+  sim.emit('crash', { ...at, id: b.id, rock: b.kind === 'berg' });
+}
+/** Falling, with the jets out; then they catch, and hold him. */
+function tumble(sim, dt) {
+  const p = sim.player, was = p.knock, lit = JETS.knock * (1 - JETS.relight);
+  p.knock = Math.max(0, was - dt);
+  if (was > lit && p.knock <= lit) sim.emit('jetsOn', { x: p.x, y: p.y, z: p.z, again: true });
+  if (p.knock > lit) p.vy -= JETS.drop * dt;
+  else p.vy *= Math.exp(-7 * dt);
+  const k = Math.exp(-(p.knock > lit ? 0.9 : 3.5) * dt);
+  p.vx *= k;
+  p.vz *= k;
 }
 
 /** Rocket punch: one fist out, every jet flat out. It bends a little towards whoever is in front of him. */
@@ -158,7 +204,9 @@ export function updateJets(sim, dt, input) {
   p.sy += (up - p.sy) * (1 - Math.exp(-9 * dt));
   p.hover += ((arena && p.punch <= 0 ? 1 : 0) - p.hover) * (1 - Math.exp(-3.2 * dt));
 
-  if (input.dash && p.dashCd <= 0) {
+  if (p.knock > 0) tumble(sim, dt);
+  const loose = p.knock > 0; // nothing answers the stick
+  if (input.dash && p.dashCd <= 0 && !loose) {
     p.dashCd = RIDE.dashCooldown;
     p.invuln = Math.max(p.invuln, JETS.roll);
     p.roll = 1e-6;
@@ -173,7 +221,7 @@ export function updateJets(sim, dt, input) {
       sim.emit('trick', { name: 'Corkscrew', points: JETS.rollPoints });
     }
   }
-  if (input.jump && p.punchCd <= 0) {
+  if (input.jump && p.punchCd <= 0 && !loose) {
     p.punch = JETS.punchTime;
     p.punchCd = JETS.punchCd;
     p.struck = [];
@@ -190,7 +238,7 @@ export function updateJets(sim, dt, input) {
   if (arena) {
     const f = focusOn(sim, arena, dt), dx = f.x - p.x, dz = f.z - p.z, d = Math.hypot(dx, dz) || 1;
     const boss = sim.enemies.some((e) => e.def.boss);
-    if (p.punch <= 0) {
+    if (p.punch <= 0 && !loose) {
       if (d > 3) p.heading = turnToward(p.heading, Math.atan2(dx, dz), JETS.face * dt);
       const fx = Math.sin(p.heading), fz = Math.cos(p.heading), range = clamp((d - (boss ? JETS.range : JETS.rangeSmall)) * 1.3, -JETS.strafe, JETS.strafe);
       const sideways = mx * JETS.strafe + side, k = 1 - Math.exp(-JETS.grip * dt);
@@ -200,12 +248,14 @@ export function updateJets(sim, dt, input) {
     }
   } else {
     p.focus = null;
+  }
+  if (!arena && !loose) {
     const drift = ((courseX(L, p.z - 0.5) - courseX(L, p.z)) / 0.5) * -p.vz;
     p.vx += (drift + mx * JETS.steer + side - p.vx) * (1 - Math.exp(-JETS.grip * dt));
     p.vz = approach(p.vz, -(p.punch > 0 ? JETS.punchSpeed : p.boost > 0 ? JETS.boost : JETS.speed), (p.punch > 0 ? 90 : 26) * dt);
     p.heading = Math.atan2(p.vx * 0.55, p.vz);
   }
-  if (p.punch <= 0 || !arena) p.vy += (up * JETS.climb - p.vy) * (1 - Math.exp(-JETS.grip * dt));
+  if (!loose && (p.punch <= 0 || !arena)) p.vy += (up * JETS.climb - p.vy) * (1 - Math.exp(-JETS.grip * dt));
   if (p.punch > 0) punch(sim, dt);
   p.x += p.vx * dt;
   p.y += p.vy * dt;
@@ -232,33 +282,33 @@ export function updateJets(sim, dt, input) {
     rings(sim, z0);
   }
 
-  // Ice columns burst; the mountains don't.
+  // The mountains don't give. Ice bursts if he comes fist first or out of a ring; otherwise it cracks, and he comes off worse.
   for (const b of [...L.obstacles]) {
     if (Math.abs(b.z - p.z) > b.r + 3 || Math.hypot(b.x - p.x, b.z - p.z) > b.r + p.radius || p.y + 0.4 > b.y + b.h) continue;
     if (b.kind === 'berg') {
-      p.punch = 0;
-      bounce(sim, b);
-      if (!arena) p.vz = Math.min(p.vz, -JETS.speed * 0.45);
+      crash(sim, b, dt);
       continue;
     }
     const flying = p.punch > 0 || p.boost > 0;
-    sim.damageBlock(b, 1e4, false);
     if (flying) {
+      sim.damageBlock(b, 1e4, false);
       sim.score += JETS.smashPoints;
       sim.emit('trick', { name: 'Smash!', points: JETS.smashPoints });
     } else {
-      sim.hurtPlayer(JETS.bump, { x: p.x, z: p.z - 1 });
-      p.vz *= 0.6;
+      const free = !(p.knock > 0);
+      crash(sim, b, dt);
+      // The second knock brings it down.
+      if (free && p.knock > 0) sim.damageBlock(b, b.maxHp * 0.6, false);
     }
   }
 
-  const hot = p.punch > 0 ? 1.6 : p.boost > 0 ? 1.25 : 0.68 + 0.22 * Math.abs(p.sx) + 0.3 * Math.max(0, p.sy) - 0.2 * Math.max(0, -p.sy) + (p.roll > 0 ? 0.3 : 0);
+  const hot = p.knock > JETS.knock * (1 - JETS.relight) ? 0 : loose ? 1.5 : p.punch > 0 ? 1.6 : p.boost > 0 ? 1.25 : 0.68 + 0.22 * Math.abs(p.sx) + 0.3 * Math.max(0, p.sy) - 0.2 * Math.max(0, -p.sy) + (p.roll > 0 ? 0.3 : 0);
   p.burn += (hot - p.burn) * (1 - Math.exp(-10 * dt));
   p.pitch = Math.atan2(p.vy, Math.max(8, Math.hypot(p.vx, p.vz)));
   p.lean += (p.sx - p.lean) * (1 - Math.exp(-6 * dt));
   p.turnV = wrapAngle(p.heading - was) / dt;
   if (!input.aiming && !input.fire && !input.blast) p.yaw = p.heading;
-  if (!arena && !sim.encounter && p.z < L.rideEnd + JETS.approach && p.punch <= 0) {
+  if (!arena && !sim.encounter && p.z < L.rideEnd + JETS.approach && p.punch <= 0 && !loose) {
     p.landing = { t: 0, x: p.x, y: p.y, z: p.z };
     p.roll = p.boost = 0;
     sim.emit('landing', { x: p.x, z: p.z });

@@ -3,6 +3,7 @@ import { level12 } from '../src/levels/level12.js';
 import { LEVELS } from '../src/levels/index.js';
 import { botInput } from '../src/sim/bot.js';
 import { offBreath } from '../src/sim/dragons.js';
+import { targetable } from '../src/sim/enemies.js';
 import { JET_MID } from '../src/sim/jets.js';
 import { courseX } from '../src/sim/sea.js';
 import { mount } from '../src/sim/ride.js';
@@ -127,12 +128,49 @@ describe('the suit', () => {
     run(s, 1.5);
     expect(s.player.y).toBeGreaterThanOrEqual(JETS.low - 0.01);
   });
-  it('punches straight through ice, and is hurt if he just flies into it', () => {
+  it('is thrown back off a wall, falls, and gets going again round it', () => {
+    for (const off of [-2, 0, 1.5]) {
+      const s = flying(-120, 14), p = s.player, x = courseX(s.level, -140);
+      s.level.obstacles = [{ id: 'b', kind: 'berg', x: x + off, z: -140, r: 3.6, h: 40, y: 0 }];
+      let hit = null, back = -1e9, low = 99;
+      const ev = run(s, 6, () => {
+        if (p.knock > 0) {
+          hit ??= p.z;
+          back = Math.max(back, p.z);
+          low = Math.min(low, p.y);
+        }
+        return NO_INPUT;
+      });
+      expect(named(ev, 'crash').length, `off ${off}`).toBeGreaterThan(0);
+      expect(named(ev, 'crash').length).toBeLessThan(3);
+      expect(back - hit).toBeGreaterThan(4);
+      expect(low).toBeLessThan(13);
+      expect(named(ev, 'jetsOn')).toHaveLength(named(ev, 'crash').length);
+      expect(p.z).toBeLessThan(-146);
+    }
+  });
+  it('comes down on top of a low one and bounces, and only scrapes along the side of a tall one', () => {
+    const top = flying(-140, 14), tower = (o) => ({ id: 'b', kind: 'berg', x: courseX(top.level, -150), z: -150, r: 4, h: 11, y: 0, ...o });
+    top.level.obstacles = [tower()];
+    Object.assign(top.player, { x: tower().x, z: -149, y: 11, vy: -8 });
+    const a = run(top, 0.3);
+    expect(named(a, 'scrape').length).toBeGreaterThan(0);
+    expect(named(a, 'crash')).toHaveLength(0);
+    const s = flying(-140, 14), b = tower({ h: 40 });
+    s.level.obstacles = [b];
+    Object.assign(s.player, { x: b.x + b.r + s.player.radius - 0.1, z: -149.5, vx: 0, vz: -17 });
+    const e = run(s, 0.5);
+    expect(named(e, 'crash')).toHaveLength(0);
+    expect(named(e, 'hurt')).toHaveLength(0);
+  });
+  it('punches straight through ice, and bounces off it, hurt, if he just flies into it', () => {
     for (const jump of [true, false]) {
       const s = flying(-120, 6), p = s.player;
       s.level.obstacles = [{ id: 'c', kind: 'cover', x: courseX(s.level, -130), z: -130, r: 1.7, h: 18, y: 0, hp: 200, maxHp: 200 }];
       const ev = run(s, 0.9, (q, t) => ({ ...NO_INPUT, jump: jump && t === 0 }));
-      expect(s.level.obstacles).toHaveLength(0);
+      // It cracks, and won't take another.
+      expect(s.level.obstacles).toHaveLength(jump ? 0 : 1);
+      if (!jump) expect(s.level.obstacles[0].hp).toBeLessThan(100);
       expect(named(ev, 'hurt')).toHaveLength(jump ? 0 : 1);
       expect(p.hp < 100).toBe(!jump);
     }
@@ -182,6 +220,24 @@ describe('the suit', () => {
   });
 });
 
+describe('the drakes', () => {
+  it('stay where he can see them, clear of the storm wall', () => {
+    const s = new Sim(level12), wall = level12.encounters[0].gateZ;
+    s.level.spawns = [];
+    s.pickups = [];
+    s.placePlayer(level12.encounters[0].checkpoint);
+    mount(s);
+    let seen = 0, hidden = 0;
+    run(s, 25, (q) => {
+      q.player.hp = 100;
+      if (q.active && q.player.hover > 0.9) for (const e of q.enemies) if (e.state !== 'dive') e.z < wall + 7 ? hidden++ : seen++;
+      return { ...botInput(q), fire: false, blast: false, jump: false };
+    });
+    expect(seen).toBeGreaterThan(1000);
+    expect(hidden / seen).toBeLessThan(0.1);
+  });
+});
+
 describe('Old Winter', () => {
   it('his breath catches whoever hangs still, and misses whoever keeps sliding', () => {
     const hits = (moveX) => {
@@ -204,6 +260,58 @@ describe('Old Winter', () => {
     expect(offBreath(e, { x: 0, y: 10 + 2.4 * 0.35, z: 20 })).toBeCloseTo(0, 5);
     expect(offBreath(e, { x: 5, y: 10 + 2.4 * 0.35, z: 20 })).toBeCloseTo(5, 5);
     expect(offBreath(e, { x: 0, y: 10, z: -20 })).toBe(Infinity);
+  });
+  it('comes up out of the cloud in front of him, out of reach until he does, and roars once', () => {
+    const s = duel(), e = s.enemies.find((o) => o.type === 'dragon'), p = s.player;
+    run(s, STEP);
+    expect([e.state, targetable(e)]).toEqual(['rise', false]);
+    expect(Math.hypot(e.x - p.x, e.z - p.z)).toBeGreaterThan(12);
+    const ev = run(s, DRAGON.rise + 0.1);
+    expect(named(ev, 'burst')).toHaveLength(1);
+    expect(named(ev, 'roar2')).toHaveLength(1);
+    expect(named(ev, 'hurt')).toHaveLength(0);
+    expect([e.state, targetable(e)]).toEqual(['circle', true]);
+    expect(e.y).toBeGreaterThan(8);
+  });
+  it('comes up from below at whoever waits for him, and misses whoever moves', () => {
+    const hits = (input) => {
+      let n = 0;
+      for (const side of [-1, 1]) {
+        const s = duel(), e = s.enemies.find((o) => o.type === 'dragon');
+        run(s, 4);
+        Object.assign(e, { state: 'under', t: 0, y0: e.y, hit: false, set: false });
+        Object.assign(s.player, { invuln: 0, x: 8 * side });
+        const ev = run(s, DRAGON.under + DRAGON.stir + DRAGON.breach + 0.1, (q) => ({ ...NO_INPUT, ...input(q, side) }));
+        expect(named(ev, 'stir')).toHaveLength(1);
+        n += named(ev, 'hurt').filter((h) => h.damage === DRAGON.breachDamage).length;
+      }
+      return n;
+    };
+    expect(hits(() => ({}))).toBe(2);
+    expect(hits((q, side) => ({ moveX: side }))).toBe(0);
+  });
+  it('angry, he roars and calls his drakes, once', () => {
+    const s = duel(), e = s.enemies.find((o) => o.type === 'dragon');
+    run(s, 4);
+    e.hp = e.maxHp * 0.4;
+    s.player.invuln = 99;
+    const ev = run(s, 6);
+    expect(named(ev, 'enrage')).toHaveLength(1);
+    expect(s.enemies.filter((o) => o.type === 'drake')).toHaveLength(2);
+  });
+  it('beaten, he takes a while to go, can\'t hurt anyone, and only then is the way open', () => {
+    const s = duel(), e = s.enemies.find((o) => o.type === 'dragon');
+    run(s, 4);
+    s.spawn({ type: 'drake', x: e.x, z: e.z });
+    s.damage(e, 1e6);
+    s.damage(e, 1e6);
+    expect([e.state, e.hp]).toEqual(['fall', 1]);
+    expect(s.enemies.filter((o) => o.hp > 0)).toEqual([e]);
+    const early = run(s, DRAGON.fall - 0.2);
+    expect(named(early, 'cleared').length + named(early, 'hurt').length).toBe(0);
+    const late = run(s, 0.6);
+    expect(named(late, 'death').filter((d) => d.kind === 'dragon')).toHaveLength(1);
+    expect(named(late, 'cleared')).toHaveLength(1);
   });
   it('is out of breath after a charge', () => {
     const s = duel(), e = s.enemies.find((o) => o.type === 'dragon');

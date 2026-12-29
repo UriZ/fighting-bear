@@ -20,6 +20,19 @@ export function ahead(p) {
   return s > 1 ? [p.vx / s, p.vz / s] : [Math.sin(p.heading ?? Math.PI), Math.cos(p.heading ?? Math.PI)];
 }
 
+/** In a fight in the jet suit they stay where he can see them: well inside the arena, not in the storm wall behind it. */
+export function fence(sim, x, z) {
+  const a = sim.player.jets && sim.active && sim.encounter?.arena;
+  if (!a) return [x, z];
+  const dx = x - a.x, dz = z - a.z, d = Math.hypot(dx, dz), max = a.r - 11;
+  return d > max ? [a.x + (dx / d) * max, a.z + (dz / d) * max] : [x, z];
+}
+/** And if keeping up with him has carried one out there, back it comes. */
+export function pen(sim, e, dt) {
+  const [x, z] = fence(sim, e.x, e.z), k = 1 - Math.exp(-7 * dt);
+  e.x += (x - e.x) * k;
+  e.z += (z - e.z) * k;
+}
 /** Keep pace with him while closing on a spot that moves with him. */
 export function keep(e, p, gx, gy, gz, sprint, dt) {
   const k = 1 - Math.exp(-6 * dt);
@@ -81,7 +94,9 @@ function updateBird(sim, e, dt) {
   const alt = Math.min(p.y + d.up + e.side * 0.8, 24);
   const windup = e.state === 'windup';
   // Hold a place ahead and to one side; a winding-up bird hangs back, wings up.
-  keep(e, p, p.x + fx * lead * (windup ? 0.9 : 1) - fz * e.side * gap, alt + (windup ? 1 : 0), p.z + fz * lead + fx * e.side * gap, e.stun > 0 ? 4 : d.speed, dt);
+  const [gx, gz] = fence(sim, p.x + fx * lead * (windup ? 0.9 : 1) - fz * e.side * gap, p.z + fz * lead + fx * e.side * gap);
+  keep(e, p, gx, alt + (windup ? 1 : 0), gz, e.stun > 0 ? 4 : d.speed, dt);
+  pen(sim, e, dt);
   e.yaw = turnToward(e.yaw, windup ? Math.atan2(p.x - e.x, p.z - e.z) : Math.atan2(e.vx, e.vz), 6 * dt);
   e.pitch *= Math.exp(-6 * dt);
   if (e.stun > 0) return void enter(e, 'circle');
