@@ -1,4 +1,4 @@
-// Big Wave: a wall of clear, icy water as tall as a building, lit from behind so its upper face glows like glass,
+// Big Wave: Hawaii. A wall of clear, warm water as tall as a building, lit from behind so its upper face glows like glass,
 // bending in round him at both ends, with thin webs of foam on it, spray feathering off its crest, and its lip curling over and crashing down
 // behind him in an explosion of white water. Built from the sim's own wave (`snowHeight`), so what he rides is
 // what you see.
@@ -6,16 +6,18 @@ import * as THREE from 'three';
 import { createRng } from '../sim/math.js';
 import { SURF, alongCrest, chop, churn, crestRise, crestZ, faceShape, heapHeight, rampLift, rollHeight, sectionAt, waveHeight, wavePoint, waveSize } from '../sim/slope.js';
 import { buildWorld } from '../sim/world.js';
-import { Gate, NOISE, Shards, bergGeometry, createDen, iceMaterial, syncBlocks } from './environment.js';
-import { compact, shared } from './materials.js';
+import { Gate, NOISE, Shards, syncBlocks } from './environment.js';
+import { shared } from './materials.js';
+import { Island, mountainMaterial, mountains } from './mountains.js';
+import { bamboo, createHut, crownGeometry, driftwood, leafMaterial, palmGeometry, sandbarGeometry, scatter, woodMaterial } from './tropics.js';
 import { RIPPLES } from './water.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
-const FOG = new THREE.Color('#a4c8de');
-const DENSITY = 0.0028;
+const FOG = new THREE.Color('#bfe4ea');
+const DENSITY = 0.0023;
 /** Low, and behind the wave: the light comes through its face. */
-const SUN = V(0.72, 0.3, 0.62).normalize();
+const SUN = V(0.72, 0.4, 0.62).normalize();
 const SEA = 1.75;
 const f = (n) => n.toFixed(4);
 
@@ -23,30 +25,35 @@ const SKY = /* glsl */ `
   const vec3 SUN = vec3(${f(SUN.x)}, ${f(SUN.y)}, ${f(SUN.z)});
   vec3 skyColor(vec3 d, float t, bool rich) {
     float h = max(d.y, 0.0), s = max(dot(d, SUN), 0.0);
-    vec3 c = mix(vec3(0.64, 0.80, 0.90), vec3(0.27, 0.54, 0.82), smoothstep(0.0, 0.22, h));
-    c = mix(c, vec3(0.06, 0.23, 0.56), smoothstep(0.2, 0.9, h));
-    c += vec3(0.9, 0.86, 0.72) * pow(s, 10.0) * 0.2 + vec3(1.0, 0.95, 0.82) * pow(s, 260.0) * 0.6;
+    vec3 c = mix(vec3(0.74, 0.90, 0.93), vec3(0.20, 0.62, 0.88), smoothstep(0.0, 0.24, h));
+    c = mix(c, vec3(0.02, 0.24, 0.66), smoothstep(0.18, 0.95, h));
+    c += vec3(1.0, 0.86, 0.62) * pow(s, 8.0) * 0.26 + vec3(1.0, 0.95, 0.82) * pow(s, 260.0) * 0.6;
     if (rich) {
-      // Towering clouds, bright on top.
-      vec2 p = d.xz / (d.y + 0.1);
-      float n = fbm(p * vec2(0.45, 0.8) + t * 0.004) * 0.7 + fbm(p * 1.9 - t * 0.003) * 0.3;
-      float m = smoothstep(0.6, 0.8, n) * smoothstep(0.0, 0.08, h);
-      c = mix(c, mix(vec3(0.62, 0.68, 0.76), vec3(1.05, 1.02, 0.97), smoothstep(0.6, 0.85, n) * (0.5 + 0.5 * s)), m * 0.8);
+      // Trade-wind clouds: heaps of white cotton with flat grey bottoms, in rows down to the horizon.
+      vec2 p = d.xz / (d.y + 0.13);
+      vec2 q = p * vec2(0.75, 1.05) + vec2(t * 0.006, 3.0);
+      float n = fbm(q) * 0.62 + fbm(q * 2.3 + 4.0) * 0.27 + fbm(q * 6.1) * 0.11, lit = fbm(q + normalize(SUN.xz) * 0.12) * 0.62 + fbm((q + normalize(SUN.xz) * 0.12) * 2.3 + 4.0) * 0.27 + 0.055;
+      float m = smoothstep(0.52, 0.62, n) * smoothstep(0.015, 0.1, h);
+      c = mix(c, mix(vec3(0.66, 0.77, 0.88), vec3(1.12, 1.08, 1.02), clamp(0.55 + (n - lit) * 6.0, 0.0, 1.0)), m * 0.92);
+      // A shower has just gone by: a rainbow, opposite the sun as it always is.
+      float bow = (acos(clamp(dot(d, -SUN), -1.0, 1.0)) - 0.70) / 0.045;
+      vec3 band = clamp(vec3(1.0 - abs(bow - 0.72) * 2.4, 1.0 - abs(bow - 0.46) * 2.6, 1.0 - abs(bow - 0.18) * 2.6), 0.0, 1.0);
+      c += band * 0.26 * smoothstep(0.0, 0.05, h) * (0.5 + 0.5 * smoothstep(-0.2, -0.8, d.x + d.z * 0.2));
     }
     c += vec3(1.0, 0.95, 0.8) * smoothstep(0.9994, 0.9998, s) * 4.0;
     return c;
   }`;
 
 /**
- * The look of water, shared by the face, the lip and the flat sea: clear, freezing water, like glass you can see
+ * The look of water, shared by the face, the lip and the flat sea: clear warm water, like glass you can see
  * into. What makes it look like water and not paint is that its colour isn't painted on: light comes through the
  * wave from behind, and the more water it has come through the bluer it gets (red goes first, then green). So the
- * thin top is almost colourless ice, and it deepens to blue-green down the face.
+ * thin top is pale green glass, and it deepens to turquoise and blue down the face.
  * `vFace` is how far up the wave, 0 to 1; `vFoam` extra foam; `vAhead` how far ahead of the crest.
  */
 const WATER = /* glsl */ `
   varying vec3 vW; varying vec3 vN; varying float vFace; varying float vFoam; varying float vAhead;
-  uniform float uTime, uBreak, uSize; uniform vec3 uFog;
+  uniform float uTime, uBreak, uSize, uBeach; uniform vec3 uFog;
   ${NOISE} ${SKY}
   const vec3 ALONG = vec3(${f(Math.cos(SURF.angle))}, 0.0, ${f(-Math.sin(SURF.angle))});
   const vec3 ACROSS = vec3(${f(Math.sin(SURF.angle))}, 0.0, ${f(Math.cos(SURF.angle))});
@@ -74,20 +81,24 @@ const WATER = /* glsl */ `
     // Drawn up the face in long folds, thicker and thinner, racing upward: bright and dark lines of clear water.
     float fold = noise(vec2(p.x * 0.34 + r0 * 0.5, p.y * 0.045 - uTime * 0.35)) * 0.65 + noise(vec2(p.x * 1.1 + r0 * 0.4, p.y * 0.09 - uTime * 0.6)) * 0.35;
     thick = min(thick, 90.0) * mix(1.0, 0.35 + 1.3 * smoothstep(0.2, 0.8, fold), smoothstep(0.03, 0.3, face)) * (0.8 + 0.28 * r0);
-    vec3 pass = exp(-thick * vec3(0.115, 0.036, 0.025));
+    vec3 pass = exp(-thick * vec3(0.15, 0.021, 0.026));
     float sunward = max(dot(T, SUN), 0.0);
-    vec3 behind = vec3(0.62, 0.86, 0.94) * (0.75 + 0.5 * pow(sunward, 3.0)) + vec3(1.0, 0.93, 0.78) * pow(sunward, 10.0) * 0.9;
+    vec3 behind = vec3(0.60, 0.95, 0.90) * (0.75 + 0.5 * pow(sunward, 3.0)) + vec3(1.0, 0.93, 0.78) * pow(sunward, 10.0) * 0.9;
     // The water's own blue, lit from above: what you see where nothing comes through.
-    vec3 deep = mix(vec3(0.004, 0.06, 0.105), vec3(0.012, 0.19, 0.24), smoothstep(0.0, 0.7, face));
+    // (Cobalt out at sea, turquoise over the reefs, and the palest of all over the sand by the beach.)
+    float reef = smoothstep(0.42, 0.66, fbm(vW.xz * vec2(0.05, 0.075) + 2.0) + (r0 - 0.7) * 0.1), shoal = smoothstep(uBeach + 330.0, uBeach + 25.0, vW.z);
+    vec3 flatSea = mix(mix(vec3(0.002, 0.085, 0.19), vec3(0.0, 0.25, 0.32), reef * 0.75), vec3(0.05, 0.56, 0.56), shoal * (0.65 + 0.35 * reef));
+    vec3 deep = mix(flatSea, vec3(0.0, 0.30, 0.33), smoothstep(0.0, 0.6, face));
     vec3 body = behind * pass + deep * (1.0 - pass);
-    // Looking down into it: webs of light and pale ice hanging in the water, sliding past slower the deeper they are.
+    // Looking down into it: webs of light and dark coral, sliding past slower the deeper they are.
     float near = exp(-dist * 0.022);
     vec3 in1 = vW + T * 1.3, in2 = vW + T * 4.5;
     vec2 q1 = vec2(dot(in1, ALONG), dot(in1, ACROSS) + in1.y), q2 = vec2(dot(in2, ALONG), dot(in2, ACROSS) + in2.y);
     float web = caustic(q1 * 0.42) * 0.55 + caustic(q2 * 0.2 + 3.0) * 0.6;
     body += vec3(0.35, 0.85, 0.9) * web * (0.2 + 0.35 * face) * near;
-    float ice = smoothstep(0.62, 0.8, fbm(q2 * 0.22 + 11.0) + noise(q2 * 1.1) * 0.12);
-    body = mix(body, vec3(0.2, 0.55, 0.64) * (0.7 + 0.5 * noise(q2 * 0.9 + 4.0)), ice * 0.16 * near);
+    // Coral heads down below, dark and soft-edged.
+    float coral = smoothstep(0.55, 0.75, fbm(q2 * 0.16 + 11.0) + noise(q2 * 0.8) * 0.12) * (0.35 + 0.65 * reef) * (1.0 - smoothstep(0.1, 0.4, face));
+    body = mix(body, vec3(0.03, 0.17, 0.17), coral * 0.42 * near);
     float bubbles = smoothstep(0.86, 0.97, noise(q1 * 6.0 + vec2(0.0, -uTime * 0.5))) * smoothstep(0.45, 0.7, noise(q1 * 0.5));
     body += vec3(0.6, 0.85, 0.9) * bubbles * 0.35 * exp(-dist * 0.07);
     if (back) body *= 0.7;
@@ -430,17 +441,20 @@ function sandMaterial() {
   };
   return m;
 }
-/** Sand from the water's edge to the den, and a headland with a lighthouse on it. */
+/** Golden sand from the water's edge to the hut, with palms along it, and a headland with a lighthouse on it. */
 function createBeach(level) {
   const g = new THREE.Group();
   const z0 = level.surf.to + 20, z1 = level.home.z - 220;
   const geo = new THREE.PlaneGeometry(420, z0 - z1, 84, 90).rotateX(-Math.PI / 2);
-  const p = geo.attributes.position, col = [], wet = new THREE.Color('#a8936c'), dry = new THREE.Color('#e3cf9f'), c = new THREE.Color();
+  const p = geo.attributes.position, col = [], wet = new THREE.Color('#a68a5a'), dry = new THREE.Color('#f2dcaa'), grass = new THREE.Color('#5c7f2c'), c = new THREE.Color();
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), z = p.getZ(i) + (z0 + z1) / 2;
     const ground = z > level.surf.to + 6 ? SEA - 1.2 - (z - level.surf.to) * 0.08 : profile(level, z);
     p.setXYZ(i, x, ground + Math.max(0, Math.abs(x) - 60) * 0.06, z);
     c.copy(wet).lerp(dry, smoothstep(level.surf.to + 2, level.surf.to - 40, z));
+    // Up behind the beach it's all green.
+    const inland = Math.max(Math.abs(x) - 44, level.home.z - 26 - z) + Math.sin(x * 0.21) * 3 + Math.sin(z * 0.17 + x * 0.05) * 4;
+    c.lerp(grass, smoothstep(inland, 0, 12) * smoothstep(level.surf.to - 14 - z, 0, 14) * 0.9);
     col.push(c.r, c.g, c.b);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -448,19 +462,25 @@ function createBeach(level) {
   const sand = new THREE.Mesh(geo, sandMaterial());
   sand.receiveShadow = true;
   g.add(sand);
-  // The headland: dark cliffs, green on top, and a red-roofed lighthouse looking out at the wave.
-  const rng = createRng(17), rock = new THREE.MeshStandardMaterial({ color: '#5b5048', roughness: 0.9, flatShading: true });
-  const cliffs = new THREE.Group();
-  for (let i = 0; i < 16; i++) {
-    const h = 18 + rng() * 26, m = new THREE.Mesh(bergGeometry(rng, 16 + rng() * 14, h, 14 + rng() * 12, 0.55), rock);
-    m.position.set(70 + rng() * 40, -2, level.surf.to + 60 - i * 16 + rng() * 6);
-    m.rotation.y = rng() * 6;
-    cliffs.add(m);
+  const rng = createRng(17), high = (x, z) => profile(level, z) + Math.max(0, Math.abs(x) - 60) * 0.06;
+  // Palms: thick up behind the beach, leaning out over the sand along its edges, none where he fights.
+  const palms = [[], [], []], ferns = [];
+  for (let i = 0; i < 900 && palms[0].length + palms[1].length + palms[2].length < 84; i++) {
+    const x = (rng() - 0.5) * 190, z = level.surf.to - 22 - rng() * (level.surf.to - level.home.z + 60), edge = Math.max(Math.abs(x) - 25, level.home.z - 20 - z);
+    if (edge < 0 || rng() > 0.35 + edge * 0.03) continue;
+    palms[i % 3].push({ x, z, y: high(x, z) - 0.15, s: 0.75 + rng() * 0.55, turn: x > 0 ? Math.PI + (rng() - 0.5) * 2.2 : (rng() - 0.5) * 2.2 });
   }
-  const grass = new THREE.Mesh(new THREE.BoxGeometry(46, 3, 240), new THREE.MeshStandardMaterial({ color: '#5f7d3c', roughness: 1 }));
-  grass.position.set(92, 34, level.surf.to - 60);
-  cliffs.add(grass);
-  g.add(compact(cliffs));
+  for (let i = 0; i < 260; i++) {
+    const x = (rng() - 0.5) * 200, z = level.surf.to - 30 - rng() * (level.surf.to - level.home.z + 70);
+    if (Math.max(Math.abs(x) - 34, level.home.z - 22 - z) > rng() * 14) ferns.push({ x, z, y: high(x, z) - 0.1, s: 0.3 + rng() * 0.45, turn: rng() * 6 });
+  }
+  const leaf = leafMaterial();
+  palms.forEach((list, i) => g.add(scatter(palmGeometry(5 + i * 11, 8 + i * 1.6), leaf, list)));
+  g.add(scatter(crownGeometry(createRng(3), { fronds: 11, pairs: 11 }), leaf, ferns, false));
+  // The headland: an old lava flow run out to sea, green on top, and a red-roofed lighthouse looking out at the wave.
+  const shape = { w: 190, h: 44, d: 300, flutes: 0.38, ribs: 9, sharp: 0.5 }, cliff = mountains(rng, [{ x: 172, y: -3, z: level.surf.to - 40, turn: 0, ...shape }], mountainMaterial('jungle'));
+  cliff.receiveShadow = true;
+  g.add(cliff);
   const tower = new THREE.Group();
   tower.add(new THREE.Mesh(new THREE.CylinderGeometry(1.6, 2.1, 12, 18), new THREE.MeshStandardMaterial({ color: '#f1ece2', roughness: 0.6 })));
   const roof = new THREE.Mesh(new THREE.ConeGeometry(2.1, 2.6, 18), new THREE.MeshStandardMaterial({ color: '#c0352b', roughness: 0.5 }));
@@ -468,7 +488,7 @@ function createBeach(level) {
   const lamp = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 1.6, 14), new THREE.MeshBasicMaterial({ color: '#ffe9a8' }));
   lamp.position.y = 6.4;
   tower.add(roof, lamp);
-  tower.position.set(80, 41.5, level.surf.to - 10);
+  tower.position.set(150, 40, level.surf.to - 30);
   g.add(tower);
   return g;
 }
@@ -480,33 +500,44 @@ const profile = (level, z) => {
   return lerp(h0, h1, smoothstep(z, z0, z1));
 };
 
+/** The island: steep green mountains, cut into ribs by the rain, that he sees from far out and rides in to; with an old crater at one end. */
+function createIsland(level) {
+  const rng = createRng(41), z = level.home.z, list = [];
+  for (const [x, back, h, w, d, gap] of [[-60, 420, 400, 1500, 300, 44], [430, 300, 260, 900, 230, 34], [-420, 270, 230, 760, 200, 30], [60, 170, 95, 620, 130, 26]])
+    list.push({ range: true, x, y: -4, z: z - back, h, w, d, gap, turn: 0 });
+  // The old crater, out at the point.
+  list.push({ x: -470, y: -4, z: z - 60, h: 95, w: 420, d: 300, turn: 0, flutes: 0.42, ribs: 15, sharp: 0.62, around: 130, up: 22 });
+  return new Island(mountains(rng, list, mountainMaterial('jungle', { haze: '#a4d4ea', fade: 0.26 })), V(0, 0, z - 330));
+}
+
 export function createSurf(scene, source) {
   const level = buildWorld(source);
   const root = new THREE.Group();
   scene.add(root);
-  const uniforms = { ...shared, uBreak: { value: 0 }, uSize: { value: 0 }, uFog: { value: FOG } };
-  const dome = createDome(), face = new Face(level, uniforms), lip = new Lip(level, uniforms), shards = new Shards(), trail = new Trail(level);
-  const look = { flat: true, snowLine: 0.4 }, ice = iceMaterial(look), rng = createRng(29);
-  root.add(dome, face.mesh, face.sea, lip.mesh, trail.mesh, shards.mesh, createBeach(level));
-  // The ice floe he starts on, rocking on the swell before the wave comes.
-  const floe = new THREE.Mesh(bergGeometry(rng, 18, 1.4, 26, 0.92), ice);
-  floe.position.set(0, SEA - 1.3, 2);
-  floe.receiveShadow = true;
+  const uniforms = { ...shared, uBreak: { value: 0 }, uSize: { value: 0 }, uBeach: { value: level.surf.to }, uFog: { value: FOG } };
+  const dome = createDome(), face = new Face(level, uniforms), lip = new Lip(level, uniforms), shards = new Shards(340, { color: '#a07a4e', roughness: 0.9 }), trail = new Trail(level);
+  const look = woodMaterial, ice = woodMaterial(), rng = createRng(29), island = createIsland(level);
+  root.add(dome, face.mesh, face.sea, lip.mesh, trail.mesh, shards.mesh, createBeach(level), island.mesh);
+  // The sandbar he starts on, with a couple of palms, before the wave comes.
+  const floe = new THREE.Group(), bar = new THREE.Mesh(sandbarGeometry(9, 14), sandMaterial()), leaf = leafMaterial();
+  bar.receiveShadow = true;
+  floe.add(bar, scatter(palmGeometry(5, 7.5), leaf, [{ x: -6.2, y: -0.1, z: -4, s: 1, turn: 2.6 }, { x: -7, y: -0.1, z: -1.6, s: 0.72, turn: 4 }, { x: 6.8, y: -0.1, z: -5.5, s: 0.85, turn: 0.3 }]));
+  floe.position.set(0, SEA + 0.02, 1);
   root.add(floe);
 
-  // Lumps of sea ice riding the face.
+  // Driftwood riding the face.
   const blocks = new Map();
   for (const o of level.obstacles) {
-    const m = new THREE.Mesh(bergGeometry(rng, o.r * 2.2, o.r * 1.6, o.r * 2, 0.6), ice);
+    const m = new THREE.Mesh(driftwood(rng, o.r), ice);
     m.castShadow = true;
     root.add(m);
     blocks.set(o.id, { mesh: m, x: o.x, z: o.z, shake: 0, hp: o.maxHp });
   }
-  const den = createDen(level.home, profile(level, level.home.z));
+  const den = createHut(level.home, profile(level, level.home.z));
   root.add(den);
 
-  root.add(new THREE.HemisphereLight('#cfe4f2', '#2c5560', 1.2));
-  const sun = new THREE.DirectionalLight('#fff0d6', 2.6);
+  root.add(new THREE.HemisphereLight('#d3eef8', '#5b8f78', 1.3));
+  const sun = new THREE.DirectionalLight('#ffedc8', 3.1);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
   Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 120 });
@@ -515,7 +546,7 @@ export function createSurf(scene, source) {
   const fill = new THREE.DirectionalLight('#9fd8e8', 1.1);
   root.add(sun, sun.target, fill, fill.target);
 
-  const gates = level.encounters.map((e, i) => new Gate(e.gateZ, level.halfWidth, 120 + i));
+  const gates = level.encounters.map((e, i) => new Gate(e.gateZ, level.halfWidth, 120 + i, { post: bamboo, material: woodMaterial() }));
   gates.forEach((g) => {
     g.group.position.y = profile(level, g.z) - 0.6;
     root.add(g.group);
@@ -523,8 +554,8 @@ export function createSurf(scene, source) {
   const o = V(), cam = V();
   let clock = 0;
   return {
-    root, gates, shards, ice, blocks, fog: DENSITY, fogColor: FOG, surf: true, above: [dome, face.mesh, face.sea, lip.mesh, trail.mesh, floe],
-    warmIce: () => new THREE.Mesh(blocks.values().next().value.mesh.geometry, iceMaterial(look)),
+    root, gates, shards, ice, blocks, fog: DENSITY, fogColor: FOG, surf: true, above: [dome, face.mesh, face.sea, lip.mesh, trail.mesh, floe, island.mesh],
+    warmIce: () => new THREE.Mesh(blocks.values().next().value.mesh.geometry, woodMaterial()),
     syncIce(world, dt) {
       clock += dt;
       syncBlocks(world, blocks, ice, dt, look);
@@ -535,7 +566,6 @@ export function createSurf(scene, source) {
         // Tipped with the face.
         b.mesh.rotation.x = Math.atan(waterHeight(level, b.x, b.z + 1) - waterHeight(level, b.x, b.z - 1)) * 0.5;
       }
-      floe.position.y = SEA - 1.3 + Math.sin(clock * 0.8) * 0.06;
       shards.update(dt, world);
     },
     /** The wave rolls in where the sim has it; where it's breaking is the sim's avalanche, which is what the break is. */
@@ -556,6 +586,7 @@ export function createSurf(scene, source) {
       shared.uTime.value += dt;
       dome.position.copy(camera.position);
       cam.copy(camera.position);
+      island.update(cam);
       sun.position.copy(focus).add(o.copy(SUN).multiplyScalar(60));
       sun.target.position.copy(focus);
       fill.position.copy(focus).add(o.set(-20, 12, 16));

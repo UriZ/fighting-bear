@@ -432,7 +432,7 @@ export function moonSky({ stage = 'pad', t = 0, up = 0, z = 0 } = {}) {
     const k = step(t, 0, 2.6), rise = step(t, 3.6, MOON.swing);
     return { earthSky: 0, dark: step(t, 0.6, 2) * (1 - step(t, 4, 6.4)), earth: { el: lerp(-0.34, 0.2, rise), az: 0.3, size: 0.13, show: t > 1 ? 1 : 0 }, moon: { el: lerp(-0.16, -1.24, k), az: 0.05, size: lerp(0.665, 1.16, k), show: 1 } };
   }
-  return { earthSky: 0, dark: 0, earth: { el: 0.3, az: -0.34, size: 0.125, show: 1 }, moon: none2 };
+  return { earthSky: 0, dark: 0, earth: { el: 0.225, az: -0.34, size: 0.125, show: 1 }, moon: none2 };
 }
 
 export function createMoon(scene, source) {
@@ -508,6 +508,10 @@ export function createMoon(scene, source) {
       place(earth.mesh, s.earth, 640);
       place(moon.mesh, s.moon, 600);
       earth.mesh.rotation.y += dt * 0.012;
+      // Far off it's a whole round world, and lit nearly full, so that nothing of it is lost in the dark.
+      earth.uniforms.uRound.value = s.earth.size < 0.35 ? 1 : 0;
+      if (onMoon) earth.uniforms.uSun.value.copy(MOONSUN).multiplyScalar(0.62).addScaledVector(o.copy(earth.mesh.position).normalize(), -1).normalize();
+      else earth.uniforms.uSun.value.copy(MOONSUN);
       // Round behind the Moon the sun is on the other side of it.
       moon.uniforms.uSun.value.copy(MOONSUN).lerp(o.set(-0.1, -0.35, -1).normalize(), s.dark).normalize();
       if (stage === 'swing') moon.uniforms.uSun.value.set(lerp(0.78, 0.25, s.dark), lerp(0.4, -0.5, s.dark), lerp(0.3, -1, step(this.view.t, 0, 3))).normalize();

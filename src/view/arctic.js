@@ -25,8 +25,8 @@ const HOT = { c: RED, e: 1 };
 const CORE = { c: ORANGE, e: -1 };
 
 /** One material for metal, ivory, rubber and lamps, so each prop is one draw call. */
-export function hardMaterial({ hot = 3, core = 3, frost = 0.22 } = {}, flash = { value: 0 }) {
-  const uniforms = { uFlash: flash, uHot: { value: hot }, uCore: { value: core }, uFrost: { value: frost }, uGhost: { value: 0 }, uNoise: shared.uNoise };
+export function hardMaterial({ hot = 3, core = 3, frost = 0.22, rime = '#9ebddb' } = {}, flash = { value: 0 }) {
+  const uniforms = { uFlash: flash, uHot: { value: hot }, uCore: { value: core }, uFrost: { value: frost }, uGhost: { value: 0 }, uRime: { value: new THREE.Color().setStyle(rime, THREE.LinearSRGBColorSpace) }, uNoise: shared.uNoise };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
@@ -35,7 +35,7 @@ export function hardMaterial({ hot = 3, core = 3, frost = 0.22 } = {}, flash = {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; vRest = position; vRestN = normal;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uFlash, uHot, uCore, uFrost, uGhost; uniform sampler2D uNoise; varying vec3 vMat, vRest, vRestN;`)
+        uniform float uFlash, uHot, uCore, uFrost, uGhost; uniform vec3 uRime; uniform sampler2D uNoise; varying vec3 vMat, vRest, vRestN;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 an = abs(vRestN);
         vec2 q = an.y > max(an.x, an.z) ? vRest.xz : an.x > an.z ? vRest.zy : vRest.xy;
@@ -46,7 +46,7 @@ export function hardMaterial({ hot = 3, core = 3, frost = 0.22 } = {}, flash = {
         float rime = smoothstep(0.45, 0.95, vRestN.y * 0.6 + grime * 0.7) * uFrost * vMat.x * (1.0 - lamp);
         diffuseColor.rgb *= mix(1.0, 0.5 + 0.95 * grime, vMat.x) * (1.0 - lamp);
         diffuseColor.rgb += scratch * 0.2 * vMat.x;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.76, 0.86), rime);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, uRime, rime);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.y + (grime - 0.5) * 0.3 * vMat.x + rime * 0.5, 0.06, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.x * (1.0 - rime);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * (vMat.z > 0.0 ? vMat.z * uHot : -vMat.z * uCore);')
@@ -963,17 +963,25 @@ function megaGeometry() {
   k.add(0, box(0.13, 0.22, 0.17), STEEL, [0, 0.045, -0.35], [-0.12, 0, 0]);
   k.add(0, box(0.14, 0.25, 0.04), { c: '#0c0d11', r: 0.75 }, [0, 0.033, -0.445], [-0.12, 0, 0]);
   k.pair('', box(0.01, 0.1, 0.03), PINK, [0.068, 0.05, -0.35], [0.4, 0, 0]);
-  // Finned barrel, a hot core glowing between the fins.
-  const B = 0.11;
-  k.add(0, cyl(0.052, 0.052, 0.5, 12), AMBER, [0, B, 0.66], [H, 0, 0]);
-  for (let i = 0; i < 9; i++) k.add(0, cyl(0.1 - i * 0.0025, 0.1 - i * 0.0025, 0.024, 14), i % 2 ? STEEL : DARK, [0, B, 0.46 + i * 0.052], [H, 0, 0]);
-  for (const a of [0.6, 2.54]) k.add(0, box(0.03, 0.03, 0.46), STEEL, [Math.cos(a) * 0.09, B + Math.sin(a) * 0.09, 0.67], [0, 0, a]);
-  k.add(0, box(0.1, 0.05, 0.36), DARK, [0, 0.015, 0.66]);
-  k.add(0, cyl(0.045, 0.05, 0.14, 12), DARK, [0, B, 0.96], [H, 0, 0]);
-  k.add(0, cyl(0.085, 0.07, 0.11, 10, true), STEEL, [0, B, 1.0], [H, 0, 0]);
-  k.add(0, ring(0.077, 0.016, 18, 6), AMBER, [0, B, 1.05]);
-  k.add(0, cyl(0.06, 0.06, 0.01, 12), PINK, [0, B, 1.03], [H, 0, 0]);
-  k.add(0, box(0.02, 0.07, 0.03), DARK, [0, B + 0.11, 0.97]);
+  // Five barrels in a ring, which whirl; a hot core glows between them. A cage and a great flared muzzle hold them.
+  const B = 0.13, six = new Kit();
+  six.add(0, cyl(0.045, 0.045, 0.66, 12), AMBER, [0, 0, 0.33], [H, 0, 0]);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2, x = Math.cos(a) * 0.092, y = Math.sin(a) * 0.092;
+    six.add(0, cyl(0.036, 0.036, 0.76, 10), i % 2 ? STEEL : DARK, [x, y, 0.38], [H, 0, 0]);
+    six.add(0, cyl(0.045, 0.045, 0.07, 10), STEEL, [x, y, 0.74], [H, 0, 0]).add(0, cyl(0.024, 0.024, 0.012, 8), PINK, [x, y, 0.777], [H, 0, 0]);
+    for (let j = 0; j < 4; j++) six.add(0, cyl(0.042, 0.042, 0.018, 10), AMBER, [x, y, 0.14 + j * 0.13], [H, 0, 0]);
+  }
+  for (const z of [0.06, 0.34, 0.64]) six.add(0, cyl(0.145, 0.145, 0.035, 20), DARK, [0, 0, z], [H, 0, 0]).add(0, ring(0.145, 0.012, 24, 6), STEEL, [0, 0, z]);
+  k.add(0, cyl(0.16, 0.13, 0.16, 18), STEEL, [0, B, 0.42], [H, 0, 0]).add(0, ring(0.165, 0.02, 26, 6), AMBER, [0, B, 0.5]);
+  for (const a of [0.78, 2.36, 3.93, 5.5]) k.add(0, box(0.032, 0.05, 0.62), a > 3 ? DARK : STEEL, [Math.cos(a) * 0.185, B + Math.sin(a) * 0.185, 0.78], [0, 0, a - H]);
+  k.add(0, ring(0.19, 0.026, 28, 8), STEEL, [0, B, 0.76]).add(0, ring(0.196, 0.034, 28, 8), DARK, [0, B, 1.1]).add(0, ring(0.2, 0.014, 28, 6), AMBER, [0, B, 1.14]);
+  k.add(0, box(0.12, 0.06, 0.4), DARK, [0, -0.075, 0.66]);
+  // Power coils on its back, a scope, and a fat cable from the drum to the breech.
+  for (let i = 0; i < 4; i++) k.add(0, ring(0.075, 0.02, 18, 6), i % 2 ? PINK : AMBER, [0, 0.29, 0.02 + i * 0.075]);
+  k.add(0, cyl(0.055, 0.055, 0.36, 12), DARK, [0, 0.29, 0.13], [H, 0, 0]);
+  k.pair('', new THREE.TorusGeometry(0.12, 0.022, 6, 14, Math.PI), DARK, [0.1, 0, 0.12], [0, H, 0]);
+  k.pair('', box(0.02, 0.13, 0.32), STEEL, [0.112, 0.12, 0.1]);
   // Drum magazine: turns about the barrel axis, cells showing at its rim and face.
   const d = new Kit();
   d.add(0, cyl(0.2, 0.2, 0.17, 20), STEEL, [0, 0, 0], [H, 0, 0]);
@@ -986,7 +994,7 @@ function megaGeometry() {
     d.add(0, cyl(0.034, 0.034, 0.222, 8), i % 2 ? PINK : AMBER, [Math.cos(a) * 0.138, Math.sin(a) * 0.138, 0], [H, 0, 0]);
     d.add(0, box(0.05, 0.045, 0.11), i % 2 ? AMBER : DARK, [Math.cos(a + 0.39) * 0.19, Math.sin(a + 0.39) * 0.19, 0], [0, 0, a + 0.39]);
   }
-  return { body: k.build(), spin: d.build(), at: [0, -0.15, 0.36], muzzle: [0, B, 1.06], fore: FORE };
+  return { body: k.build(), spin: d.build(), at: [0, -0.15, 0.36], barrels: six.build(), from: [0, B, 0.38], muzzle: [0, B, 1.2], fore: FORE };
 }
 
 function freezeGeometry() {
@@ -1069,11 +1077,11 @@ function icicleGeometry() {
  * userData: grips {R, L}, muzzle, spin (turn it about Z), uniforms {uHot, uCore} for the glow.
  */
 const GUNS = {
-  mega: [megaGeometry, { hot: 2.4, core: 1.9, frost: 0.15 }],
+  mega: [megaGeometry, { hot: 2.6, core: 2, frost: 0.1 }],
   freeze: [freezeGeometry, { hot: 1.5, core: 2.4, frost: 0.9 }],
   icicle: [icicleGeometry, { hot: 1.5, core: 1.5, frost: 1 }],
 };
-const SIZE = { icicle: 1.75 };
+const SIZE = { icicle: 1.75, mega: 1.38 };
 export function createGun(kind) {
   const [make, lamps] = GUNS[kind];
   const geo = once(`gun-${kind}`, make);
@@ -1083,8 +1091,15 @@ export function createGun(kind) {
   spin.userData.keep = true;
   add(geo.spin, spin);
   g.add(spin);
+  if (geo.barrels) {
+    const barrels = (g.userData.barrels = new THREE.Object3D());
+    barrels.position.set(...geo.from);
+    barrels.userData.keep = true;
+    add(geo.barrels, barrels);
+    g.add(barrels);
+  }
   Object.assign(g.userData, { spin, muzzle: V(...geo.muzzle), grips: { R: V(0, -0.08, -0.01), L: V(...geo.fore) } });
-  // The icicle gun is a big brute of a thing. Grip and muzzle grow with it, as the bear reads them from here.
+  // Some are big brutes of things. Grip and muzzle grow with it, as the bear reads them from here.
   const big = SIZE[kind] ?? 1;
   if (big !== 1) {
     g.scale.setScalar(big);

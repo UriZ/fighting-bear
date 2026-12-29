@@ -129,12 +129,24 @@ export function createDome(sun = SUN) {
 
 /** A planet, lit by the sun, with a glowing rim of air. `kind` 0 Earth, 1 Moon, 2 Mars. */
 export function createPlanet(kind, sun = SUN) {
-  const uniforms = { ...shared, uSun: { value: sun }, uKind: { value: kind }, uShow: { value: 1 } };
+  const uniforms = { ...shared, uSun: { value: sun }, uKind: { value: kind }, uShow: { value: 1 }, uRound: { value: 0 } };
   const m = new THREE.ShaderMaterial({
     fog: false, transparent: true, depthWrite: false, uniforms,
-    vertexShader: /* glsl */ `varying vec3 vN, vW, vL;
-      void main() { vL = normalize(position); vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: /* glsl */ `varying vec3 vN, vW, vL; uniform float uTime, uKind, uShow; uniform vec3 uSun; ${NOISE}
+    vertexShader: /* glsl */ `varying vec3 vN, vW, vL; uniform float uRound;
+      void main() {
+        vL = normalize(position); vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+        // A lens pulls a ball near the edge of the picture into an egg. With uRound it's drawn as if it were in the middle, then
+        // moved to its place, so it's a circle wherever it is.
+        vec3 mid = (viewMatrix * vec4(modelMatrix[3].xyz, 1.0)).xyz;
+        if (uRound > 0.5 && mid.z < -0.1 * length(mid)) {
+          vec3 d = normalize(mid), a = vec3(d.y, -d.x, 0.0); float c = -d.z;
+          vec3 o = mat3(viewMatrix) * (w.xyz - modelMatrix[3].xyz);
+          o = o * c + cross(a, o) * -1.0 + a * dot(a, o) / (1.0 + c);
+          vec4 at = projectionMatrix * vec4(mid, 1.0), q = projectionMatrix * vec4(o + vec3(0.0, 0.0, -length(mid)), 1.0);
+          gl_Position = vec4((q.xy / q.w + at.xy / at.w) * q.w, q.zw);
+        }
+      }`,
+    fragmentShader: /* glsl */ `varying vec3 vN, vW, vL; uniform float uTime, uKind, uShow, uRound; uniform vec3 uSun; ${NOISE}
       float tri(vec3 d, float s) { vec3 w = pow(abs(d), vec3(4.0)); w /= w.x + w.y + w.z; return fbm(d.yz * s) * w.x + fbm(d.xz * s + 3.1) * w.y + fbm(d.xy * s + 7.3) * w.z; }
       void main() {
         vec3 n = normalize(vN), v = normalize(cameraPosition - vW), l = vL;
@@ -147,6 +159,15 @@ export function createPlanet(kind, sun = SUN) {
           col = mix(col, mix(vec3(0.16, 0.3, 0.1), vec3(0.45, 0.36, 0.2), tri(l, 7.0)), land);
           col = mix(col, vec3(0.92, 0.96, 1.0), smoothstep(0.62, 0.72, abs(l.y) + 0.06 * tri(l, 8.0)));
           float cl = smoothstep(0.52, 0.78, tri(l + vec3(uTime * 0.004, 0.0, 0.0), 4.0) * 0.7 + tri(l, 12.0) * 0.4);
+          if (uRound > 0.5) {
+            // Seen whole: finer coasts, small ice caps, and weather drawn out in curling bands.
+            float hi = tri(l, 5.0) * 0.32 + tri(l, 15.0) * 0.16; land = smoothstep(0.7, 0.735, tri(l, 1.7) + hi - 0.02);
+            col = mix(vec3(0.012, 0.075, 0.27), vec3(0.03, 0.26, 0.46), smoothstep(0.6, 0.71, tri(l, 1.7) + hi));
+            col = mix(col, mix(vec3(0.1, 0.24, 0.07), vec3(0.5, 0.38, 0.2), smoothstep(0.4, 0.62, tri(l, 4.0) + 0.25 * (0.4 - abs(l.y)))), land);
+            col = mix(col, vec3(0.93, 0.97, 1.0), smoothstep(0.9, 0.93, abs(l.y) + 0.07 * (tri(l, 9.0) - 0.5)));
+            vec3 q = l + 0.16 * vec3(tri(l, 3.0), 0.0, tri(l + 4.0, 3.0)) + vec3(uTime * 0.003, 0.0, 0.0);
+            cl = smoothstep(0.5, 0.74, tri(q * vec3(1.0, 2.3, 1.0), 3.2) * 0.72 + tri(q, 14.0) * 0.32) * 0.95;
+          }
           col = mix(col, vec3(1.0), cl * 0.9);
           air = vec3(0.3, 0.6, 1.0);
           night = land * (1.0 - cl) * smoothstep(0.55, 0.75, tri(l, 30.0)) * 1.4;
@@ -166,7 +187,9 @@ export function createPlanet(kind, sun = SUN) {
         }
         vec3 c = col * (0.03 + 1.05 * lit) + vec3(1.0, 0.8, 0.45) * night * (1.0 - lit);
         c += air * rim * (0.25 + 1.4 * smoothstep(-0.3, 0.4, sun));
-        gl_FragColor = vec4(c, uShow);
+        // The very edge fades over a pixel, so it's a clean line.
+        float edge = dot(n, v);
+        gl_FragColor = vec4(c, uShow * (uRound > 0.5 ? smoothstep(0.0, max(0.03, fwidth(edge)), edge) : 1.0));
       }`,
   });
   const p = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), m);

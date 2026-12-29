@@ -973,6 +973,14 @@ export class BearView {
       this.holder.updateMatrix();
       if (this.gun.userData.launcher) this.poseLoad(o.load ?? 1);
       else if (o.fire) this.gun.userData.spin.rotation.z += dt * 26;
+      const { barrels, uniforms } = this.gun.userData;
+      if (barrels) {
+        // The barrels take a moment to run down, and glow hotter the faster they go.
+        const u = barrels.userData;
+        u.rev = damp(u.rev ?? 0, o.fire ? 1 : 0, o.fire ? 9 : 2.2, dt);
+        barrels.rotation.z -= dt * 34 * u.rev;
+        uniforms.uHot.value = (u.hot ??= uniforms.uHot.value) * (1 + u.rev * 0.9);
+      }
       this.gun.visible = sw < 0.6 || s.fireR > 0.3;
       if (this.gun.userData.sword) this.poseSword(o, dt, breathe, sw);
     }

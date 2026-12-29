@@ -11,6 +11,8 @@ import { Flare, Plume } from './flames.js';
 import { CABIN, LANDER_FLOOR, WHEEL, createBubble, createBuggy, createLander, createMoonRocket, createPack, createShip } from './moonships.js';
 import { MOONDUST } from './moonworld.js';
 import { shared } from './materials.js';
+import { MoonDust, caked, kicked } from './moondust.js';
+import { Dash, readings } from './dash.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const { damp, clamp, lerp, smoothstep: step } = THREE.MathUtils;
@@ -33,7 +35,9 @@ export class MoonTrip {
     this.rocket = createMoonRocket();
     this.ship = createShip();
     this.lander = createLander();
-    this.buggy = createBuggy();
+    this.dash = new Dash();
+    this.buggy = createBuggy(this.dash.material);
+    this.dust = new MoonDust(root, view.puffs.mat.uniforms.uScale);
     root.add(this.rocket, this.ship, this.lander, this.buggy);
     this.flame = new Plume({ core: '#fff6dc', body: '#ffb45a', edge: '#ff5a1a' });
     this.flame2 = new Plume({ core: '#ffffff', body: '#8ab8ff', edge: '#ffb070' });
@@ -82,6 +86,9 @@ export class MoonTrip {
     for (const o of [this.flame, this.flame2, this.flare, ...this.jets]) o.mesh.visible = false;
     this.light.intensity = this.lamp.intensity = 0;
     this.left = this.camDir = this.high = null;
+    this.dust.clear();
+    this.driven = this.afoot = 0;
+    this.buggy.userData.dusty(0);
   }
 
   // ── Every frame ─────────────────────────────────────────────────────────
@@ -129,6 +136,22 @@ export class MoonTrip {
       r.group.scale.setScalar(next ? 1 + 0.03 * Math.sin(t * 9) : 1);
     });
     this.foes(sim, dt, t);
+    // Dust round his feet as he goes, and hanging in the air about him.
+    const { dust } = this;
+    dust.motes.visible = stage === 'moon';
+    if (here && !p.buggy && p.grounded && sim.phase === 'playing') {
+      this.afoot += Math.hypot(p.vx, p.vz) * dt;
+      if (this.afoot > 1.1) {
+        this.afoot = 0;
+        this.side = -(this.side ?? 1);
+        dust.paw(V(p.x + this.side * 0.35 * Math.cos(p.yaw), p.y + 0.08, p.z - this.side * 0.35 * Math.sin(p.yaw)), p.vx, p.vz);
+      }
+    }
+    dust.update(dt, view.stage.camera.position, stage === 'moon' ? landHeight(L, view.stage.camera.position.x, view.stage.camera.position.z) : 0);
+    if (buggy.visible) {
+      buggy.userData.alive(t);
+      this.dash.update(dt, t, p.buggy ? () => readings(sim, landHeight(L, p.x, p.z)) : null);
+    }
   }
   /** The whole rocket, `up` metres off the pad. */
   stand(x, y, z, up) {
@@ -312,11 +335,7 @@ export class MoonTrip {
   }
   /** Dust driven out flat over the ground from under an engine: with no air it goes in straight lines and never billows. */
   blow(x, y, z, k, dt) {
-    const { puffs } = this.view;
-    for (let i = 0; i < 9; i++) if (Math.random() < k * dt * 75) {
-      const a = Math.random() * TAU, d = V(Math.sin(a), 0.07, Math.cos(a));
-      puffs.burst(V(x + d.x * 1.3, y + 0.15, z + d.z * 1.3), 1, { wet: Math.random() < 0.5, color: MOONDUST, speed: 17 * (0.5 + k), cone: 0.05, dir: d, up: 0.6, size: 0.42, life: 1.4, gravity: 1.6, drag: 0.15, alpha: 0.55, grow: 3 });
-    }
+    this.dust.blast(x, y, z, k, dt);
   }
 
   // ── Driving ─────────────────────────────────────────────────────────────
@@ -367,6 +386,9 @@ export class MoonTrip {
     for (let i = 0; i < f.count; i++) f.setZ(i, Math.sin(f.getX(i) * 6 - t * 13) * flap * f.getX(i));
     f.needsUpdate = true;
     u.dish.rotation.y = -(p.heading - Math.PI) * 0.8;
+    // The further she goes the greyer she gets.
+    if (p.grounded) this.driven += speed * dt;
+    u.dusty(caked(this.driven));
     const fast = p.boost > 0 ? 1 : 0;
     this.fast = damp(this.fast ?? 0, fast, 9, dt);
     this.jets.forEach((j, i) => {
@@ -391,18 +413,11 @@ export class MoonTrip {
   }
   /** What a wheel throws up. No air to hold it: every grain goes up in its own arc and comes down again. */
   spray(at, w, p, speed, dt) {
-    const k = Math.min(1, speed / 24) * (w.z < 0 ? 1 : 0.35) + Math.abs(p.slip ?? 0) * 0.08 + (p.boost > 0 ? 0.6 : 0);
-    if (Math.random() > dt * 62 * k) return;
-    const back = V(-p.vx, 0, -p.vz).multiplyScalar(0.5 / (speed || 1));
-    this.view.puffs.burst(at, 2, { wet: true, color: MOONDUST, speed: 3 + speed * 0.12, cone: 0.35, dir: back.setY(0.55), up: 2.4 + speed * 0.09, size: 0.15, life: 1.9, gravity: MOON.gravity, drag: 0, alpha: 0.9, spread: 0.12 });
+    this.dust.wheel(at, p.vx, p.vz, kicked({ speed, slip: p.slip ?? 0, boost: p.boost, rear: w.z < 0 }), dt);
   }
   /** A ring of dust jumping off the ground. */
   thud(x, z, k) {
-    const { view } = this, y = landHeight(view.world, x, z);
-    for (let i = 0; i < 22 * k; i++) {
-      const a = Math.random() * TAU, d = V(Math.sin(a), 0.5, Math.cos(a));
-      view.puffs.burst(V(x + d.x, y + 0.1, z + d.z), 2, { wet: true, color: MOONDUST, speed: 5 * k, cone: 0.2, dir: d, up: 2.5 * k, size: 0.17, life: 2, gravity: MOON.gravity, drag: 0, alpha: 0.9 });
-    }
+    this.dust.crown(x, landHeight(this.view.world, x, z), z, k);
   }
 
   // ── The Moon people's doings ────────────────────────────────────────────

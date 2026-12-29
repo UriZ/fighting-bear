@@ -107,7 +107,7 @@ export class Sim {
       x, z, y: surfaceAt(this.level, x, z).height, vx: 0, vy: 0, vz: 0, yaw: Math.PI,
       radius: PLAYER.radius, hp: PLAYER.hp, heat: 0, overheated: false, firing: false, beamEnd: null,
       blastCd: 0, clawCd: 0, clawT: 0, roarCd: 0, dashCd: 0, dashT: 0, dashX: 0, dashZ: 0, invuln: 1,
-      grounded: true, swimming: false, shotT: 0, riding: false,
+      grounded: true, swimming: false, shotT: 0, shots: 0, riding: false,
       beltCd: 0, beltT: 0,
       ammo: MISSILE.salvo, reload: 0, salvo: false, launchT: 0, trigger: null,
       loadT: 0, lob: 0,
@@ -539,6 +539,21 @@ export class Sim {
     this.emit('shot', { x: x + dz * spray * d, y: y + (this.rng() - 0.5) * 0.5, z: z - dx * spray * d, id: e?.id ?? 0, block: ice.block && !e ? ice.block.id : 0 });
     if (e) this.damage(e, w.damage, { kx: dx * w.knock, kz: dz * w.knock, beam: true });
     else if (ice.block) this.damageBlock(ice.block, w.damage);
+    p.shots = (p.shots + 1) % w.slug.every;
+    if (!p.shots) this.megaSlug(w.slug, dx, dz, e, e ? null : ice.block);
+  }
+  /** The tenth round: a great slug of plasma that bursts on whatever it meets, and throws back everyone near. */
+  megaSlug(slug, dx, dz, hit, block) {
+    const { x, y, z } = this.player.beamEnd;
+    this.emit('slug', { x, y, z, id: hit?.id ?? 0, block: block?.id ?? 0 });
+    for (const e of [...this.enemies]) {
+      if (e === hit || !targetable(e) || Math.abs(e.y + e.def.center - y) > slug.splash + e.r) continue;
+      if (bodyDist(e, x, z) - e.r > slug.splash) continue;
+      const ex = e.x - x, ez = e.z - z, n = Math.hypot(ex, ez) || 1;
+      this.damage(e, slug.near, { kx: (ex / n) * slug.knock, kz: (ez / n) * slug.knock });
+    }
+    if (hit && this.enemies.includes(hit)) this.damage(hit, slug.damage, { kx: dx * slug.knock, kz: dz * slug.knock, beam: true });
+    else if (block && this.level.obstacles.includes(block)) this.damageBlock(block, slug.block);
   }
 
   /** The ice ray goes through several enemies, chilling them all. */

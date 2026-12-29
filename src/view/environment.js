@@ -113,8 +113,23 @@ const CRACKS = /* glsl */ `
     return o;
   }`;
 
-/** `ground` ice can crack and open up; other ice shows fractures from `material.damage`. */
-export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = false, lava = false } = {}) {
+/**
+ * Snow underfoot, by how it lies: `snowLie` is its height in deep soft pillows, drifts the wind has drawn out, and
+ * grains; and `glitter` is the crystals on top, each one facing its own way, so they wink on and off as you go by.
+ */
+const POWDER = /* glsl */ `
+  float snowLie(vec2 p, float near) {
+    vec2 q = p + (fbm0(p * 0.12) - 0.5) * 5.0;
+    float drift = fbm0(vec2(q.x * 0.32, q.y * 0.9) + 3.0), ruffle = 1.0 - abs(fbm0(q * vec2(0.9, 3.1) + 8.0) * 2.0 - 1.0);
+    return fbm0(p * 0.34) * 0.95 + drift * 0.26 + ruffle * 0.045 * smoothstep(0.45, 0.62, fbm0(p * 0.16 + 5.0)) + (noise(p * 9.0) * 0.012 + noise(p * 27.0) * 0.006) * near;
+  }
+  float glitter(vec2 p, float size, vec3 eye) {
+    vec2 i = floor(p * size), f = fract(p * size) - 0.5;
+    vec3 n = vec3(hashS(i), hashS(i + 17.0), hashS(i + 43.0)) - 0.5;
+    return step(0.92, hashS(i + 71.0)) * smoothstep(0.42, 0.1, length(f)) * pow(max(sin(dot(n, eye) * 46.0 + n.x * 60.0), 0.0), 14.0);
+  }`;
+/** `ground` ice can crack and open up; other ice shows fractures from `material.damage`. `powder` lies deep and soft on it. */
+export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = false, lava = false, powder = ground && !lava } = {}) {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, flatShading: flat });
   m.damage = { value: 0 };
   m.onBeforeCompile = (s) => {
@@ -124,7 +139,7 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vW = (modelMatrix * vec4(position, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * normal);`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vWN; uniform float uTime; ${NOISE} ${ground ? HOLES + CRACKS : 'uniform float uDamage;'} ${lava ? LAVA_GLSL : ''}
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vWN; uniform float uTime; ${NOISE} ${ground ? HOLES + CRACKS : 'uniform float uDamage;'} ${lava ? LAVA_GLSL : ''} ${powder ? POWDER : ''}
         vec4 gChisel;
         // Cellular facets: each cell gets its own tilt and tone, like chipped ice.
         vec4 chisel(vec2 p) {
@@ -159,6 +174,10 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
         side = mix(side, pale * 1.05, smoothstep(0.035, 0.0, c1.w) * 0.55 + smoothstep(0.03, 0.0, c2.w) * 0.22);
         side *= 0.85 + 0.3 * facet;
         vec3 top = mix(vec3(0.42, 0.57, 0.76), vec3(0.8, 0.87, 0.94), smoothstep(0.25, 0.6, n1 * 0.65 + n2 * 0.35));
+        ${powder ? `
+        // Clean new snow: nearly white, bluer in the hollows between the pillows.
+        float lie0 = snowLie(vW.xz, 0.0);
+        top = mix(vec3(0.6, 0.72, 0.88), vec3(0.93, 0.96, 0.99), smoothstep(0.42, 0.78, lie0)) * (0.97 + 0.05 * n1);` : ''}
         diffuseColor.rgb = mix(side, top, snow) * ${tint.toFixed(2)};
         ${ground ? `
         vec2 ck = vec2(0.0);
@@ -188,8 +207,12 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
       .replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
         if (snow > 0.02 && length(vViewPosition) < 70.0) { float e = 0.07;
+          ${powder ? `
+          float near = 1.0 - smoothstep(4.0, 16.0, length(vViewPosition)); e = mix(0.22, 0.04, near);
+          float a0 = snowLie(vW.xz, near), ax = snowLie(vW.xz + vec2(e, 0.0), near), az = snowLie(vW.xz + vec2(0.0, e), near);
+          vec3 bump = vec3(a0 - ax, 0.0, a0 - az) / e * 0.62 * snow;` : `
           float a0 = fbm0(vW.xz * vec2(1.1, 2.3)), ax = fbm0((vW.xz + vec2(e, 0.0)) * vec2(1.1, 2.3)), az = fbm0((vW.xz + vec2(0.0, e)) * vec2(1.1, 2.3));
-          vec3 bump = vec3(a0 - ax, 0.0, a0 - az) / e * 0.3 * snow;
+          vec3 bump = vec3(a0 - ax, 0.0, a0 - az) / e * 0.3 * snow;`}
           normal = normalize(normal + (viewMatrix * vec4(bump, 0.0)).xyz); }
         { vec3 tang = normalize(cross(vec3(0.0, 1.0, 0.0), wn + vec3(1e-4, 0.0, 0.0)));
           normal = normalize(normal + (viewMatrix * vec4(tang * gChisel.x + vec3(0.0, gChisel.y, 0.0), 0.0)).xyz * gChisel.z); }`)
@@ -197,12 +220,20 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
         // Light bleeding through the ice near its edges and waterline.
         float thru = pow(max(1.0 - abs(dot(normalize(vViewPosition), normal)), 0.0), 2.0);
         outgoingLight += (1.0 - snow) * ice * (0.1 + 0.28 * thru);
+        ${powder ? `{
+          // Light goes into the snow and comes out again, blue, so its shaded sides are never grey; and it glitters.
+          vec3 eye = normalize(vW - cameraPosition);
+          float lum = dot(outgoingLight, vec3(0.3, 0.5, 0.2));
+          outgoingLight += vec3(0.05, 0.11, 0.21) * snow * (1.0 - smoothstep(0.1, 0.6, lum));
+          float g = glitter(vW.xz, 46.0, eye) * (1.0 - smoothstep(5.0, 15.0, far)) + glitter(vW.xz + 9.0, 17.0, eye) * smoothstep(4.0, 12.0, far) * (1.0 - smoothstep(16.0, 40.0, far));
+          outgoingLight += mix(vec3(0.75, 0.9, 1.0), vec3(1.0, 0.95, 0.85), hashS(floor(vW.xz * 46.0))) * g * snow * (0.25 + lum) * 3.4;
+        }` : ''}
         outgoingLight += spark * pow(0.5 + 0.5 * sin(uTime * 2.5 + hashS(floor(vW.xz * 42.0 + 911.0)) * 900.0), 6.0) * 1.3;
         ${lava ? 'outgoingLight += vec3(1.0, 0.3, 0.05) * (pow(max(lg.x, 0.0), 5.0) * (1.7 + 0.5 * sin(uTime * 1.4 + vW.x * 0.3 + vW.z * 0.2)) + lg.y * lg.y * 0.6);' : ''}
         ${lava && ground ? '// Cracks in the ice show the lava under it, glowing, not dark water.\n        outgoingLight += vec3(1.0, 0.32, 0.04) * (ck.x * (1.6 + 0.4 * sin(uTime * 3.0 + vW.x + vW.z)) + ck.y * 0.25);' : ''}
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `ice${flat}${snowLine}${tint}${ground}${lava}`;
+  m.customProgramCacheKey = () => `ice${flat}${snowLine}${tint}${ground}${lava}${powder}`;
   return m;
 }
 
@@ -262,6 +293,20 @@ function createSlope(level) {
   }
   group.add(createRamps(level), createPipeLights(level));
   return group;
+}
+/** Pines up both banks, deep in snow, standing thicker the further from the course; none where he rides. */
+export function slopeTrees(level) {
+  const rng = createRng(91), out = [];
+  for (let z = 40; z > level.home.z - 60; z -= 1.5)
+    for (const s of [-1, 1]) {
+      // In stands, with gaps between.
+      if (rng() > 0.5 + 0.45 * Math.sin(z * 0.045 + s * 1.7)) continue;
+      const u = 19.5 + rng() ** 1.5 * 46, x = courseX(level, z) + s * u;
+      if (Math.hypot(x - level.home.x, z - level.home.z) < 24 || level.obstacles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + 3.5)) continue;
+      const h = 5 + rng() ** 1.3 * 11;
+      out.push({ x, y: snowHeight(level, x, z), z, h, r: 0.07 + h * 0.021, seed: rng() });
+    }
+  return out;
 }
 
 /**
@@ -437,17 +482,21 @@ function createBergs(level) {
     blocks.set(o.id, { mesh: m, x: o.x, z: o.z, shake: 0, hp: o.maxHp });
   }
   // Pure scenery, baked into a few chunks.
-  const far = new THREE.Group();
   if (slope) {
     // Peaks on both sides, following the mountain down.
-    for (let z = 60; z > level.home.z - 260; z -= 34)
+    const list = [];
+    for (let z = 60; z > level.home.z - 300; z -= 46)
       for (const s of [-1, 1]) {
-        const h = 34 + rng() * 62, x = s * (80 + rng() * 80);
-        berg(far, x, snowHeight(level, x, z) - 12, z + rng() * 20, h * (0.9 + rng() * 0.6), h, h, 0.22 + rng() * 0.25);
+        const h = 46 + rng() * 74, w = h * (1.5 + rng() * 0.7), x = s * (74 + w * 0.32 + rng() * 60);
+        list.push({ x, y: snowHeight(level, s * 90, z) - 16, z: z + rng() * 24, w, h, d: w * (0.8 + rng() * 0.4), flutes: 0.34, ribs: 5 + Math.floor(rng() * 4), sharp: 1.25 });
       }
-    group.add(compact(far));
+    // And whole ranges behind those.
+    for (let z = 0; z > level.home.z - 300; z -= 330)
+      for (const s of [-1, 1]) list.push({ range: true, x: s * 330, y: snowHeight(level, s * 90, z) - 30, z: z - 80, w: 460, h: 190, d: 210, gap: 42, cols: 110, rows: 18, turn: -s * Math.PI / 2 });
+    group.add(mountains(rng, list, mountainMaterial('snow', { haze: `#${FOG.getHexString()}`, fade: 1.3 })));
     return { group, blocks, ice };
   }
+  const far = new THREE.Group();
   for (let i = 0; i < 46; i++) {
     const a = rng() * Math.PI * 2, r = 120 + rng() * 170;
     const h = 8 + rng() * 26;
@@ -605,17 +654,18 @@ export function createSnow({ embers = false } = {}) {
 /** Ice barrier that shatters when an encounter is cleared. */
 export class Gate {
   /** Under water, `roof` hangs a second row from the ice above. */
-  constructor(z, halfWidth, seed, { roof = 0, pull = roof ? 7 : 20 } = {}) {
+  // (`post(rng)` makes each piece of it something other than ice, in `material`.)
+  constructor(z, halfWidth, seed, { roof = 0, pull = roof ? 7 : 20, material = null, post = null } = {}) {
     this.z = z;
     this.group = new THREE.Group();
     this.parts = [];
     const rng = createRng(seed);
-    const mat = iceMaterial({ flat: true, snowLine: 0.72 });
+    const mat = material ?? iceMaterial({ flat: true, snowLine: 0.72 });
     for (let x = -halfWidth - 14; x <= halfWidth + 14; x += 2.1) {
       for (const hang of roof ? [false, true] : [false]) {
-        const m = new THREE.Mesh(bergGeometry(rng, 2.4 + rng(), 4 + rng() * 4.2 + roof * 0.22, 2.2 + rng(), 0.3 + rng() * 0.2), mat);
+        const m = new THREE.Mesh(post ? post(rng) : bergGeometry(rng, 2.4 + rng(), 4 + rng() * 4.2 + roof * 0.22, 2.2 + rng(), 0.3 + rng() * 0.2), mat);
         m.position.set(x + rng(), hang ? roof + 1 : -0.8, z + (rng() - 0.5) * 1.6);
-        m.rotation.set((rng() - 0.5) * 0.35 + (hang ? Math.PI : 0), rng() * 6, (rng() - 0.5) * 0.35);
+        m.rotation.set((rng() - 0.5) * 0.35 + (hang ? Math.PI : 0), post ? (rng() - 0.5) * 0.3 : rng() * 6, (rng() - 0.5) * (post ? 0.12 : 0.35));
         m.castShadow = m.receiveShadow = true;
         m.userData = { v: new THREE.Vector3((rng() - 0.5) * 7, hang ? 0 : 5 + rng() * 8, -3 - rng() * 8), w: rng() * 4 - 2 };
         this.group.add(m);
@@ -746,6 +796,7 @@ export const breakage = {
 };
 
 /** Show which blocks still stand, how cracked they are, and shake those just hit. */
+/** `look` is how the ice is made, or a function that makes whatever else they are. */
 export function syncBlocks(world, blocks, ice, dt, look = { flat: true, snowLine: 0.58 }) {
   const live = new Map(world.obstacles.map((o) => [o.id, o]));
   for (const [id, b] of blocks) {
@@ -756,7 +807,7 @@ export function syncBlocks(world, blocks, ice, dt, look = { flat: true, snowLine
     if (o.hp < b.hp) b.shake = 1;
     b.hp = o.hp;
     // Only damaged blocks get a material of their own.
-    if (damage > 0 && b.mesh.material === ice) b.mesh.material = iceMaterial(look);
+    if (damage > 0 && b.mesh.material === ice) b.mesh.material = typeof look === 'function' ? look() : iceMaterial(look);
     if (b.mesh.material !== ice) b.mesh.material.damage.value = damage;
     b.shake = Math.max(0, b.shake - dt * 5);
     const k = b.shake * (0.015 + 0.05 * damage);
@@ -782,6 +833,8 @@ export function createEnvironment(scene, source) {
   water.visible = !slope;
   if (!slope) mapIce(shore, level, bergs.blocks, bergs.far);
   root.add(sky, snow, water, slope ? createSlope(level) : createTerrain(level), floes, bergs.group, shards.mesh);
+  const pines = slope ? new Pines(slopeTrees(level), { uSunDir: { value: new THREE.Vector3(-0.44, 0.66, 0.61) }, uSunCol: { value: new THREE.Color(0.35, 0.55, 0.8) } }) : null;
+  if (pines) root.add(pines.group);
   const walls = breakage.walls(root);
   const den = createDen(level.home, slope ? snowHeight(level, level.home.x, level.home.z) : 0.6);
   root.add(den);
@@ -838,8 +891,14 @@ export function createEnvironment(scene, source) {
       violet.position.copy(focus).add(_o.set(16, 7, -12));
       violet.target.position.copy(focus);
       gates.forEach((g) => g.update(dt));
+      if (pines) {
+        seeing.uSee.value.copy(focus).y += 1.2;
+        pines.update(dt, camera);
+      }
     },
   };
 }
 const _o = new THREE.Vector3();
+import { mountainMaterial, mountains } from './mountains.js';
+import { Pines, seeing } from './pines.js';
 import { FIRE_FOG, LAVA_GLSL, LavaPools, createFireSky, createVolcanoes, lavaGround } from './fireworld.js';

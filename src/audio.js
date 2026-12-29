@@ -625,7 +625,13 @@ export class Audio {
       case 'deflect': t({ f: 1800, f2: 1500, t: 0.3, g: 0.1, type: 'triangle' }); n({ f: 4200, f2: 1600, t: 0.12, g: 0.22, q: 2 }); break;
       case 'sizzle': n({ f: 5200, f2: 2400, t: 0.5, g: 0.22, q: 0.7, attack: 0.02 }); n({ f: 700, f2: 300, t: 0.3, g: 0.18, q: 1 }); break;
       case 'gun': n({ f: 2200, f2: 500, t: 0.05, g: 0.2 }); t({ f: 120, f2: 45, t: 0.06, g: 0.35, type: 'square', cut: 900 }); break;
-      case 'shot': t({ f: 1500, f2: 190, t: 0.09, g: 0.2, type: 'square', cut: 4200 }); n({ f: 3400, f2: 700, t: 0.07, g: 0.22 }); t({ f: 150, f2: 60, t: 0.07, g: 0.3, type: 'sine' }); break;
+      case 'shot': {
+        // Lower and heavier than a laser: a crack, a chug, and a kick in the chest. No two quite alike.
+        const k = 0.94 + Math.random() * 0.12;
+        t({ f: 1150 * k, f2: 130, t: 0.1, g: 0.19, type: 'square', cut: 3400 }); n({ f: 2900 * k, f2: 420, t: 0.09, g: 0.27 }); t({ f: 128 * k, f2: 40, t: 0.11, g: 0.46, type: 'sine' });
+        break;
+      }
+      case 'slug': t({ f: 210, f2: 28, t: 0.5, g: 0.85, type: 'sine' }); t({ f: 760, f2: 70, t: 0.32, g: 0.26, type: 'sawtooth', cut: 1900 }); n({ f: 2600, f2: 110, t: 0.45, g: 0.6, q: 0.6 }); n({ f: 6200, f2: 1500, t: 0.1, g: 0.3 }); break;
       case 'press': n({ f: 2200, t: 0.04, g: 0.4, q: 3, at: 0.17 }); t({ f: 180, f2: 900, t: 0.2, g: 0.14, type: 'square', cut: 2500, attack: 0.08 }); break;
       case 'pulse':
         t({ f: 210, f2: 26, t: 0.9, g: 0.75, type: 'sine' });

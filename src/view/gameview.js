@@ -157,7 +157,7 @@ export class GameView {
     // The martians' ray guns shoot green.
     this.rayBeams = Array.from({ length: 18 }, () => new Beam(RAY, 1.2));
     for (const b of [this.beamR, this.beamL, this.beamE, ...this.boltBeams, ...this.rayBeams]) scene.add(b.mesh);
-    this.rounds = Array.from({ length: 7 }, () => Object.assign(new Beam(ORANGE, 0.55), { t: 9, a: V(), b: V() }));
+    this.rounds = Array.from({ length: 7 }, () => Object.assign(new Beam(ORANGE, 0.95), { t: 9, a: V(), b: V() }));
     this.beamF = new Beam(FROSTY, 2.4);
     // Machine gun tracers: short hot streaks that fly out to where they hit.
     this.tracers = Array.from({ length: 12 }, () => Object.assign(new Beam('#ffc45a', 0.9), { t: 9, a: V(), b: V() }));
@@ -201,7 +201,7 @@ export class GameView {
     scene.add(this.gust);
     this.wake = new Wake(scene);
     this.sparks = new Particles(1600, { additive: true });
-    this.puffs = new Particles(1300, { additive: false });
+    this.puffs = new Particles(1700, { additive: false });
     this.tracks = new Tracks(scene);
     this.air = new Air(scene);
     this.puffs.wind = this.air.wind;
@@ -516,7 +516,7 @@ export class GameView {
     // On the board: a groove behind it, narrower and deeper on its edge in a turn.
     if (p.riding && !p.flying && !this.jet && !this.level.moon && p.grounded && sim.phase === 'playing') {
       const lean = p.lean || 0, k = Math.min(1, Math.abs(lean)), side = -Math.sign(lean) * k * 0.14;
-      this.tracks.grooves.cut(L, 'board', p.x + Math.cos(p.heading) * side, p.z - Math.sin(p.heading) * side, 0.52 - k * 0.16, 0.75 + k * 0.4);
+      this.tracks.grooves.cut(L, 'board', p.x + Math.cos(p.heading) * side, p.z - Math.sin(p.heading) * side, ...(this.level.kind === 'slope' && !this.level.surf ? [0.74 - k * 0.12, 1.05 + k * 0.2] : [0.52 - k * 0.16, 0.75 + k * 0.4]));
     } else this.tracks.grooves.lift('board');
     for (const e of sim.enemies) this.tracks.walk(L, e);
     this.sun ??= {};
@@ -803,13 +803,44 @@ export class GameView {
         this.bear.muzzle('R', r.a);
         r.b.set(ev.x, ev.y, ev.z);
         r.t = 0;
-        this.bear.s.kick = 1;
-        this.shake = Math.max(this.shake, 0.22);
-        this.sparks.burst(r.a, 3, { color: ORANGE, power: 5, speed: 5, size: 0.09, life: 0.16 });
-        if (ev.id || ev.block) this.sparks.burst(r.b, 6, { color: ev.id ? '#ffc27a' : '#a8ecff', power: 4, speed: 7, up: 3, size: 0.08, life: 0.35 });
+        r.fat = false;
+        this.bear.s.kick = 1.25;
+        this.shake = Math.max(this.shake, 0.27);
+        const dir = r.b.clone().sub(r.a).normalize(), side = V(-dir.z, 0, dir.x);
+        // Fire from the muzzle, forward and out through its sides, and an empty case spinning away.
+        this.sparks.burst(r.a, 2, { color: '#ffe2b0', power: 3.2, speed: 0.6, up: 0, size: 0.75, life: 0.07, gravity: 0, dir, cone: 0.3 });
+        this.sparks.burst(r.a, 4, { color: ORANGE, power: 5, speed: 9, up: 0, size: 0.12, life: 0.14, dir, cone: 0.35 });
+        for (const s of [-1, 1]) this.sparks.burst(r.a, 1, { color: ORANGE, power: 4, speed: 5, up: 0.5, size: 0.16, life: 0.1, dir: side.clone().multiplyScalar(s), cone: 0.2 });
+        this.sparks.burst(r.a.clone().addScaledVector(dir, -1.1), 1, { color: '#ffb050', power: 1.7, speed: 2.6, up: 3.4, size: 0.085, life: 0.8, gravity: 12, dir: side, cone: 0.25 });
+        if (Math.random() < 0.3) this.puffs.burst(r.a, 1, { wisp: true, color: '#8a8f98', speed: 0.7, up: 0.9, size: 0.3, life: 0.9, gravity: -0.7, drag: 1.5, alpha: 0.3, grow: 2.2 });
+        if (ev.id || ev.block) {
+          this.sparks.burst(r.b, 9, { color: ev.id ? '#ffc27a' : '#a8ecff', power: 4.5, speed: 9, up: 3, size: 0.1, life: 0.35, dir: dir.clone().negate(), cone: 0.8 });
+          this.sparks.burst(r.b, 1, { color: ORANGE, power: 2.6, speed: 0.2, up: 0, size: 0.9, life: 0.1, gravity: 0 });
+        }
+        if (ev.block && Math.random() < 0.6) this.env.shards.burst(r.b.x, r.b.y, r.b.z, 1, { spread: 0.3, height: 0.3, size: 0.28, speed: 4, up: 4 });
         const hit = this.beasts.get(ev.id);
         if (hit) hit.flash = Math.max(hit.flash ?? 0, 0.3);
         a.play('shot');
+        break;
+      }
+      case 'slug': {
+        // The big one: a bolt as fat as he is, and a burst of white-hot plasma where it lands.
+        const r = this.rounds[this.nextRound ?? 0], to = V(ev.x, ev.y, ev.z), floor = surfaceAt(this.world, ev.x, ev.z).height;
+        r.b.copy(to);
+        r.fat = true;
+        this.bear.s.kick = 2.4;
+        this.shake = Math.max(this.shake, 0.55);
+        this.sparks.burst(r.a, 1, { color: '#fff0d0', power: 3.5, speed: 0, up: 0, size: 2, life: 0.11, gravity: 0 });
+        this.sparks.burst(r.a, 14, { color: ORANGE, power: 6, speed: 12, up: 1, size: 0.12, life: 0.22, dir: to.clone().sub(r.a).normalize(), cone: 0.4 });
+        if (ev.id || ev.block) {
+          this.explode(to, 0.55);
+          this.sparks.burst(to, 3, { color: MAGENTA, power: 2.6, speed: 1, up: 0, size: 2.2, life: 0.2, gravity: 0 });
+          this.sparks.burst(to, 26, { color: '#ff7ac8', power: 5, speed: 12, up: 4, size: 0.1, life: 0.55, drag: 1.4 });
+          if (to.y - floor < 4) this.rings.add(ev.x, floor + 0.12, ev.z, WEAPONS.mega.slug.splash * 1.3, 0.38, '#ff8a4a', 'wave', 1.4);
+          this.boom(to, 60, ORANGE);
+        }
+        if (ev.block) this.env.shards.burst(ev.x, ev.y, ev.z, 10, { spread: 0.6, height: 0.8, size: 0.4, speed: 7, up: 6 });
+        a.play('slug');
         break;
       }
       case 'shades':
@@ -1034,7 +1065,7 @@ export class GameView {
         a.play('pulse');
         break;
       case 'jump': this.snowKick(at, 10); a.play('hup'); break;
-      case 'land': this.snowKick(at, 18); if (!this.wet) { this.powder(at, 8, 1.5); a.play('land'); this.shake = Math.max(this.shake, 0.22); } break;
+      case 'land': if (p.riding && this.level.kind === 'slope' && !this.level.surf) this.faceShot(at, p); this.snowKick(at, 18); if (!this.wet) { this.powder(at, 8, 1.5); a.play('land'); this.shake = Math.max(this.shake, 0.22); } break;
       case 'splash': this.splash(ev, ev.size); a.play('splash'); break;
       case 'hit': {
         const h = V(ev.x, ev.y, ev.z);
@@ -1870,9 +1901,10 @@ export class GameView {
     }
     for (const r of this.rounds) {
       r.t += dt;
-      const k = r.t / 0.075;
+      const k = r.t / (r.fat ? 0.16 : 0.085);
+      r.width = r.fat ? 2.6 : 0.95;
       if (k >= 1) r.hide();
-      else r.set(_p.lerpVectors(r.a, r.b, Math.max(0, k * 1.3 - 0.45)), _q.lerpVectors(r.a, r.b, Math.min(1, k * 1.3 + 0.1)), cam, 1.1);
+      else r.set(_p.lerpVectors(r.a, r.b, Math.max(0, k * 1.3 - 0.45)), _q.lerpVectors(r.a, r.b, Math.min(1, k * 1.3 + 0.1)), cam, r.fat ? 1.7 : 1.25);
     }
     if (sim.weapon === 'freeze' && p.firing && p.beamEnd) {
       const to = V(p.beamEnd.x, p.beamEnd.y, p.beamEnd.z);
@@ -1913,7 +1945,7 @@ export class GameView {
     const sword = sim.weapon === 'sword' && !p.riding;
     this.lightR.color.set(sword ? SWORD_COLOR : sim.weapon === 'mega' ? ORANGE : sim.weapon === 'icicle' ? FROSTY : CYAN);
     // The blade lights him up all the time, more so in a swing.
-    this.lightR.intensity = damp(this.lightR.intensity, sword ? 2.2 + (p.swing > 0 ? 2.5 : 0) + Math.sin(t * 31) * 0.2 : p.firing && sim.weapon !== 'guns' ? (sim.weapon === 'mega' ? 4 + Math.random() * 8 : 6) : 0, 25, rawDt);
+    this.lightR.intensity = damp(this.lightR.intensity, sword ? 2.2 + (p.swing > 0 ? 2.5 : 0) + Math.sin(t * 31) * 0.2 : p.firing && sim.weapon !== 'guns' ? (sim.weapon === 'mega' ? 7 + Math.random() * 14 : 6) : 0, 25, rawDt);
 
     // Magenta blast.
     this.blastT = Math.max(0, this.blastT - dt / 0.38);
@@ -2148,10 +2180,31 @@ export class GameView {
   carve(p, speed) {
     if (this.jet || this.level.surf) return this.spray(p, speed);
     if (!p.grounded) return;
-    const k = Math.abs(p.lean);
-    const at = V(p.x - Math.sin(p.heading) * 0.9, p.y + 0.1, p.z - Math.cos(p.heading) * 0.9);
-    if (Math.random() < 0.35 + k) this.puffs.burst(at, 1 + Math.round(k * 5), { color: '#f1f7fb', speed: 1.5 + k * 3, up: 1.5 + k * 4, size: 0.16 + k * 0.1, life: 0.7, gravity: 9, spread: 0.4, dir: V(-Math.sign(p.lean) * k * 1.2, 0.3, 0.2) });
+    const k = Math.min(1, Math.abs(p.lean)), go = Math.min(1, speed / 22), fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+    const at = V(p.x - fx * 0.9, p.y + 0.1, p.z - fz * 0.9);
+    if (go < 0.12) return;
+    // In a turn his edge throws up a wall of it: a fan of loose snow off the outside of the board, peeling back as he goes.
+    const out = -Math.sign(p.lean), throws = V(fz * out * (0.7 + k), 0.55 + k * 0.7, -fx * out * (0.7 + k)).addScaledVector(V(fx, 0, fz), 0.35);
+    if (k > 0.12) {
+      for (let i = 0; i < 3; i++) {
+        const along = Math.random() * 1.9 - 1, side = out * 0.3;
+        this.puffs.burst(V(p.x + fx * along + fz * side, p.y + 0.08, p.z + fz * along - fx * side), 1 + Math.round(k * go * 3), { wet: true, color: '#f6fafe', dir: throws, cone: 0.35, speed: 1.6 + k * go * 4.2, up: 0.8 + k * 1.6, size: 0.2 + k * 0.17, life: 0.85, gravity: 7.5, drag: 0.9, alpha: 0.9, spread: 0.12 });
+      }
+      this.puffs.burst(at, 1 + Math.round(k * go * 1.6), { wisp: true, color: '#eef5fb', dir: throws, cone: 0.4, speed: 1.2 + k * go * 2.4, up: 0.8, size: 0.75 + k * 0.7, life: 1.5, gravity: 0.5, drag: 1.7, alpha: 0.5, grow: 2.4, spread: 0.3 });
+    }
+    // Straight on it boils up round his knees and hangs in the air behind him.
+    for (const s of [-1, 1]) if (Math.random() < 0.35 + go * 0.5) this.puffs.burst(V(p.x + fx * 0.7 + fz * s * 0.35, p.y + 0.06, p.z + fz * 0.7 - fx * s * 0.35), 1, { wet: true, color: '#f6fafe', dir: V(fz * s, 0.5, -fx * s), cone: 0.4, speed: 0.8 + go * 1.5, up: 0.7 + go, size: 0.15 + go * 0.08, life: 0.6, gravity: 6, alpha: 0.85, spread: 0.1 });
+    if (Math.random() < 0.45 + go * 0.4) this.puffs.burst(at, 1, { wisp: true, color: '#eaf2fa', dir: V(-fx * 0.3, 0.25, -fz * 0.3), cone: 0.5, speed: 1.2, up: 0.5 + go * 0.8, size: 0.7 + go * 0.5, life: 1.9, gravity: 0.12, drag: 1.2, alpha: 0.34, grow: 2.6, spread: 0.35 });
     if (p.boost > 0) this.sparks.burst(at, 3, { color: '#5fe0ff', power: 4, speed: 2.5, up: 1.5, size: 0.09, life: 0.45, spread: 0.3 });
+  }
+  /** He comes down off a jump into deep snow, and disappears into it. */
+  faceShot(at, p) {
+    const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, dir = V(Math.cos(a) * 0.8 + fx * 0.9, 0.9, Math.sin(a) * 0.8 + fz * 0.9);
+      this.puffs.burst(V(at.x + Math.cos(a) * 0.6, at.y + 0.1, at.z + Math.sin(a) * 0.6), 1, { wet: true, color: '#f8fbff', dir, cone: 0.4, speed: 4, up: 3, size: 0.32, life: 1.1, gravity: 8, drag: 0.8, alpha: 0.95 });
+      if (i % 2) this.puffs.burst(V(at.x, at.y + 0.3, at.z), 1, { wisp: true, color: '#eef5fb', dir, cone: 0.5, speed: 3, up: 1.2, size: 1.1, life: 1.9, gravity: 0.6, drag: 1.6, alpha: 0.6, grow: 2.2, spread: 0.6 });
+    }
   }
   /** Sheets of water off the bow, a rooster tail behind, and fire from the jets on a boost. */
   spray(p, speed) {

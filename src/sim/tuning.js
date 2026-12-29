@@ -10,7 +10,8 @@ export const WEAPONS = {
   laser: { name: 'Laser', heat: BEAM.heat },
   /** What the cubs throw: see TEAM. */
   snow: { name: 'Snowballs', short: 'Switch', heat: 0 },
-  mega: { name: 'Mega blaster', heat: 0.3, damage: 8, gap: 4 / 60, range: 40, width: 0.75, spread: 0.035, knock: 0.7 },
+  /** Every `slug.every`th round is a mega one: `damage` on top for whoever it hits, and `splash` metres of `near` damage round it. */
+  mega: { name: 'Mega blaster', heat: 0.3, damage: 8, gap: 4 / 60, range: 40, width: 0.75, spread: 0.035, knock: 0.7, slug: { every: 10, damage: 26, near: 18, splash: 2.8, knock: 7, block: 40 } },
   freeze: { name: 'Freeze blaster', heat: 0.22, dps: 18, range: 26, width: 1.1, pierce: 3 },
   missile: { name: 'Heat seekers', short: 'Missiles', heat: 0 },
   /** `burst` spikes in one animal shatter together, hurting everyone within `reach`. */

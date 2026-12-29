@@ -46,7 +46,7 @@ export function gustAt(t) {
 }
 
 /** How cold it is to breathe: 1 clouds with every breath, 0 never. */
-export const coldOf = (air) => ({ arctic: 1, slope: 1, forest: 1, cave: 0.85, sky: 0.7, cloud: 0.8, ocean: 0.8, surf: 0.4, fire: 0.3 })[air] ?? 0;
+export const coldOf = (air) => ({ arctic: 1, slope: 1, forest: 1, cave: 0.85, sky: 0.7, cloud: 0.8, ocean: 0.8, surf: 0, fire: 0.3 })[air] ?? 0;
 
 function specks() {
   const few = matchMedia('(pointer: coarse)').matches, n = few ? 600 : 1500, rng = createRng(17);
