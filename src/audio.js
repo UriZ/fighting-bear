@@ -315,7 +315,7 @@ export class Audio {
     b.frequency.setValueAtTime(f * vary, now);
     b.frequency.exponentialRampToValueAtTime(Math.max(20, f2 * vary), now + t);
     v.gain.setValueAtTime(0.0001, now);
-    v.gain.exponentialRampToValueAtTime(g, now + attack);
+    v.gain.exponentialRampToValueAtTime(Math.max(0.0001, g), now + attack); // (a ramp to nothing is an error)
     v.gain.exponentialRampToValueAtTime(0.0001, now + t);
     s.connect(b).connect(v).connect(this.to);
     s.start(now, Math.random());
@@ -331,7 +331,7 @@ export class Audio {
     o.frequency.setValueAtTime(f, now);
     o.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + t);
     v.gain.setValueAtTime(0.0001, now);
-    v.gain.exponentialRampToValueAtTime(g, now + attack);
+    v.gain.exponentialRampToValueAtTime(Math.max(0.0001, g), now + attack); // (a ramp to nothing is an error)
     v.gain.exponentialRampToValueAtTime(0.0001, now + t);
     o.connect(b).connect(v).connect(this.to);
     o.start(now);
