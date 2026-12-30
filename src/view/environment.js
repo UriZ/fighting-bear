@@ -1,6 +1,6 @@
 import { HEAT } from './shades.js';
 import * as THREE from 'three';
-import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
+import { bergGeometry, shardGeometry } from './berg.js';
 import { createRng } from '../sim/math.js';
 import { FLOE_TOP, buildWorld, floeRadius, landHeight, onMoon, surfaceAt } from '../sim/world.js';
 import { ICE, MOON } from '../sim/tuning.js';
@@ -130,14 +130,18 @@ const POWDER = /* glsl */ `
   }`;
 /** `ground` ice can crack and open up; other ice shows fractures from `material.damage`. `powder` lies deep and soft on it. */
 export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = false, lava = false, powder = ground && !lava } = {}) {
-  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75, flatShading: flat });
+  const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75 });
   m.damage = { value: 0 };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, shared, ground ? broken : { uDamage: m.damage }, lava ? lavaGround : {});
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vW; varying vec3 vWN;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vW = (modelMatrix * vec4(position, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * normal);`);
+        mat4 toWorld = modelMatrix;
+        #ifdef USE_INSTANCING
+          toWorld = modelMatrix * instanceMatrix;
+        #endif
+        vW = (toWorld * vec4(position, 1.0)).xyz; vWN = normalize(mat3(toWorld) * normal);`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vWN; uniform float uTime; ${NOISE} ${ground ? HOLES + CRACKS : 'uniform float uDamage;'} ${lava ? LAVA_GLSL : ''} ${powder ? POWDER : ''}
         vec4 gChisel;
@@ -155,7 +159,7 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
       .replace('#include <color_fragment>', `
         float far = length(vViewPosition);
         ${ground ? 'float hole = holeEdge(vW.xz); if (hole < 0.0) discard;' : ''}
-        vec3 wn = ${flat ? 'normalize(cross(dFdx(vW), dFdy(vW)))' : 'normalize(vWN)'};
+        vec3 wn = normalize(vWN);
         float n1 = fbm(vW.xz * 0.55), n2 = mix(fbm(vW.xz * vec2(2.2, 4.0) + n1 * 3.0), 0.5, smoothstep(25.0, 70.0, far));
         float strata = fbm(vec2(vW.y * 2.6 + n1 * 2.0, (vW.x + vW.z) * 0.55));
         float facet = fbm(vec2((vW.x - vW.z) * 1.3, vW.y * 0.7) + 4.0);
@@ -165,13 +169,13 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
         vec3 side = mix(deep, ice, smoothstep(-1.5, 2.2, vW.y + strata * 1.5));
         side = mix(side, pale, smoothstep(0.42, 0.75, strata * 0.6 + facet * 0.5));
         float along = abs(wn.x) > abs(wn.z) ? vW.z : vW.x;
-        vec2 cp = vec2(along + vW.y * 0.35, vW.y * 0.62 - along * 0.12) + (n1 - 0.5) * 0.5;
+        vec2 cp = vec2(along + vW.y * 0.35, vW.y * 0.62 - along * 0.12) + (n1 - 0.5) * 0.5 + (vec2(fbm(vec2(along, vW.y) * 1.1), fbm(vec2(along, vW.y) * 1.1 + 5.0)) - 0.5) * 1.1;
         vec4 c1 = vec4(0.5), c2 = vec4(0.5);
         if (snow < 0.99) { c1 = chisel(cp * 0.55 + 40.0); if (far < 60.0) c2 = chisel(cp * 1.7 + 9.0); }
-        gChisel = vec4((c1.xy - 0.5) * 1.0 + (c2.xy - 0.5) * 0.45, 1.0 - snow, 0.0);
-        side = mix(side, side * 0.5 + deep * 0.35, c1.z * 0.65);
-        side = mix(side, pale, smoothstep(0.62, 1.0, c2.z) * 0.5);
-        side = mix(side, pale * 1.05, smoothstep(0.035, 0.0, c1.w) * 0.55 + smoothstep(0.03, 0.0, c2.w) * 0.22);
+        gChisel = vec4((c1.xy - 0.5) * 0.4 + (c2.xy - 0.5) * 0.22 + (vec2(fbm(vec2(along, vW.y) * 1.5 + 21.0), fbm(vec2(along, vW.y) * 1.5 + 33.0)) - 0.5) * 1.3 * smoothstep(90.0, 30.0, far), 1.0 - snow, 0.0);
+        side = mix(side, side * 0.5 + deep * 0.35, c1.z * 0.3);
+        side = mix(side, pale, smoothstep(0.62, 1.0, c2.z) * 0.22);
+        side = mix(side, pale * 1.05, smoothstep(0.035, 0.0, c1.w) * 0.35 + smoothstep(0.03, 0.0, c2.w) * 0.14);
         side *= 0.85 + 0.3 * facet;
         vec3 top = mix(vec3(0.42, 0.57, 0.76), vec3(0.8, 0.87, 0.94), smoothstep(0.25, 0.6, n1 * 0.65 + n2 * 0.35));
         ${powder ? `
@@ -204,6 +208,18 @@ export function iceMaterial({ flat = false, snowLine = 0.55, tint = 1, ground = 
         vec3 lg = wn.y > 0.5 ? lavaGlow(vW.xz) : vec3(0.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.05, 0.08), clamp(lg.x * 1.2 + lg.z * 0.95, 0.0, 1.0));
         spark *= 1.0 - lg.x;` : ''}`)
+      .replace('#include <roughnessmap_fragment>', `
+        // Bare ice is wet and shining, smudged here and frosted there; snow isn't. Close to, it has hairline cracks and bubbles in it.
+        float bare = (1.0 - snow) * (1.0 - smoothstep(18.0, 45.0, far));
+        float roughnessFactor = mix(roughness, 0.16 + 0.5 * smoothstep(0.4, 0.7, facet * 0.6 + strata * 0.4), (1.0 - snow) * 0.85);
+        if (bare > 0.01) {
+          vec2 iq = vec2(along, vW.y);
+          float fine = smoothstep(0.014, 0.0, abs(fbm(iq * 1.6 + n1 * 2.0) - 0.5)) + 0.6 * smoothstep(0.012, 0.0, abs(fbm(iq * 4.2 + 7.0) - 0.5));
+          float bubble = smoothstep(0.80, 0.9, noise(iq * vec2(26.0, 17.0))) * smoothstep(0.5, 0.62, fbm(iq * 1.3 + 3.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, pale * 1.08, clamp(fine * 0.4 + bubble * 0.45, 0.0, 1.0) * bare);
+          diffuseColor.rgb *= 1.0 - 0.22 * bare * smoothstep(0.5, 0.66, fbm(iq * 0.9 + 12.0));
+          roughnessFactor = min(1.0, roughnessFactor + (fine * 0.25 + bubble * 0.2) * bare);
+        }`)
       .replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
         if (snow > 0.02 && length(vViewPosition) < 70.0) { float e = 0.07;
@@ -436,22 +452,6 @@ export function createFloes(level) {
   return group;
 }
 
-/** A chunky faceted berg: sheer walls, sloped snowy table, calved corners. */
-export function bergGeometry(rng, w, h, d, taper = 0.72) {
-  const pts = [];
-  const n = 9;
-  const tilt = (rng() - 0.5) * 0.5, lean = (rng() - 0.5) * 0.5;
-  for (const [y, k] of [[-0.25, 1.06], [0.12, 1.0], [0.55, (1 + taper) / 2], [1, taper]])
-    for (let i = 0; i < n; i++) {
-      const a = ((i + (rng() - 0.5) * 0.75) / n) * Math.PI * 2;
-      const c = Math.cos(a), s = Math.sin(a);
-      const sq = 1 / Math.max(Math.abs(c), Math.abs(s)) ** 0.6;
-      const r = k * sq * (0.82 + rng() * 0.25);
-      pts.push(new THREE.Vector3(c * r * w * 0.5, (y + (y > 0.9 ? c * tilt * 0.4 + s * lean * 0.4 + rng() * 0.1 : rng() * 0.08)) * h, s * r * d * 0.5));
-    }
-  return new ConvexGeometry(pts);
-}
-
 function createBergs(level) {
   const group = new THREE.Group();
   const slope = level.kind === 'slope';
@@ -521,11 +521,11 @@ function createBergs(level) {
 /** Tumbling ice chunks for everything that breaks. */
 export class Shards {
   /** Ice by default; `look` makes them something else (red rock on Mars). */
-  constructor(max = 340, look = { color: '#a9dbe6', roughness: 0.35, emissive: '#1d6b80', emissiveIntensity: 0.35 }) {
+  constructor(max = 340, look = { color: '#a9dbe6', roughness: 0.35, emissive: '#1d6b80', emissiveIntensity: 0.2, userData: { ice: true } }) {
     this.max = max;
     this.list = [];
     const mat = new THREE.MeshStandardMaterial({ flatShading: true, ...look });
-    this.mesh = new THREE.InstancedMesh(bergGeometry(createRng(9), 1, 0.8, 0.8, 0.6), mat, max);
+    this.mesh = new THREE.InstancedMesh(shardGeometry(createRng(9), 1, 0.8, 0.8, 0.6), mat, max);
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
@@ -654,18 +654,17 @@ export function createSnow({ embers = false } = {}) {
 /** Ice barrier that shatters when an encounter is cleared. */
 export class Gate {
   /** Under water, `roof` hangs a second row from the ice above. */
-  // (`post(rng)` makes each piece of it something other than ice, in `material`.)
-  constructor(z, halfWidth, seed, { roof = 0, pull = roof ? 7 : 20, material = null, post = null } = {}) {
+  constructor(z, halfWidth, seed, { roof = 0, pull = roof ? 7 : 20 } = {}) {
     this.z = z;
     this.group = new THREE.Group();
     this.parts = [];
     const rng = createRng(seed);
-    const mat = material ?? iceMaterial({ flat: true, snowLine: 0.72 });
+    const mat = iceMaterial({ flat: true, snowLine: 0.72 });
     for (let x = -halfWidth - 14; x <= halfWidth + 14; x += 2.1) {
       for (const hang of roof ? [false, true] : [false]) {
-        const m = new THREE.Mesh(post ? post(rng) : bergGeometry(rng, 2.4 + rng(), 4 + rng() * 4.2 + roof * 0.22, 2.2 + rng(), 0.3 + rng() * 0.2), mat);
+        const m = new THREE.Mesh(bergGeometry(rng, 2.4 + rng(), 4 + rng() * 4.2 + roof * 0.22, 2.2 + rng(), 0.3 + rng() * 0.2), mat);
         m.position.set(x + rng(), hang ? roof + 1 : -0.8, z + (rng() - 0.5) * 1.6);
-        m.rotation.set((rng() - 0.5) * 0.35 + (hang ? Math.PI : 0), post ? (rng() - 0.5) * 0.3 : rng() * 6, (rng() - 0.5) * (post ? 0.12 : 0.35));
+        m.rotation.set((rng() - 0.5) * 0.35 + (hang ? Math.PI : 0), rng() * 6, (rng() - 0.5) * 0.35);
         m.castShadow = m.receiveShadow = true;
         m.userData = { v: new THREE.Vector3((rng() - 0.5) * 7, hang ? 0 : 5 + rng() * 8, -3 - rng() * 8), w: rng() * 4 - 2 };
         this.group.add(m);
@@ -796,7 +795,6 @@ export const breakage = {
 };
 
 /** Show which blocks still stand, how cracked they are, and shake those just hit. */
-/** `look` is how the ice is made, or a function that makes whatever else they are. */
 export function syncBlocks(world, blocks, ice, dt, look = { flat: true, snowLine: 0.58 }) {
   const live = new Map(world.obstacles.map((o) => [o.id, o]));
   for (const [id, b] of blocks) {
@@ -807,7 +805,7 @@ export function syncBlocks(world, blocks, ice, dt, look = { flat: true, snowLine
     if (o.hp < b.hp) b.shake = 1;
     b.hp = o.hp;
     // Only damaged blocks get a material of their own.
-    if (damage > 0 && b.mesh.material === ice) b.mesh.material = typeof look === 'function' ? look() : iceMaterial(look);
+    if (damage > 0 && b.mesh.material === ice) b.mesh.material = iceMaterial(look);
     if (b.mesh.material !== ice) b.mesh.material.damage.value = damage;
     b.shake = Math.max(0, b.shake - dt * 5);
     const k = b.shake * (0.015 + 0.05 * damage);

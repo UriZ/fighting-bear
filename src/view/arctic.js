@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ball, both, limb, sculpt } from './sculpt.js';
 import { Rig } from './rig.js';
 import { shared, wetMaterial } from './materials.js';
+import { WEAR, bevelBox } from './wear.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const { damp, lerp, smoothstep: step, clamp } = THREE.MathUtils;
@@ -26,7 +27,7 @@ const CORE = { c: ORANGE, e: -1 };
 
 /** One material for metal, ivory, rubber and lamps, so each prop is one draw call. */
 export function hardMaterial({ hot = 3, core = 3, frost = 0.22, rime = '#9ebddb' } = {}, flash = { value: 0 }) {
-  const uniforms = { uFlash: flash, uHot: { value: hot }, uCore: { value: core }, uFrost: { value: frost }, uGhost: { value: 0 }, uRime: { value: new THREE.Color().setStyle(rime, THREE.LinearSRGBColorSpace) }, uNoise: shared.uNoise };
+  const uniforms = { uFlash: flash, uHot: { value: hot }, uCore: { value: core }, uFrost: { value: frost }, uGhost: { value: 0 }, uRime: { value: new THREE.Color().setStyle(rime, THREE.LinearSRGBColorSpace) }, uNoise: shared.uNoise, uFbm: shared.uFbm };
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
@@ -35,19 +36,23 @@ export function hardMaterial({ hot = 3, core = 3, frost = 0.22, rime = '#9ebddb'
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat; vRest = position; vRestN = normal;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uFlash, uHot, uCore, uFrost, uGhost; uniform vec3 uRime; uniform sampler2D uNoise; varying vec3 vMat, vRest, vRestN;`)
+        uniform float uFlash, uHot, uCore, uFrost, uGhost; uniform vec3 uRime; uniform sampler2D uNoise, uFbm; varying vec3 vMat, vRest, vRestN; ${WEAR}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 an = abs(vRestN);
         vec2 q = an.y > max(an.x, an.z) ? vRest.xz : an.x > an.z ? vRest.zy : vRest.xy;
         float grime = texture2D(uNoise, q * 0.06).r * 0.6 + texture2D(uNoise, q * 0.21 + 0.3).r * 0.4;
-        float scratch = smoothstep(0.82, 0.92, texture2D(uNoise, vec2(q.x * 0.35 + q.y * 0.22, q.y * 0.03)).r);
+        wearAt(vRest, normalize(vRestN), length(vViewPosition));
+        float shiny = smoothstep(0.75, 0.4, vMat.y);
         float lamp = min(1.0, abs(vMat.z));
         if (uGhost > 0.5 && lamp < 0.01) discard; // only what glows is left to see
         float rime = smoothstep(0.45, 0.95, vRestN.y * 0.6 + grime * 0.7) * uFrost * vMat.x * (1.0 - lamp);
-        diffuseColor.rgb *= mix(1.0, 0.5 + 0.95 * grime, vMat.x) * (1.0 - lamp);
-        diffuseColor.rgb += scratch * 0.2 * vMat.x;
+        diffuseColor.rgb *= mix(1.0, 0.62 + 0.75 * grime, vMat.x) * (1.0 - lamp) * (1.0 + wrGrain * mix(0.18, 0.05, shiny));
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.58, 0.52, 0.46), wrDirt * 0.8);
+        vec3 bare = mix(mix(diffuseColor.rgb, vec3(0.62, 0.64, 0.67), 0.65), vec3(0.75, 0.78, 0.82), vMat.x);
+        diffuseColor.rgb = mix(diffuseColor.rgb, bare, clamp(wrEdge * 0.75 + wrCut * mix(0.14, 0.3, vMat.x), 0.0, 1.0) * mix(0.2, 1.0, shiny) * (1.0 - lamp));
         diffuseColor.rgb = mix(diffuseColor.rgb, uRime, rime);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.y + (grime - 0.5) * 0.3 * vMat.x + rime * 0.5, 0.06, 1.0);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.y + (grime - 0.5) * 0.3 * vMat.x + rime * 0.5 + (wrDirt * 0.28 - 0.06) * shiny + wrGrain * 0.08 + wrCut * 0.2 - wrEdge * 0.12, 0.06, 1.0);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = wearTip(-vViewPosition, normal, mix(0.8, 0.1, shiny));')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.x * (1.0 - rime);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * (vMat.z > 0.0 ? vMat.z * uHot : -vMat.z * uCore);')
       .replace('#include <opaque_fragment>', 'outgoingLight += (uFlash < 0.0 ? vec3(0.3, 0.75, 1.0) * -uFlash : vec3(1.0, 0.5, 0.35) * uFlash);\n#include <opaque_fragment>');
@@ -96,10 +101,10 @@ export class Kit {
   }
 }
 
-export const box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
-export const cyl = (a, b, h, n = 12, open = false) => new THREE.CylinderGeometry(a, b, h, n, 1, open);
-export const orb = (r, n = 10) => new THREE.SphereGeometry(r, n, Math.ceil(n * 0.7));
-export const ring = (r, t, n = 18, m = 6) => new THREE.TorusGeometry(r, t, m, n);
+export const box = (x, y, z) => bevelBox(x, y, z);
+export const cyl = (a, b, h, n = 20, open = false) => new THREE.CylinderGeometry(a, b, h, n, 1, open);
+export const orb = (r, n = 16) => new THREE.SphereGeometry(r, n, Math.ceil(n * 0.7));
+export const ring = (r, t, n = 32, m = 10) => new THREE.TorusGeometry(r, t, m, n);
 /** Cone whose base sits at the origin and points along `dir`. */
 export const thorn = (r, len, dir, n = 5) => {
   const g = new THREE.ConeGeometry(r, len, n, 1, true);

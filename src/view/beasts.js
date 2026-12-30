@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ball, both, limb, sculpt } from './sculpt.js';
 import { Rig } from './rig.js';
 import { compact, furMaterials, glow, ivory, metal, spikes, wetMaterial } from './materials.js';
+import { bevelBox } from './wear.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const damp = THREE.MathUtils.damp;
@@ -337,7 +338,7 @@ export class OrcaView extends SwimmerView {
       add(g, new THREE.TorusGeometry(r, 0.07, 8, 48), dark, 0, 0, 0).scale.z = 2.4;
       for (let i = 0; i < 14; i++) {
         const a = (i / 14) * Math.PI * 2;
-        add(g, new THREE.BoxGeometry(0.13, 0.4, 0.36), steel, Math.cos(a) * (r + 0.03), Math.sin(a) * (r + 0.03), 0, 0, 0, a);
+        add(g, bevelBox(0.13, 0.4, 0.36), steel, Math.cos(a) * (r + 0.03), Math.sin(a) * (r + 0.03), 0, 0, 0, a);
       }
       this.rig.attach('body', g, [0, y, z]);
     };
@@ -349,20 +350,20 @@ export class OrcaView extends SwimmerView {
       add(pod, new THREE.CylinderGeometry(0.46, 0.5, 0.2, 24), dark, 0.14 * x, 0, 0, 0, 0, H);
       add(pod, new THREE.SphereGeometry(0.33, 24, 16), core, 0.17 * x, 0, 0).scale.x = 0.5;
       add(pod, new THREE.TorusGeometry(0.38, 0.05, 10, 28), steel, 0.25 * x, 0, 0, 0, H, 0);
-      add(pod, new THREE.BoxGeometry(0.3, 0.5, 1.5), steel, -0.06 * x, 0.2, -0.95);
-      for (let i = 0; i < 3; i++) add(pod, new THREE.BoxGeometry(0.06, 0.3, 0.08), red, 0.1 * x, 0.2, -0.6 - i * 0.3);
+      add(pod, bevelBox(0.3, 0.5, 1.5), steel, -0.06 * x, 0.2, -0.95);
+      for (let i = 0; i < 3; i++) add(pod, bevelBox(0.06, 0.3, 0.08), red, 0.1 * x, 0.2, -0.6 - i * 0.3);
       pod.rotation.z = 0.18 * x;
       this.rig.attach('body', pod, [1.16 * x, 0.32, 0.8]);
     }
     const gun = (this.turret = new THREE.Group());
     add(gun, new THREE.CylinderGeometry(0.34, 0.46, 0.3, 12), dark, 0, -0.16, 0);
-    add(gun, new THREE.BoxGeometry(0.52, 0.4, 0.95), steel, 0, 0.16, -0.05);
-    add(gun, new THREE.BoxGeometry(0.34, 0.14, 0.7), dark, 0, 0.42, -0.1);
+    add(gun, bevelBox(0.52, 0.4, 0.95), steel, 0, 0.16, -0.05);
+    add(gun, bevelBox(0.34, 0.14, 0.7), dark, 0, 0.42, -0.1);
     for (const x of [-0.15, 0.15]) {
       add(gun, new THREE.CylinderGeometry(0.085, 0.11, 1.2, 14), dark, x, 0.16, 0.95, H);
       add(gun, new THREE.CylinderGeometry(0.125, 0.125, 0.22, 14), steel, x, 0.16, 1.5, H);
       add(gun, new THREE.CylinderGeometry(0.075, 0.075, 0.24, 14), red, x, 0.16, 1.51, H);
-      add(gun, new THREE.BoxGeometry(0.02, 0.06, 0.5), red, x * 1.8, 0.2, -0.05);
+      add(gun, bevelBox(0.02, 0.06, 0.5), red, x * 1.8, 0.2, -0.05);
     }
     this.throat = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 14), glow(RED, 1));
     this.throat.position.set(0, 0.16, 1.75);

@@ -4,7 +4,8 @@ import { createRng } from '../sim/math.js';
 import { WAVES, courseX, laneHalf, seaHeight } from '../sim/sea.js';
 import { buildWorld } from '../sim/world.js';
 import { WHALE } from '../sim/tuning.js';
-import { Gate, HOLES, NOISE, Shards, bergGeometry, breakage, createDen, createFloes, createTerrain, iceMaterial, mapIce, shoreOf, syncBlocks } from './environment.js';
+import { Gate, HOLES, NOISE, Shards, breakage, createDen, createFloes, createTerrain, iceMaterial, mapIce, shoreOf, syncBlocks } from './environment.js';
+import { bergGeometry } from './berg.js';
 import { compact, glow, shared } from './materials.js';
 import { seaLook } from './water.js';
 

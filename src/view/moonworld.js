@@ -14,6 +14,7 @@ import { MOONWAY } from '../levels/level13.js';
 import { createDome, createPlanet, fbm2, place, rockGeometry } from './space.js';
 import { CABIN } from './moonships.js';
 import { HEAT } from './shades.js';
+import { bevelBox } from './wear.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const { clamp, lerp } = THREE.MathUtils;
@@ -338,7 +339,7 @@ function createPad(level) {
   base.position.y = -0.12;
   g.add(base);
   const bar = (a, b, t) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(t, t, a.distanceTo(b)), red);
+    const m = new THREE.Mesh(bevelBox(t, t, a.distanceTo(b)), red);
     m.position.copy(a).add(b).multiplyScalar(0.5);
     m.lookAt(b);
     m.castShadow = true;
@@ -353,7 +354,7 @@ function createPad(level) {
   });
   compact(tower);
   const arms = [6, 13.4, 19.5, CABIN - 1.5].map((h) => {
-    const arm = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.5, 0.7).translate(-2.05, 0, 0), red), l = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.06, 0.06).translate(-2, 0.3, 0.36), lamp);
+    const arm = new THREE.Group(), m = new THREE.Mesh(bevelBox(4.1, 0.5, 0.7).translate(-2.05, 0, 0), red), l = new THREE.Mesh(bevelBox(3.8, 0.06, 0.06).translate(-2, 0.3, 0.36), lamp);
     arm.add(m, l);
     arm.position.set(-w, h, 0);
     tower.add(arm);
@@ -362,7 +363,7 @@ function createPad(level) {
   tower.position.set(6.6, 0.2, -0.6);
   g.add(tower);
   for (const a of [0.9, 2.3, 4, 5.4]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 7, 8), concrete), head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.6, 0.3), lamp);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 7, 8), concrete), head = new THREE.Mesh(bevelBox(1.1, 0.6, 0.3), lamp);
     pole.position.set(Math.sin(a) * 11, 3.4, Math.cos(a) * 11);
     head.position.set(Math.sin(a) * 11, 7, Math.cos(a) * 11);
     head.lookAt(0, 12, 0);
@@ -405,8 +406,8 @@ function createCourse(level, rng) {
       add(new THREE.SphereGeometry(r * 0.62, 20, 14), foil);
       for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.08, 0.08, r * 1.2, 6).translate(0, s * r * 0.8, 0), dark).rotation.z = 0.3 * s;
     } else {
-      add(new THREE.BoxGeometry(r * 1.8, 0.08, r * 1.1), foil);
-      for (const s of [-1, 0, 1]) add(new THREE.BoxGeometry(0.1, 0.16, r * 1.2).translate(s * r * 0.6, 0.05, 0), dark);
+      add(bevelBox(r * 1.8, 0.08, r * 1.1), foil);
+      for (const s of [-1, 0, 1]) add(bevelBox(0.1, 0.16, r * 1.2).translate(s * r * 0.6, 0.05, 0), dark);
     }
     d.position.set(x, y, z);
     d.rotation.set(rng() * 6, rng() * 6, rng() * 6);

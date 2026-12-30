@@ -12,6 +12,7 @@ import { createBandolier, createRound, loadPose } from './launcher.js';
 import { REACH, bladeQuaternion, swordBody, swordPose, trailFrom, trailQuaternion } from './sword.js';
 import { createDiveGear, createSub } from './deep.js';
 import { Follow } from './jetpose.js';
+import { bevelBox } from './wear.js';
 
 const BONES = [
   { name: 'hips', pos: [0, 1.0, 0] },
@@ -155,18 +156,18 @@ function cannon(color) {
     return m;
   };
   const H = Math.PI / 2;
-  add(new THREE.BoxGeometry(0.22, 0.17, 0.36, 2, 2, 2), dark, 0, 0, 0);
-  add(new THREE.BoxGeometry(0.15, 0.07, 0.3), darker, 0, 0.11, -0.02);
+  add(bevelBox(0.22, 0.17, 0.36, 2, 2, 2), dark, 0, 0, 0);
+  add(bevelBox(0.15, 0.07, 0.3), darker, 0, 0.11, -0.02);
   add(new THREE.CylinderGeometry(0.095, 0.11, 0.2, 18), darker, 0, 0, 0.25, H);
   add(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 18), dark, 0, 0, 0.2, H);
   add(new THREE.CylinderGeometry(0.088, 0.088, 0.14, 18), dark, 0, 0, 0.4, H);
   add(new THREE.TorusGeometry(0.086, 0.02, 10, 24), light, 0, 0, 0.47);
   add(new THREE.CylinderGeometry(0.067, 0.067, 0.02, 18), glow(color, 1.4), 0, 0, 0.46, H);
   for (const x of [-0.113, 0.113]) {
-    add(new THREE.BoxGeometry(0.012, 0.028, 0.2), light, x, 0.03, 0);
-    add(new THREE.BoxGeometry(0.03, 0.12, 0.2), darker, x * 1.1, -0.05, -0.04);
+    add(bevelBox(0.012, 0.028, 0.2), light, x, 0.03, 0);
+    add(bevelBox(0.03, 0.12, 0.2), darker, x * 1.1, -0.05, -0.04);
   }
-  add(new THREE.BoxGeometry(0.06, 0.012, 0.16), light, 0, 0.148, -0.02);
+  add(bevelBox(0.06, 0.012, 0.16), light, 0, 0.148, -0.02);
   const muzzle = new THREE.Object3D();
   muzzle.position.set(0, 0, 0.5);
   g.add(muzzle);
@@ -342,7 +343,7 @@ export class BearView {
     rig.skin(plates, wornMetal());
     const cyan = glow('#4fdcff', 2.2);
     const strip = (bone, w, h, pos, rot) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.02), cyan);
+      const mesh = new THREE.Mesh(bevelBox(w, h, 0.02), cyan);
       mesh.rotation.set(...rot);
       rig.attach(bone, mesh, pos);
     };
@@ -354,7 +355,7 @@ export class BearView {
     const dark = metal('#343b49', 0.42);
     const deep = metal('#1b1f29', 0.5);
     const box = (w, h, d, mat, x, y, z) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      const b = new THREE.Mesh(bevelBox(w, h, d), mat);
       b.position.set(x, y, z);
       b.castShadow = true;
       pack.add(b);
@@ -396,7 +397,7 @@ export class BearView {
       cuff.add(base);
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2;
-        const seg = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.104, 0.17), dark);
+        const seg = new THREE.Mesh(bevelBox(0.045, 0.104, 0.17), dark);
         seg.position.set(Math.cos(a) * 0.245, Math.sin(a) * 0.245, 0);
         seg.rotation.z = a;
         seg.castShadow = true;
@@ -755,6 +756,9 @@ export class BearView {
     s.speed = speed;
     s.ride = damp(s.ride, o.ride ? 1 : 0, 8, dt);
     s.grab = damp(s.grab, o.ride?.grab ? 1 : 0, 14, dt);
+    // Low over the board in a tuck or a hard turn, and `drag` a paw through the snow on the inside of it: 1 his left, -1 his right.
+    s.low = damp(s.low ?? 0, o.ride?.low ?? 0, 7, dt);
+    s.drag = damp(s.drag ?? 0, o.ride && !o.fire && !(s.kick > 0.2) ? o.ride.drag ?? 0 : 0, 8, dt);
     s.kick = Math.max(0, s.kick - dt * 14);
     s.air = damp(s.air, o.air ? 1 : 0, 14, dt);
     s.swim = damp(s.swim, o.swim ? 1 : 0, 8, dt);
@@ -914,10 +918,10 @@ export class BearView {
     } else if (rd > 0.01) {
       const air = s.air, tuck = s.grab;
       s.front = damp(s.front, Math.sin(along) >= 0 ? 1 : -1, 9, dt);
-      b.hips.position.y -= rd * (0.3 + tuck * 0.16 - air * 0.06) - Math.sin(t * 9) * 0.012 * rd;
+      b.hips.position.y -= rd * (0.3 + tuck * 0.16 + s.low * 0.2 - air * 0.06) - Math.sin(t * 9) * 0.012 * rd;
       b.hips.rotation.x += rd * 0.16;
       b.hips.rotation.z -= rd * (o.ride?.lean ?? 0) * 0.2;
-      b.spine.rotation.x += rd * (0.14 + tuck * 0.3);
+      b.spine.rotation.x += rd * (0.14 + tuck * 0.3 + s.low * 0.24);
       b.chest.rotation.x += rd * 0.06;
       b.neck.rotation.x -= rd * 0.2;
       b.neck.rotation.y += rd * along * 0.4;
@@ -962,7 +966,7 @@ export class BearView {
     }
 
     // A two-handed gun rides at his chest; the paws go to it.
-    s.hold = damp(s.hold, this.gun && !calm && !(s.grab > 0.4) ? 1 : 0, 12, dt);
+    s.hold = damp(s.hold, this.gun && !calm && !(s.grab > 0.4) && !(Math.abs(s.drag) > 0.35) ? 1 : 0, 12, dt);
     this.holder.scale.setScalar(Math.max(0.001, 1 - calm));
     const held = this.gun ? s.hold * (1 - rake) * (1 - sw * (1 - s.fireR)) * (1 - blast * 0.8) : 0;
     if (this.gun) {
@@ -1039,6 +1043,8 @@ export class BearView {
         // Arms out for balance; in a grab the lead paw takes the edge of the board.
         _a.set(1.02 * x, 1.12 + Math.sin(t * 3 + x) * 0.08 + s.air * 0.35, 0.25);
         if (x > 0) _a.lerp(_b.set(0.35, 0.22, 0.42), s.grab);
+        const reach = Math.max(0, s.drag * x);
+        if (reach > 0.01) _a.lerp(_b.set(1.35 * x, 0.3, 0.15), reach);
         hand.lerp(_a, rd * (1 - up) * (1 - rake));
       }
       if (held > 0.01) {

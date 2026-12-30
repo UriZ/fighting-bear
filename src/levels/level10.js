@@ -1,6 +1,6 @@
-// Big Wave: Hawaii. A wave as tall as a building rolling in to the beach, ridden down and across its face as a surfer rides
+// Big Wave: a wave as tall as a building rolling in to the beach, ridden down and across its face as a surfer rides
 // one. It builds under him after the start, its crest slanting away to his right and closing in round him as he goes;
-// the lip crashes down behind him all the way (slow down and it catches him), flings driftwood on to the face
+// the lip crashes down behind him all the way (slow down and it catches him), flings lumps of sea ice on to the face
 // ahead; in places it shuts down on him from above or from below, and he has to drop or climb; and it runs out in the shallows before a beach where a giant lobster waits. The shape of the wave is in
 // sim/slope.js.
 
@@ -21,7 +21,7 @@ export const level10 = {
   name: 'Big Wave',
   loading: 'A giant swell is coming…',
   kind: 'slope',
-  intro: ['Big Wave', 'Aloha! Ride the giant wave all the way to the beach'],
+  intro: ['Big Wave', 'Ride the giant wave all the way to the beach'],
   start: { x: 0, z: 8 },
   maxZ: 14,
   halfWidth: 18,
@@ -36,7 +36,7 @@ export const level10 = {
   avalanche: { stop: -1200 },
   pipes: [],
   ramps: boils.map((z, i) => ({ x: [-4, 4, 0, -5, 3][i], z, w: 8, len: 10, h: 2.6 })),
-  // Driftwood carried along on the face.
+  // Lumps of sea ice carried along on the face.
   obstacles: [
     { x: 6, z: -130, r: 1.5 }, { x: -5, z: -250, r: 1.6 }, { x: 3, z: -300, r: 1.5 }, { x: -7, z: -430, r: 1.6 },
     { x: 7, z: -470, r: 1.5 }, { x: 0, z: -600, r: 1.7 }, { x: -6, z: -760, r: 1.6 }, { x: 6, z: -800, r: 1.5 },

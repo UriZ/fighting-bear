@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { ball, both, limb, sculpt } from './sculpt.js';
 import { DARK, Kit, PenguinView, STEEL, assemble, box, cyl, hardMaterial, orb, ring, skinMaterial, tube } from './arctic.js';
 import { compact, glow, metal } from './materials.js';
+import { bevelBox } from './wear.js';
 
 const { damp, clamp } = THREE.MathUtils;
 const H = Math.PI / 2;
@@ -313,7 +314,7 @@ export function createDiveGear() {
   }
   mesh(tanks, new THREE.CylinderGeometry(0.03, 0.03, 0.36, 8), steel, [0, 0.55, 0], [0, 0, H]);
   mesh(tanks, new THREE.SphereGeometry(0.065, 12, 8), steel, [0, 0.56, 0]);
-  mesh(tanks, new THREE.BoxGeometry(0.4, 0.5, 0.06), rubber, [0, 0, 0.14]);
+  mesh(tanks, bevelBox(0.4, 0.5, 0.06), rubber, [0, 0, 0.14]);
   mesh(tanks, tube([[0, 0.56, 0], [0.3, 0.72, 0.1], [0.52, 0.62, 0.5], [0.4, 0.3, 0.95], [0.22, 0.1, 1.06]], [0.032, 0.032], { n: 7, seg: 22 }), rubber);
   mesh(tanks, new THREE.CylinderGeometry(0.07, 0.07, 0.05, 14), steel, [0.22, 0.08, 1.07], [H, 0, 0]);
   compact(tanks);
@@ -323,7 +324,7 @@ export function createDiveGear() {
   const fins = [1, -1].map(() => {
     const g = new THREE.Group();
     mesh(g, new THREE.ExtrudeGeometry(blade, { depth: 0.03, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1 }).rotateX(H), orange, [0, 0.02, 0.3]);
-    for (const x of [-0.14, 0, 0.14]) mesh(g, new THREE.BoxGeometry(0.035, 0.05, 0.75), rubber, [x * 1.2, 0.02, 0.72], [0, x * 0.9, 0]);
+    for (const x of [-0.14, 0, 0.14]) mesh(g, bevelBox(0.035, 0.05, 0.75), rubber, [x * 1.2, 0.02, 0.72], [0, x * 0.9, 0]);
     mesh(g, new THREE.SphereGeometry(1, 16, 10).scale(0.22, 0.15, 0.33), rubber, [0, 0.04, 0.12]);
     compact(g);
     g.userData.keep = true;

@@ -176,7 +176,7 @@ function tick(raw) {
   audio.update(p.firing, (sim.active || p.riding) && sim.phase === 'playing', boss, {
     weapon: sim.weapon, prop: !!p.flying && !p.jets, jets: sim.phase !== 'playing' ? 0 : p.jets ? p.burn : view.lunar.power ?? 0, air: view.env.deep ? 'deep' : view.air.kind, gust: view.air.gust, rush: p.riding && sim.phase === 'playing' ? Math.min(1, Math.hypot(p.vx, p.vz) / 32) : 0,
     engine: p.jets ? 0 : p.buggy ? 0.16 + Math.min(1, Math.hypot(p.vx, p.vz) / 30) * 0.45 + (p.grounded ? 0 : 0.2) : p.flying ? 0.35 + Math.min(1, Math.hypot(p.vx, p.vz) / 31) * 0.65 : jet ? 0.3 + Math.min(1, Math.hypot(p.vx, p.vz) / 27) * 0.7 + (p.grounded ? 0 : 0.35) : 0,
-    carve: p.riding && p.grounded && !p.flying && !p.voyage ? Math.min(1, -p.vz / 26) * (0.55 + 0.45 * Math.abs(p.lean)) : 0,
+    carve: p.riding && p.grounded && !p.flying && !p.voyage ? Math.min(1, -p.vz / 26) * (0.4 + 0.6 * Math.abs(p.lean) + 1.1 * (p.skid ?? 0)) : 0,
   });
   hud.update(sim, reticle(), !!sim.player.beamEnd?.id);
   drawLocks();

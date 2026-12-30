@@ -6,7 +6,8 @@ import { createRng } from '../sim/math.js';
 import { bedHeight, onShelf, shelfBed } from '../sim/plunge.js';
 import { surfaceAt } from '../sim/world.js';
 import { SWAY, createMotes, createShoals, fogged, kelpGeometry, litMaterial, rockMaterial, sandMaterial, shaftMaterial } from './deepworld.js';
-import { HOLES, NOISE, bergGeometry, breakage, iceMaterial } from './environment.js';
+import { HOLES, NOISE, breakage, iceMaterial } from './environment.js';
+import { bergGeometry } from './berg.js';
 import { shared } from './materials.js';
 import { RIPPLES } from './water.js';
 

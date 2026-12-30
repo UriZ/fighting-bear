@@ -5,6 +5,7 @@ import { Rig } from './rig.js';
 import { SwimmerView, spineBones } from './beasts.js';
 import { Kit, STEEL, box, cyl, hardMaterial, orb, ring, thorn } from './arctic.js';
 import { glow, wetMaterial } from './materials.js';
+import { bevelBox } from './wear.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const { damp, lerp } = THREE.MathUtils;
@@ -81,7 +82,7 @@ export function createSeaplane() {
   spinner.position.z = 0.22;
   prop.add(spinner);
   for (let i = 0; i < 3; i++) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.15, 0.04), blade);
+    const b = new THREE.Mesh(bevelBox(0.16, 1.15, 0.04), blade);
     b.geometry.translate(0, 0.62, 0);
     b.rotation.set(0, 0.25, (i / 3) * Math.PI * 2);
     prop.add(b);
@@ -320,8 +321,8 @@ export class BirdView {
       // Lightning along the leading edge of each wing.
       for (const x of [-1, 1]) {
         const s = x > 0 ? 'L' : 'R';
-        rig.attach(`wing${s}`, new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.015, 0.025), this.core), [0.48 * x, 0.12, 0.14]);
-        rig.attach(`tip${s}`, new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.015, 0.025), this.core), [1.18 * x, 0.13, 0.07]).rotation.y = x * 0.25;
+        rig.attach(`wing${s}`, new THREE.Mesh(bevelBox(0.7, 0.015, 0.025), this.core), [0.48 * x, 0.12, 0.14]);
+        rig.attach(`tip${s}`, new THREE.Mesh(bevelBox(0.75, 0.015, 0.025), this.core), [1.18 * x, 0.13, 0.07]).rotation.y = x * 0.25;
       }
     }
     rig.compact();

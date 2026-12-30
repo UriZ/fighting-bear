@@ -88,6 +88,16 @@ export const RIDE = {
   cruise: 19, tuck: 24, brake: 11, slowest: 7, boostSpeed: 31, push: 7, steer: 13, airSteer: 7,
   pop: 8, lipPop: 11, surfDrop: 6, carve: 13, spinRate: 9.5, boostTime: 1.3, dashTime: 0.7, dashCooldown: 2.4, trickHeal: 6, crashDamage: 8, assist: 0.5,
 };
+/**
+ * Carving on snow, see carve.js. Angles are off straight downhill: `angle` riding, `angleFast` tucked, `angleSlash` braking.
+ * `bite` how fast the edge goes in and `grip` how fast he comes round on it. A turn held for `loadTime` is worth `spring` m/s
+ * coming out, up to `top` (`scrub` is what a hard edge rubs off when he's going faster than he should); let go before `least` of that and it's worth nothing. The next turn counts as linked for `linkTime` s.
+ */
+export const CARVE = {
+  tuck: 27, tuckPush: 5, stop: 2.5, brake: 27, coast: 4.5, scrub: 9, across: 0.45, slowest: 2.5, top: 28,
+  angle: 0.8, angleFast: 0.42, angleSlash: 1.15, bite: 9, grip: 5, gripFast: 3.4, gripBrake: 3,
+  loadTime: 0.75, least: 0.45, spring: 6, linkTime: 1.6, points: 10,
+};
 /** Steering freely on the jet ski, round the whale. `bump` is what a big iceberg does to him. */
 export const JET = { speed: 17, idle: 6, accel: 30, boost: 27, turn: 4.2, bump: 6, bounce: 13 };
 /**

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { compact, glow, metal, shared } from './materials.js';
+import { bevelBox } from './wear.js';
 
 const H = Math.PI / 2;
 export const SHOCK = '#ffe04a';
@@ -30,8 +31,8 @@ export function createBelt() {
   add(body, band(0, 0.2, 0), black);
   for (const y of [0.105, -0.105]) add(body, band(0.018, 0.035, y), yellow);
   // Buckle and the collar the button sits in.
-  add(body, new THREE.BoxGeometry(0.46, 0.34, 0.1), yellow, 0, 0, B + 0.02);
-  add(body, new THREE.BoxGeometry(0.38, 0.27, 0.12), black, 0, 0, B + 0.025);
+  add(body, bevelBox(0.46, 0.34, 0.1), yellow, 0, 0, B + 0.02);
+  add(body, bevelBox(0.38, 0.27, 0.12), black, 0, 0, B + 0.025);
   add(body, new THREE.CylinderGeometry(0.125, 0.14, 0.08, 28), steel, 0, 0, B + 0.1, H);
   compact(body);
   g.add(body);
@@ -47,7 +48,7 @@ export function createBelt() {
   const cells = Array.from({ length: LIGHTS }, (_, i) => {
     const a = ((i + 0.5) / LIGHTS) * 1.72 * Math.PI - 0.36 * Math.PI - H; // leaves the front to the buckle
     const x = Math.cos(a), z = Math.sin(a);
-    return add(g, new THREE.BoxGeometry(0.13, 0.085, 0.035), on, x * (A + 0.012), 0, z * (B + 0.012), 0, Math.atan2(x / A, z / B));
+    return add(g, bevelBox(0.13, 0.085, 0.035), on, x * (A + 0.012), 0, z * (B + 0.012), 0, Math.atan2(x / A, z / B));
   });
   // Light both sides evenly, finishing at the back.
   const order = cells.map((c) => c.position.z).map((z, i) => [z, i]).sort((a, b) => b[0] - a[0]).map(([, i]) => i);

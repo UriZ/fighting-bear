@@ -1,4 +1,4 @@
-// Mountains for the far side of a level: ridges and gullies cut by the weather, dressed in snow and rock, or in jungle.
+// Mountains for the far side of a level: ridges and gullies cut by the weather, dressed in snow and rock.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE } from './environment.js';
@@ -73,35 +73,25 @@ const DRESS = {
     vec3 rock = mix(vec3(0.05, 0.07, 0.11), vec3(0.2, 0.24, 0.31), ledge * 0.7 + n2 * 0.4);
     float lie = smoothstep(0.42, 0.62, vMn.y + (n1 - 0.5) * 0.5 + (n2 - 0.5) * 0.35);
     diffuseColor.rgb = mix(rock, mix(vec3(0.5, 0.63, 0.82), vec3(0.88, 0.93, 0.98), n1 * 0.6 + 0.4 * lie), lie);`,
-  // Jungle: every gully full of trees, bare red-brown rock on the knife edges, waterfall streaks down the steepest.
-  jungle: `
-    float steep = 1.0 - vMn.y, crowns = noise(vMw.xz * 0.55 + vMw.y * 0.3) * 0.6 + noise(vMw.xz * 1.3 + vMw.y) * 0.4;
-    vec3 green = mix(vec3(0.015, 0.1, 0.025), vec3(0.17, 0.4, 0.05), crowns * 0.7 + n1 * 0.35);
-    green = mix(green, vec3(0.27, 0.38, 0.1), smoothstep(0.5, 0.75, n1) * 0.55);
-    vec3 rock = mix(vec3(0.09, 0.06, 0.05), vec3(0.28, 0.17, 0.11), n2);
-    diffuseColor.rgb = mix(green, rock, smoothstep(0.56, 0.74, steep + (n2 - 0.5) * 0.5) * 0.75);`,
 };
 /** `fade`: how much of the haze reaches them; they stand further off than anything else, and must still be seen. */
 export function mountainMaterial(dress, { fade = 1, haze = null } = {}) {
-  const real = { value: 1 };
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, fog: !haze });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, shared, { uHaze: { value: new THREE.Color(haze ?? '#000') }, uReal: real });
+    Object.assign(s.uniforms, shared, { uHaze: { value: new THREE.Color(haze ?? '#000') } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMw, vMn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMw = position; vMn = normalize(mat3(modelMatrix) * normal);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMw, vMn; uniform vec3 uHaze; uniform float uReal; ${NOISE}
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMw, vMn; uniform vec3 uHaze; ${NOISE}
         float lumps(vec2 p) { return fbm0(p * 0.09) + fbm0(p * 0.37) * 0.3; }`)
       .replace('#include <color_fragment>', `float n1 = fbm(vMw.xz * 0.05 + vMw.y * 0.02), n2 = fbm(vec2(vMw.x + vMw.z, vMw.y * 1.6) * 0.17 + 4.0);${DRESS[dress]}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec2 q = vMw.xz + vMw.y * vec2(0.5, 0.3); float e = 0.6, h0 = lumps(q);
           normal = normalize(normal + (viewMatrix * vec4(h0 - lumps(q + vec2(e, 0.0)), 0.0, h0 - lumps(q + vec2(0.0, e)), 0.0)).xyz * 3.2); }`)
       .replace('#include <fog_fragment>', haze
-        ? `float away = 1.0 - exp(-length(vViewPosition) * uReal * ${(0.0016 * fade).toFixed(5)}); gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, clamp(away + 0.35 * exp(-max(vMw.y, 0.0) * 0.045), 0.0, 1.0));`
+        ? `float away = 1.0 - exp(-length(vViewPosition) * ${(0.0016 * fade).toFixed(5)}); gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, clamp(away + 0.35 * exp(-max(vMw.y, 0.0) * 0.045), 0.0, 1.0));`
         : '#include <fog_fragment>');
   };
   m.customProgramCacheKey = () => `mountain${dress}${fade}${haze}`;
-  // Drawn small and near instead of big and far (see Island), this says by how much, so the haze is right.
-  m.real = real;
   return m;
 }
 /** Many of them as one. `list` is `{ x, y, z, turn, range?, ...shape }`. */
@@ -109,20 +99,4 @@ export function mountains(rng, list, material) {
   const m = new THREE.Mesh(mergeGeometries(list.map(({ x, y, z, turn = rng() * TAU, ...shape }) => (shape.range ? rangeGeometry : mountainGeometry)(rng, shape).rotateY(turn).translate(x, y, z))), material);
   m.receiveShadow = false;
   return m;
-}
-/**
- * Land too far off to draw where it is: shrunk towards the eye until it's within `reach`, it looks just the same.
- * `at` is about where it stands.
- */
-export class Island {
-  constructor(mesh, at, reach = 560) {
-    Object.assign(this, { mesh, at, reach });
-    mesh.frustumCulled = false;
-  }
-  update(eye) {
-    const k = Math.min(1, this.reach / Math.max(1, Math.hypot(this.at.x - eye.x, this.at.z - eye.z)));
-    this.mesh.scale.setScalar(k);
-    this.mesh.position.copy(eye).multiplyScalar(1 - k);
-    this.mesh.material.real.value = 1 / k;
-  }
 }

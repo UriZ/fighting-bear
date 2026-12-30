@@ -2,7 +2,9 @@
 // by, the asteroid belt, a stretch at warp speed), the fiery way down through the Martian sky, and the red plain.
 // Everything that lives on the sky dome follows the camera and is placed by how far along the route he is.
 import * as THREE from 'three';
-import { FOG, Gate, NOISE, SKY, Shards, bergGeometry, createDen, createTerrain, createWater } from './environment.js';
+import { EARTH, earthTexture } from './earth.js';
+import { FOG, Gate, NOISE, SKY, Shards, createDen, createTerrain, createWater } from './environment.js';
+import { bergGeometry } from './berg.js';
 import { LavaPools } from './fireworld.js';
 import { compact, shared } from './materials.js';
 import { Shore } from './water.js';
@@ -15,6 +17,7 @@ import { CATCH } from '../sim/tuning.js';
 import { catchPhase } from '../sim/fly.js';
 import { PLANE_LIFT } from './sky.js';
 import { ROCKET_TAIL } from './rocket.js';
+import { bevelBox } from './wear.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -127,14 +130,17 @@ export function createDome(sun = SUN) {
   return { mesh: s, uniforms };
 }
 
+/** How much bigger than the Earth the glow of its air reaches. */
+const AIR = 1.09;
 /** A planet, lit by the sun, with a glowing rim of air. `kind` 0 Earth, 1 Moon, 2 Mars. */
 export function createPlanet(kind, sun = SUN) {
-  const uniforms = { ...shared, uSun: { value: sun }, uKind: { value: kind }, uShow: { value: 1 }, uRound: { value: 0 } };
+  const uniforms = { ...shared, uSun: { value: sun }, uKind: { value: kind }, uShow: { value: 1 }, uRound: { value: 0 }, uMap: { value: kind ? null : earthTexture() } };
   const m = new THREE.ShaderMaterial({
     fog: false, transparent: true, depthWrite: false, uniforms,
-    vertexShader: /* glsl */ `varying vec3 vN, vW, vL; uniform float uRound;
+    vertexShader: /* glsl */ `varying vec3 vN, vW, vL; flat varying vec3 vX, vY, vZ, vMid; uniform float uRound, uKind;
       void main() {
-        vL = normalize(position); vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+        vL = normalize(position); vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position * (uKind < 0.5 && uRound > 0.5 ? ${AIR.toFixed(3)} : 1.0), 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+        vX = normalize(modelMatrix[0].xyz); vY = normalize(modelMatrix[1].xyz); vZ = normalize(modelMatrix[2].xyz); vMid = modelMatrix[3].xyz;
         // A lens pulls a ball near the edge of the picture into an egg. With uRound it's drawn as if it were in the middle, then
         // moved to its place, so it's a circle wherever it is.
         vec3 mid = (viewMatrix * vec4(modelMatrix[3].xyz, 1.0)).xyz;
@@ -146,31 +152,24 @@ export function createPlanet(kind, sun = SUN) {
           gl_Position = vec4((q.xy / q.w + at.xy / at.w) * q.w, q.zw);
         }
       }`,
-    fragmentShader: /* glsl */ `varying vec3 vN, vW, vL; uniform float uTime, uKind, uShow, uRound; uniform vec3 uSun; ${NOISE}
+    fragmentShader: /* glsl */ `varying vec3 vN, vW, vL; flat varying vec3 vX, vY, vZ, vMid; uniform float uTime, uKind, uShow, uRound; uniform vec3 uSun; ${NOISE}
       float tri(vec3 d, float s) { vec3 w = pow(abs(d), vec3(4.0)); w /= w.x + w.y + w.z; return fbm(d.yz * s) * w.x + fbm(d.xz * s + 3.1) * w.y + fbm(d.xy * s + 7.3) * w.z; }
+      ${EARTH}
       void main() {
         vec3 n = normalize(vN), v = normalize(cameraPosition - vW), l = vL;
+        float r = 0.0, soft = 0.0;
+        if (uKind < 0.5 && uRound > 0.5) {
+          // Seen whole, the ball drawn is a little bigger than the Earth, to leave room round it for the glow of its air.
+          v = normalize(cameraPosition - vMid);
+          vec3 s = (n - v * dot(n, v)) * ${AIR.toFixed(3)}; r = length(s); soft = fwidth(r);
+          n = normalize(s + v * sqrt(max(1.0 - r * r, 0.0)));
+          l = normalize(transpose(mat3(vX, vY, vZ)) * n);
+        }
         float sun = dot(n, uSun), lit = smoothstep(-0.15, 0.35, sun);
         float rim = pow(clamp(1.0 - dot(n, v), 0.0, 1.0), 3.0);
         vec3 col, air; float night = 0.0;
         if (uKind < 0.5) {
-          float land = smoothstep(0.5, 0.56, tri(l, 2.2) + 0.08 * tri(l, 9.0));
-          col = mix(vec3(0.02, 0.12, 0.36), vec3(0.03, 0.2, 0.45), tri(l, 6.0));
-          col = mix(col, mix(vec3(0.16, 0.3, 0.1), vec3(0.45, 0.36, 0.2), tri(l, 7.0)), land);
-          col = mix(col, vec3(0.92, 0.96, 1.0), smoothstep(0.62, 0.72, abs(l.y) + 0.06 * tri(l, 8.0)));
-          float cl = smoothstep(0.52, 0.78, tri(l + vec3(uTime * 0.004, 0.0, 0.0), 4.0) * 0.7 + tri(l, 12.0) * 0.4);
-          if (uRound > 0.5) {
-            // Seen whole: finer coasts, small ice caps, and weather drawn out in curling bands.
-            float hi = tri(l, 5.0) * 0.32 + tri(l, 15.0) * 0.16; land = smoothstep(0.7, 0.735, tri(l, 1.7) + hi - 0.02);
-            col = mix(vec3(0.012, 0.075, 0.27), vec3(0.03, 0.26, 0.46), smoothstep(0.6, 0.71, tri(l, 1.7) + hi));
-            col = mix(col, mix(vec3(0.1, 0.24, 0.07), vec3(0.5, 0.38, 0.2), smoothstep(0.4, 0.62, tri(l, 4.0) + 0.25 * (0.4 - abs(l.y)))), land);
-            col = mix(col, vec3(0.93, 0.97, 1.0), smoothstep(0.9, 0.93, abs(l.y) + 0.07 * (tri(l, 9.0) - 0.5)));
-            vec3 q = l + 0.16 * vec3(tri(l, 3.0), 0.0, tri(l + 4.0, 3.0)) + vec3(uTime * 0.003, 0.0, 0.0);
-            cl = smoothstep(0.5, 0.74, tri(q * vec3(1.0, 2.3, 1.0), 3.2) * 0.72 + tri(q, 14.0) * 0.32) * 0.95;
-          }
-          col = mix(col, vec3(1.0), cl * 0.9);
-          air = vec3(0.3, 0.6, 1.0);
-          night = land * (1.0 - cl) * smoothstep(0.55, 0.75, tri(l, 30.0)) * 1.4;
+          air = vec3(0.0); col = vec3(0.0);
         } else if (uKind < 1.5) {
           float maria = smoothstep(0.45, 0.6, tri(l, 1.6));
           col = mix(vec3(0.68, 0.67, 0.64), vec3(0.32, 0.32, 0.33), maria);
@@ -189,6 +188,15 @@ export function createPlanet(kind, sun = SUN) {
         c += air * rim * (0.25 + 1.4 * smoothstep(-0.3, 0.4, sun));
         // The very edge fades over a pixel, so it's a clean line.
         float edge = dot(n, v);
+        if (uKind < 0.5) {
+          c = earth(l, n, v, uSun);
+          if (uRound > 0.5) {
+            float in0 = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, r), far = clamp((r - 1.0) / ${(AIR - 1).toFixed(3)}, 0.0, 1.0);
+            float glow = exp(-far * 5.0) * (1.0 - far) * smoothstep(-0.25, 0.5, dot(n, uSun)) * 0.75;
+            gl_FragColor = vec4(mix(vec3(0.3, 0.58, 1.0), c, in0), uShow * max(in0, glow));
+            return;
+          }
+        }
         gl_FragColor = vec4(c, uShow * (uRound > 0.5 ? smoothstep(0.0, max(0.03, fwidth(edge)), edge) : 1.0));
       }`,
   });
@@ -255,7 +263,7 @@ function createPad(x, z, y) {
   base.position.y = 0.2;
   g.add(base);
   for (let i = 0; i < 8; i++) {
-    const s = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.05, 0.4), i % 2 ? red : new THREE.MeshStandardMaterial({ color: '#f2e9d8', roughness: 0.6 }));
+    const s = new THREE.Mesh(bevelBox(1.2, 0.05, 0.4), i % 2 ? red : new THREE.MeshStandardMaterial({ color: '#f2e9d8', roughness: 0.6 }));
     const a = (i / 8) * Math.PI * 2;
     s.position.set(Math.cos(a) * 4.1, 0.63, Math.sin(a) * 4.1);
     s.rotation.y = -a;
@@ -264,18 +272,18 @@ function createPad(x, z, y) {
   // The gantry: a lattice tower with a swing arm, and lights up its side.
   const tower = new THREE.Group();
   for (const [dx, dz] of [[-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 13, 0.16), red);
+    const leg = new THREE.Mesh(bevelBox(0.16, 13, 0.16), red);
     leg.position.set(dx, 6.5, dz);
     tower.add(leg);
   }
   for (let h = 1; h < 13; h += 1.4)
     for (const [w, d, rx] of [[1.6, 0.1, 0], [0.1, 1.6, 0]]) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, 0.1, d), red);
+      const b = new THREE.Mesh(bevelBox(w, 0.1, d), red);
       b.position.y = h;
       b.rotation.x = rx;
       tower.add(b);
     }
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(3, 0.3, 0.6), steel);
+  const arm = new THREE.Mesh(bevelBox(3, 0.3, 0.6), steel);
   arm.position.set(-1.9, 9.5, 0);
   tower.add(arm);
   for (let h = 2; h < 13; h += 3) {
@@ -292,7 +300,7 @@ function createPad(x, z, y) {
   for (const a of [0.7, 2.4, 4, 5.5]) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 6, 6), steel);
     pole.position.set(Math.cos(a) * 9, 3, Math.sin(a) * 9);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.4, 0.3), lamp);
+    const head = new THREE.Mesh(bevelBox(0.8, 0.4, 0.3), lamp);
     head.position.set(Math.cos(a) * 9, 6.1, Math.sin(a) * 9);
     head.lookAt(0, 0, 0);
     g.add(pole, head);
@@ -456,7 +464,7 @@ function createCatchTower(level) {
   const red = new THREE.MeshStandardMaterial({ color: '#ff4a3a', emissive: '#ff2a1a', emissiveIntensity: 5 });
   const white = new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffd890', emissiveIntensity: 1.1 });
   const beam = (a, b, t, mat) => {
-    const d = b.clone().sub(a), m = new THREE.Mesh(new THREE.BoxGeometry(t, t, d.length()), mat);
+    const d = b.clone().sub(a), m = new THREE.Mesh(bevelBox(t, t, d.length()), mat);
     m.position.copy(a).add(b).multiplyScalar(0.5);
     m.lookAt(b);
     return m;
@@ -471,7 +479,7 @@ function createCatchTower(level) {
       tower.add(beam(V(x0, y, z0), V(x1, y + 3.4, z1), 0.12, steel), beam(V(x1, y, z1), V(x0, y + 3.4, z0), 0.12, steel), beam(V(x0, y, z0), V(x1, y, z1), 0.16, steel));
     }
   // A footing, and red lights winking at the top.
-  const foot = new THREE.Mesh(new THREE.BoxGeometry(w + 2.2, 0.8, w + 2.2), new THREE.MeshStandardMaterial({ color: '#6a6e74', roughness: 0.9 }));
+  const foot = new THREE.Mesh(bevelBox(w + 2.2, 0.8, w + 2.2), new THREE.MeshStandardMaterial({ color: '#6a6e74', roughness: 0.9 }));
   foot.position.y = 0.1;
   tower.add(foot);
   const blink = [];
@@ -486,7 +494,7 @@ function createCatchTower(level) {
 
   // The carriage that holds the arms, round the tower at their height.
   const ay = armHeight(ground);
-  const carriage = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 1.6, w + 0.8), pale);
+  const carriage = new THREE.Mesh(bevelBox(w + 0.8, 1.6, w + 0.8), pale);
   carriage.position.set(tx, ay, C.z);
   g.add(carriage);
   // The two arms: long trusses hinged on the tower's face, with yellow pads to cradle the hull.
@@ -497,10 +505,10 @@ function createCatchTower(level) {
     const arm = new THREE.Group();
     for (const y of [-0.45, 0.45]) arm.add(beam(V(0, y, 0), V(-L, y * 0.6, 0), 0.22, pale));
     for (let x = 0; x < L - 0.6; x += 0.9) arm.add(beam(V(-x, -0.45, 0), V(-x - 0.9, 0.45 * 0.6, 0), 0.08, pale));
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.9, 0.22), hazard);
+    const pad = new THREE.Mesh(bevelBox(1.6, 0.9, 0.22), hazard);
     pad.position.set(-(hingeX - C.x), 0, -s * 0.16);
     arm.add(pad);
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(L * 0.8, 0.06, 0.06), white);
+    const lamp = new THREE.Mesh(bevelBox(L * 0.8, 0.06, 0.06), white);
     lamp.position.set(-L * 0.45, 0.62, 0);
     arm.add(lamp);
     pivot.add(arm);
@@ -557,7 +565,7 @@ function createBuilding(o, kit) {
     const tip = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), kit.red);
     tip.position.y = o.h + 0.2;
     for (const y of [0.45, 0.7]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.4 - y, 0.06, 0.06), kit.metal);
+      const bar = new THREE.Mesh(bevelBox(1.4 - y, 0.06, 0.06), kit.metal);
       bar.position.y = o.h * y;
       g.add(bar);
     }

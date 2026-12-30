@@ -784,6 +784,12 @@ export class Audio {
       case 'farthunder': n({ f: 150, f2: 60, t: 2.6, g: 0.5, q: 0.5, attack: 0.25 }); n({ f: 260, f2: 90, t: 1.5, g: 0.25, q: 0.6, at: 0.7, attack: 0.3 }); t({ f: 48, f2: 31, t: 2.2, g: 0.28, type: 'sine', attack: 0.4 }); break;
       case 'air': n({ f: 500, f2: 1500, t: 0.6, g: 0.2, q: 0.6, attack: 0.15 }); break;
       case 'trick': [523.3, 784, 1046.5].forEach((f, i) => t({ f, t: 0.26, g: 0.15, type: 'triangle', at: i * 0.06 })); n({ f: 900, f2: 300, t: 0.2, g: 0.25 }); break;
+      case 'carve': {
+        // Snow torn off by the edge, rising, and the thump of the board springing straight.
+        const k = opts?.power ?? 0.7;
+        n({ f: 700, f2: 3200, t: 0.2 + k * 0.12, g: 0.16 + k * 0.14, q: 0.6 }); t({ f: 120, f2: 62, t: 0.12, g: 0.16 * k, type: 'sine' });
+        break;
+      }
       case 'dash': n({ f: 500, f2: 1900, t: 0.24, g: 0.26, q: 0.7 }); this.sound('hup'); break;
       case 'overheat': t({ f: 620, f2: 150, t: 0.5, g: 0.2, type: 'square', cut: 1500 }); n({ f: 5000, t: 0.7, g: 0.12, type: 'highpass' }); break;
       case 'win': [261.6, 329.6, 392, 523.3, 659.3, 784].forEach((f, i) => t({ f, t: 1.9, g: 0.13, type: 'triangle', at: i * 0.17, attack: 0.03 })); break;

@@ -6,6 +6,7 @@ import { coneGeometry, coneMaterial } from './forestworld.js';
 import { compact, furMaterials, glow } from './materials.js';
 import { Rig } from './rig.js';
 import { ball, both, limb, sculpt } from './sculpt.js';
+import { bevelBox } from './wear.js';
 
 const { damp, smoothstep: step, lerp } = THREE.MathUtils;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -171,7 +172,7 @@ export class RodentView {
     // Two great yellow front teeth.
     const [tx, ty, tz, tw, th] = kind.teeth, tooth = new THREE.MeshStandardMaterial({ color: '#f2d489', roughness: 0.35 });
     for (const x of [-1, 1]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(tw, th, tw * 0.4, 1, 2, 1), tooth);
+      const m = new THREE.Mesh(bevelBox(tw, th, tw * 0.4, 1, 2, 1), tooth);
       m.rotation.x = 0.12;
       m.castShadow = true;
       rig.attach('head', m, [tx * x, ty, tz]);

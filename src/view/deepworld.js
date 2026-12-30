@@ -3,10 +3,12 @@ import * as THREE from 'three';
 import { createRng } from '../sim/math.js';
 import { buildWorld } from '../sim/world.js';
 import { seabedHeight } from '../sim/dive.js';
-import { Gate, NOISE, Shards, bergGeometry, iceMaterial, syncBlocks } from './environment.js';
+import { Gate, NOISE, Shards, iceMaterial, syncBlocks } from './environment.js';
+import { bergGeometry } from './berg.js';
 import { compact, glow, shared } from './materials.js';
 import { tube } from './arctic.js';
 import { HEAT } from './shades.js';
+import { bevelBox, weather } from './wear.js';
 
 const WATER = new THREE.Color('#0b4a66');
 const DENSITY = 0.0185;
@@ -30,6 +32,7 @@ export function litMaterial(key, opts, color, { light = 1.1, vertex = '' } = {})
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, ...opts });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, shared);
+    if (opts.flatShading) weather(s, { noise: false });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vW, vWN; varying float vH; uniform float uTime;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -261,7 +264,7 @@ function createBones(level, z0, z1) {
     for (const dz of [0, (z1 - z0) / N / 2]) {
       const v = add(new THREE.CylinderGeometry(0.62, 0.62, 0.8, 10).rotateX(Math.PI / 2));
       v.position.set(0, top, z + dz);
-      const f = add(new THREE.BoxGeometry(0.2, 1.1, 0.5));
+      const f = add(bevelBox(0.2, 1.1, 0.5));
       f.position.set(0, top + 0.8, z + dz);
       f.rotation.x = -0.4;
     }

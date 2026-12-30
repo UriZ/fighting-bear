@@ -7,7 +7,7 @@ const MAX = 48, STUCK = 60;
 export class Spikes {
   constructor(scene) {
     const geo = new THREE.ConeGeometry(0.1, 1.15, 6, 1);
-    const mat = new THREE.MeshStandardMaterial({ color: '#c9f3ff', emissive: '#1fb6e0', emissiveIntensity: 0.9, roughness: 0.05, flatShading: true });
+    const mat = new THREE.MeshStandardMaterial({ color: '#c9f3ff', emissive: '#1fb6e0', emissiveIntensity: 0.9, roughness: 0.05, flatShading: true, userData: { ice: true } });
     const pool = (n) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
       m.count = 0;

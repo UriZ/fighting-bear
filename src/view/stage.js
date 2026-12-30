@@ -7,9 +7,9 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { HEAT } from './shades.js';
 
 const Grade = {
-  uniforms: { tDiffuse: { value: null }, uHurt: { value: 0 }, tHeat: { value: null }, uPixel: { value: new THREE.Vector2(1, 1) }, uInfrared: { value: 0 }, uWater: { value: 0 }, uClock: { value: 0 }, uHeat: { value: 0 }, uRoar: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uWide: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, uHurt: { value: 0 }, tHeat: { value: null }, uPixel: { value: new THREE.Vector2(1, 1) }, uInfrared: { value: 0 }, uWater: { value: 0 }, uClock: { value: 0 }, uHeat: { value: 0 }, uRoar: { value: new THREE.Vector4(0.5, 0.5, 0, 0) }, uWide: { value: 1 }, uDot: { value: new THREE.Vector2(1, 1) } },
   vertexShader: `varying vec2 vU; void main() { vU = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-  fragmentShader: `varying vec2 vU; uniform sampler2D tDiffuse; uniform float uHurt, uInfrared, uWater, uClock, uHeat; uniform sampler2D tHeat; uniform vec2 uPixel; uniform vec4 uRoar; uniform float uWide;
+  fragmentShader: `varying vec2 vU; uniform sampler2D tDiffuse; uniform float uHurt, uInfrared, uWater, uClock, uHeat; uniform sampler2D tHeat; uniform vec2 uPixel; uniform vec4 uRoar; uniform float uWide; uniform vec2 uDot;
     // Violet, red, orange, then white hot.
     vec3 thermal(float h) {
       vec3 c = mix(vec3(0.16, 0.05, 0.5), vec3(0.85, 0.06, 0.3), smoothstep(0.12, 0.45, h));
@@ -47,7 +47,14 @@ const Grade = {
         at += push / vec2(uWide, 1.0);
         // It splits the colours a hair at its edge.
         c = vec3(texture2D(tDiffuse, at + push * 0.28).r, texture2D(tDiffuse, at).g, texture2D(tDiffuse, at - push * 0.28).b);
-      } else c = texture2D(tDiffuse, at).rgb;
+      } else {
+        // Sharper: each dot is pushed away from its neighbours, less where they already differ a lot, so nothing gets a halo.
+        c = texture2D(tDiffuse, at).rgb;
+        vec3 n = texture2D(tDiffuse, at + vec2(0.0, uDot.y)).rgb, s = texture2D(tDiffuse, at - vec2(0.0, uDot.y)).rgb, e = texture2D(tDiffuse, at + vec2(uDot.x, 0.0)).rgb, w = texture2D(tDiffuse, at - vec2(uDot.x, 0.0)).rgb;
+        vec3 lo = min(c, min(min(n, s), min(e, w))), hi = max(c, max(max(n, s), max(e, w)));
+        float k = -0.17 * sqrt(clamp(min(lo.g, 1.0 - hi.g) / max(hi.g, 0.001), 0.0, 1.0));
+        c = clamp((c + (n + s + e + w) * k) / (1.0 + 4.0 * k), 0.0, 1.0);
+      }
       if (any(isnan(c)) || any(isinf(c))) c = vec3(0.0);
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, 1.16);
@@ -89,9 +96,14 @@ export class Stage {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 900);
     this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 }));
+    // Only the picture of the world is antialiased; doing the steps after it that way too costs a lot and shows nothing.
+    this.composer.renderTarget1.samples = 0;
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 0.22, 0.4, 1.0);
     guardBloom(this.bloom);
+    // Glow is soft: a quarter of the picture is plenty for it.
+    const fit = this.bloom.setSize.bind(this.bloom);
+    this.bloom.setSize = (w, h) => fit(w / 2, h / 2);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(Grade);
@@ -101,7 +113,10 @@ export class Stage {
     this.ratio = Math.min(devicePixelRatio, 1.5);
     // Small dense screens look rough below one pixel per point, and have few pixels to save.
     this.minRatio = Math.min(innerWidth, innerHeight) < 600 ? 1 : 0.75;
-    this.slow = 0;
+    // As sharp as the screen itself, up to two dots to the point, if the machine turns out to manage it.
+    this.maxRatio = Math.min(devicePixelRatio, 2);
+    this.slow = this.easy = this.age = 0;
+    this.strikes = {};
     this.onResize = () => {};
     // Watch the canvas, not the window: phone address bars change one without the other.
     new ResizeObserver(() => this.resize()).observe(canvas);
@@ -115,19 +130,32 @@ export class Stage {
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.ratio);
     this.composer.setSize(w, h);
+    this.grade.uniforms.uDot.value.set(1 / Math.round(w * this.ratio), 1 / Math.round(h * this.ratio));
     const k = this.ratio / 2;
     this.heat.setSize(Math.ceil(w * k), Math.ceil(h * k));
     this.grade.uniforms.uPixel.value.set(1 / this.heat.width, 1 / this.heat.height);
     this.camera.updateProjectionMatrix();
     this.onResize(h * this.ratio);
   }
-  /** Drop resolution when the machine can't keep up, rather than dropping frames. */
+  /** Drop resolution when the machine can't keep up, rather than dropping frames; and after a good while of keeping up easily, try a step sharper. What proved too much twice isn't tried again. */
   adapt(dt) {
     if (dt > 0.06) return; // a hitch or tab switch says nothing about steady speed
+    // Nor do the first seconds, while everything is still being got ready.
+    if ((this.age += dt) < 4) return;
     this.slow = THREE.MathUtils.lerp(this.slow, dt, 0.015);
     if (this.slow > 1 / 48 && this.ratio > this.minRatio) {
-      this.ratio = Math.max(this.minRatio, this.ratio - 0.25);
+      const less = Math.max(this.minRatio, this.ratio - 0.25);
+      if ((this.strikes[this.ratio] = (this.strikes[this.ratio] ?? 0) + 1) > 1) this.maxRatio = less;
+      this.ratio = less;
       this.slow = 1 / 60;
+      this.easy = 0;
+      this.resize();
+      return;
+    }
+    this.easy = this.slow < 1 / 57 ? this.easy + dt : 0;
+    if (this.easy > 6 && this.ratio < this.maxRatio) {
+      this.ratio = Math.min(this.maxRatio, this.ratio + 0.25);
+      this.easy = 0;
       this.resize();
     }
   }

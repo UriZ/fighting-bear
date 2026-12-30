@@ -8,6 +8,7 @@ import { ROAR_QUIET } from '../calls.js';
 import { coneGeometry, coneMaterial } from './forestworld.js';
 import { FOOT } from './footprints.js';
 import { seeing } from './pines.js';
+import { bevelBox } from './wear.js';
 
 const damp = THREE.MathUtils.damp, clamp = THREE.MathUtils.clamp;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -23,8 +24,8 @@ function createScarf(color) {
   // Two tails, knotted at the side, with a fringe.
   const tails = [0, 1].map((i) => {
     const t = new THREE.Group(), len = 0.62 + i * 0.16;
-    t.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, len, 0.05).translate(0, -len / 2, 0), wool));
-    for (let k = 0; k < 4; k++) t.add(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.03).translate(-0.075 + k * 0.05, -len - 0.05, 0), wool));
+    t.add(new THREE.Mesh(bevelBox(0.2, len, 0.05).translate(0, -len / 2, 0), wool));
+    for (let k = 0; k < 4; k++) t.add(new THREE.Mesh(bevelBox(0.03, 0.12, 0.03).translate(-0.075 + k * 0.05, -len - 0.05, 0), wool));
     t.position.set(0.42 + i * 0.1, -0.14, 0.36 - i * 0.14);
     t.rotation.set(-0.25, 0.4, 0.12 + i * 0.2);
     g.add(t);

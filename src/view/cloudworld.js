@@ -4,8 +4,10 @@ import * as THREE from 'three';
 import { createRng } from '../sim/math.js';
 import { courseX, laneHalf } from '../sim/sea.js';
 import { buildWorld, landHeight } from '../sim/world.js';
-import { NOISE, Shards, bergGeometry, breakage, createDen, createFloes, createTerrain, iceMaterial, syncBlocks } from './environment.js';
+import { NOISE, Shards, breakage, createDen, createFloes, createTerrain, iceMaterial, syncBlocks } from './environment.js';
+import { bergGeometry } from './berg.js';
 import { compact, glow, shared } from './materials.js';
+import { bevelBox, weather } from './wear.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const FOG = new THREE.Color('#7d5578');
@@ -276,11 +278,12 @@ function createDrift(u) {
 function rockMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, flatShading: true });
   m.onBeforeCompile = (s) => {
+    weather(s, { noise: false });
     Object.assign(s.uniforms, shared);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; uniform float uTime; ${NOISE} float gVein;`)
-      .replace('#include <color_fragment>', `
+      .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 wn = normalize(cross(dFdx(vW), dFdy(vW)));
         float far = smoothstep(30.0, 90.0, length(vViewPosition)), n1 = fbm(vW.xz * 0.22 + vW.y * 0.07), n2 = mix(fbm(vec2(vW.x + vW.z, vW.y) * 1.1), 0.5, far);
         // Beds of rock, dark and pale, tipped a little, with thin cracks between; long cracks run down through them.
@@ -536,7 +539,7 @@ function createPad(x, y, z, r) {
     g.add(m);
   };
   add(new THREE.CylinderGeometry(r, r + 0.18, 0.16, 48), dark, 0, 0.04, 0);
-  for (let i = 0; i < 16; i++) add(new THREE.BoxGeometry(0.3, 0.02, 0.5), stripe, Math.sin((i / 16) * 6.283) * (r - 0.32), 0.125, Math.cos((i / 16) * 6.283) * (r - 0.32), (i / 16) * 6.283 + 0.5);
+  for (let i = 0; i < 16; i++) add(bevelBox(0.3, 0.02, 0.5), stripe, Math.sin((i / 16) * 6.283) * (r - 0.32), 0.125, Math.cos((i / 16) * 6.283) * (r - 0.32), (i / 16) * 6.283 + 0.5);
   add(new THREE.TorusGeometry(r - 0.72, 0.035, 8, 60).rotateX(Math.PI / 2), glow('#59e2ff', 2.4), 0, 0.13, 0);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * 6.283 + 0.26;

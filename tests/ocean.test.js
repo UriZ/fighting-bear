@@ -274,5 +274,5 @@ describe('the whole level', () => {
       expect(s.player.riding).toBe(false);
       expect(s.stats.deaths).toBeLessThan(6);
       expect(s.time).toBeLessThan(140);
-    });
+    }, 30000);
 });

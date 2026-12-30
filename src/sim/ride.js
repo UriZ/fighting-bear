@@ -1,7 +1,8 @@
 import { approach, clamp, smoothstep } from './math.js';
 import { PIPE, SURF, SURF_ALONG, courseX, crestDist, faceSteep, overCrest, pipeAt } from './slope.js';
 import { laneHalf, rideHeight, seaHeight } from './sea.js';
-import { JET, PLAYER, RIDE } from './tuning.js';
+import { CARVE, JET, PLAYER, RIDE } from './tuning.js';
+import { carveSnow, carves, letGo } from './carve.js';
 import { turnToward } from './math.js';
 import { FLY, takeoffTime } from './tuning.js';
 import { updateFlight } from './fly.js';
@@ -19,7 +20,7 @@ const TAU = Math.PI * 2;
 
 export function mount(sim, fresh = false) {
   const p = sim.player;
-  Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0, dunk: 0, under: false });
+  Object.assign(p, { riding: true, grounded: true, swimming: false, vz: Math.min(p.vz, -9), airT: 0, airLeft: 0, spin: 0, flip: 0, trick: null, done: [], grab: 0, boost: 0, lean: 0, dunk: 0, under: false, edge: 0, load: 0, loadSide: 0, skid: 0, links: 0, linkT: 0 });
   if (sim.level.moon) boardMoon(sim, fresh);
   else if (sim.level.jets) wearJets(sim, fresh);
   else if (sim.level.sky) {
@@ -144,7 +145,10 @@ export function updateRide(sim, dt, input) {
     : base;
   p.carve = (p.carve ?? 0) + ((p.grounded ? carve : 0) - (p.carve ?? 0)) * (1 - Math.exp(-7 * dt));
 
+  const snow = carves(L, pipe);
+  if (!snow || !p.grounded) letGo(p, dt);
   if (arena) steerFree(p, dt, mx, mz);
+  else if (snow && p.grounded) carveSnow(sim, dt, mx, mz, drift);
   else if (p.grounded) {
     const grip = pipe > 0.5 ? (Math.abs(mx) > 0.2 ? 3.4 : 0.35) : 5;
     p.vx += (drift + (mx > 0 ? mx * room : mx) * RIDE.steer - p.vx) * (1 - Math.exp(-grip * dt));
@@ -276,12 +280,12 @@ export function updateRide(sim, dt, input) {
     p.tiltZ = hz;
   }
   if (!arena) {
-    p.vz = Math.min(p.vz, -RIDE.slowest);
+    p.vz = Math.min(p.vz, -(snow ? CARVE.slowest : RIDE.slowest));
     // On the wave his board points up the face as he climbs, and down it as he drops.
     p.heading = Math.atan2(p.vx, p.vz) + (wave ? p.carve * 0.65 : 0);
   }
   // In the arena he leans into the turn; otherwise by how hard he's going sideways.
-  const turn = arena ? clamp(Math.sin(p.heading - (p.lastHeading ?? p.heading)) / dt / -JET.turn, -1, 1) : clamp((p.vx - drift) / RIDE.steer - (wave ? p.carve * 0.8 : 0), -1, 1);
+  const turn = arena ? clamp(Math.sin(p.heading - (p.lastHeading ?? p.heading)) / dt / -JET.turn, -1, 1) : clamp(snow && p.grounded ? p.edge * (0.72 + 0.28 * p.load) : (p.vx - drift) / RIDE.steer - (wave ? p.carve * 0.8 : 0), -1, 1);
   p.lastHeading = p.heading;
   p.lean += (turn - p.lean) * (1 - Math.exp(-9 * dt));
   if (!input.aiming && !input.fire && !input.blast) p.yaw = p.heading;

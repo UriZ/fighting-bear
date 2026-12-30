@@ -1,8 +1,10 @@
 import { Tracks, dentOf } from './tracks.js';
+import { letThemWear } from './wear.js';
 import * as THREE from 'three';
 import { BearView } from './bear.js';
 import { OrcaView, createBeast } from './beasts.js';
-import { bergGeometry, createEnvironment, createReflections } from './environment.js';
+import { createEnvironment, createReflections } from './environment.js';
+import { bergGeometry, shardGeometry } from './berg.js';
 import { Beam, Lightning, Particles, Rings, Slash } from './effects.js';
 import { createDeep } from './deepworld.js';
 import { createSea } from './seaworld.js';
@@ -124,6 +126,7 @@ function haloMaterial() {
 /** Turns sim state and events into pictures and sound. */
 export class GameView {
   constructor(stage, level, audio) {
+    letThemWear();
     this.stage = stage;
     this.under = 0;
     this.level = level;
@@ -174,11 +177,11 @@ export class GameView {
       scene.add(m);
       return m;
     });
-    this.iceMat = new THREE.MeshStandardMaterial({ color: '#bdf0ff', emissive: '#2a9cc4', emissiveIntensity: 0.4, roughness: 0.08, metalness: 0.1, flatShading: true, transparent: true, opacity: 0.5, depthWrite: false });
+    this.iceMat = new THREE.MeshStandardMaterial({ color: '#bdf0ff', emissive: '#2a9cc4', emissiveIntensity: 0.4, roughness: 0.08, metalness: 0.1, flatShading: true, userData: { ice: true }, transparent: true, opacity: 0.5, depthWrite: false });
     this.caseMat = caseMaterial();
     this.haloMat = haloMaterial();
-    this.caseGeo = bergGeometry(createRng(11), 2.5, 2.5, 2.6, 0.72);
-    this.iceGeo = bergGeometry(createRng(4), 2.5, 2.5, 2.7, 0.62);
+    this.caseGeo = shardGeometry(createRng(11), 2.5, 2.5, 2.6, 0.72);
+    this.iceGeo = shardGeometry(createRng(4), 2.5, 2.5, 2.7, 0.62);
     this.shells = new Map();
     this.pickupViews = new Map();
     this.snowboard = this.board = createSnowboard();
@@ -516,7 +519,7 @@ export class GameView {
     // On the board: a groove behind it, narrower and deeper on its edge in a turn.
     if (p.riding && !p.flying && !this.jet && !this.level.moon && p.grounded && sim.phase === 'playing') {
       const lean = p.lean || 0, k = Math.min(1, Math.abs(lean)), side = -Math.sign(lean) * k * 0.14;
-      this.tracks.grooves.cut(L, 'board', p.x + Math.cos(p.heading) * side, p.z - Math.sin(p.heading) * side, ...(this.level.kind === 'slope' && !this.level.surf ? [0.74 - k * 0.12, 1.05 + k * 0.2] : [0.52 - k * 0.16, 0.75 + k * 0.4]));
+      this.tracks.grooves.cut(L, 'board', p.x + Math.cos(p.heading) * side, p.z - Math.sin(p.heading) * side, ...(this.level.kind === 'slope' && !this.level.surf ? [0.74 - k * 0.3 + (p.skid ?? 0) * 0.55, 1.05 + k * 0.3 - (p.skid ?? 0) * 0.35] : [0.52 - k * 0.16, 0.75 + k * 0.4]));
     } else this.tracks.grooves.lift('board');
     for (const e of sim.enemies) this.tracks.walk(L, e);
     this.sun ??= {};
@@ -932,7 +935,7 @@ export class GameView {
         this.env.shards.burst(ev.x, ev.y, ev.z, 10, { spread: 0.8, height: 1, size: 0.35, speed: 4, up: 4 });
         a.play('crack');
         break;
-      case 'board': if (this.space) { a.play('pickup'); break; } if (this.flier) { hud.banner('Sea plane!', 'Hold on to your helmet'); this.splash(at, 0.8, 30); a.play('pickup'); break; } hud.banner('Ride!', this.jet ? 'Weave between the icebergs and hit the ramps' : 'Steer left and right. Off a jump, hold a direction to do a trick'); this.snowKick(at, 40); a.play('pickup'); break;
+      case 'board': if (this.space) { a.play('pickup'); break; } if (this.flier) { hud.banner('Sea plane!', 'Hold on to your helmet'); this.splash(at, 0.8, 30); a.play('pickup'); break; } hud.banner('Ride!', this.jet ? 'Weave between the icebergs and hit the ramps' : this.level.surf ? 'Steer left and right. Off a jump, hold a direction to do a trick' : 'Hold left or right to carve, up to tuck, down to brake'); this.snowKick(at, 40); a.play('pickup'); break;
       case 'dismount': if (this.space) { this.dust(at, 60); this.dropBoard = this.world.caughtRocket ? { ...this.world.caughtRocket, caught: true } : { x: p.x - 5, z: p.z + 7 }; hud.banner('Mars!', 'The cubs are past the martian base. Go get them'); break; } this.snowKick(at, 60); this.dropBoard = this.flier ? { x: p.x - 4, z: p.z + 6 } : { x: p.x + 1.6, z: p.z + 0.5 }; break;
       case 'countdown': if (ev.n) { hud.banner(`${ev.n}`, ev.n === 3 ? 'Strap in. Next stop: Mars' : ev.n === 1 ? 'Main engines on' : ''); a.play('count'); if (ev.n === 1) a.play('ignite'); } else { hud.banner('LIFT-OFF!', 'Up and down to climb and dive, Space to loop the loop'); a.play('liftoff'); this.shake = Math.max(this.shake, 1.6); this.boom(V(p.x, p.y + 1, p.z), 3, '#ffb060'); } break;
       case 'takeoff': if (this.space) { a.play('swoosh'); break; } hud.banner('Up we go!', 'Up and down to climb and dive. Space to loop the loop'); this.splash(at, 1.2, 60); a.play('takeoff'); break;
@@ -971,6 +974,14 @@ export class GameView {
       case 'leap': a.play('swoosh'); break;
       case 'air': a.play('air'); break;
       case 'trick': hud.trick(ev.name, ev.points); this.sparks.burst(at.setY(p.y + 0.6), 40, { color: '#ffd27a', power: 4, speed: 8, up: 5, size: 0.1, life: 0.7 }); a.play('trick'); break;
+      case 'carve': {
+        // The board springs out of the turn: one last slash of snow off its edge.
+        const fx = Math.sin(p.heading), fz = Math.cos(p.heading), out = -ev.side;
+        this.puffs.burst(V(p.x, p.y + 0.1, p.z), Math.round(14 + ev.power * 22), { wet: true, color: '#f8fbff', dir: V(fz * out * 1.3 + fx * 0.3, 0.9, -fx * out * 1.3 + fz * 0.3), cone: 0.35, speed: 5 + ev.power * 3, up: 2.5, size: 0.3, life: 1, gravity: 8, drag: 0.8, alpha: 0.95, spread: 0.6 });
+        if (ev.links >= 3) hud.trick(`${ev.links} carves in a row`, 10 * ev.links);
+        a.play('carve', { power: ev.power });
+        break;
+      }
       case 'wobble': hud.trick('Wobble!', 0); this.snowKick(at, 40); this.shake = Math.max(this.shake, 0.6); a.play('hurt'); break;
       case 'throw': a.play('dash'); break;
       case 'blast': {
@@ -1801,7 +1812,7 @@ export class GameView {
     const float = p.riding ? 0.4 : 1, dip = THREE.MathUtils.clamp((sim.team ? this.cubs[sim.cub] : bear).sink2.x, -0.4, 0.2);
     cam.position.copy(this.camPos).add(V(Math.sin(t * 61) * k + Math.sin(t * 0.53) * 0.05 * float, Math.sin(t * 73 + 1) * k + Math.sin(t * 0.71 + 1) * 0.035 * float + dip * 0.32, 0));
     cam.lookAt(this.camLook);
-    this.camRoll = damp(this.camRoll ?? 0, THREE.MathUtils.clamp(-p.vx * (p.riding ? 0.0035 : 0.0022), -0.045, 0.045), 4, rawDt);
+    this.camRoll = damp(this.camRoll ?? 0, p.edge && this.level.kind === 'slope' ? -p.edge * (0.05 + 0.035 * (p.load ?? 0)) : THREE.MathUtils.clamp(-p.vx * (p.riding ? 0.0035 : 0.0022), -0.045, 0.045), 4, rawDt);
     cam.rotateZ(this.camRoll + Math.sin(t * 57 + 2) * k * 0.05);
     cam.updateMatrixWorld();
     this.shudder(sim.team ? this.cubs[sim.cub] : bear, cam);
@@ -2115,24 +2126,36 @@ export class GameView {
     const n = _p.set(p.grounded ? -(p.tiltX ?? 0) : 0, 1, p.grounded ? -(p.tiltZ ?? 0) : 0.12).normalize();
     this.up = (this.up ?? V(0, 1, 0)).lerp(n, 1 - Math.exp(-(p.grounded ? 16 : 3) * dt)).normalize();
     const tip = _qa.setFromUnitVectors(_q.set(0, 1, 0), this.up);
-    const trick = _qb.setFromEuler(_e.set(p.flip, p.spin, -p.lean * 0.42 * (p.grounded ? 1 : 0.4), 'YXZ'));
-    const heading = _qc.setFromAxisAngle(_q.set(0, 1, 0), p.heading);
+    // On snow he lies right over into the turn, with the board's edge cutting in under him.
+    const snow = !this.jet && !this.level.surf, slip = snow ? this.slip(p) : 0, face = p.heading + slip;
+    const over = snow ? 0.62 + (p.load ?? 0) * 0.16 : 0.42;
+    // Braking, he sits back up the hill, away from where he's going.
+    const trick = _qb.setFromEuler(_e.set(p.flip, p.spin, -p.lean * over * (p.grounded ? 1 - Math.abs(p.skid ?? 0) * 0.7 : 0.4) + (snow ? Math.sign(slip) * -(p.skid ?? 0) * 0.42 : 0), 'YXZ'));
+    const heading = _qc.setFromAxisAngle(_q.set(0, 1, 0), face);
     // Board first, then him on top of it, both turning about a point at his waist.
     const base = tip.clone().multiply(heading).multiply(trick);
     const c = V(p.x, p.y, p.z).addScaledVector(this.up, 1.15);
     const foot = _q.set(0, -1.15 + 0.1, 0).applyQuaternion(base).add(c);
+    // In the air he turns about his middle; on snow it's the board that stays put, and he leans out from it.
+    this.planted = damp(this.planted ?? 0, snow && p.grounded ? 1 : 0, 12, dt);
+    foot.lerp(V(p.x, p.y, p.z).addScaledVector(this.up, 0.1), this.planted);
     this.board.visible = true;
     this.board.userData.waiting = false;
     if (this.jet) foot.addScaledVector(this.up, 0.16);
     this.board.position.copy(foot);
     this.board.quaternion.copy(base);
-    const want = p.firing || Math.abs(Math.atan2(Math.sin(p.yaw - p.heading), Math.cos(p.yaw - p.heading))) > 0.05 ? Math.atan2(Math.sin(p.yaw - p.heading), Math.cos(p.yaw - p.heading)) : this.jet ? 0 : 0.62;
+    const off = Math.atan2(Math.sin(p.yaw - p.heading), Math.cos(p.yaw - p.heading));
+    const want = p.firing || Math.abs(off) > 0.05 ? Math.atan2(Math.sin(p.yaw - face), Math.cos(p.yaw - face)) : this.jet ? 0 : 0.62;
     this.stance = damp(this.stance ?? 0.62, want, 12, dt);
     const g = this.bear.group;
     g.position.copy(foot);
     g.quaternion.copy(base).multiply(_qa.setFromAxisAngle(_q.set(0, 1, 0), this.stance));
     if (this.jet) this.board.userData.uniforms.uCore.value = p.boost > 0 ? 9 : 2.4 + 1.2 * Math.random();
-    return { jet: this.jet ? this.jetski.userData.grips : null, along: -this.stance, lean: p.lean, grab: p.grab > 0 };
+    return { jet: this.jet ? this.jetski.userData.grips : null, along: -this.stance, lean: p.lean, grab: p.grab > 0, low: snow && p.grounded ? Math.max(p.load ?? 0, p.tuck ?? 0, (p.skid ?? 0) * 0.6) : 0, drag: snow && p.grounded && p.load > 0.3 ? -Math.sign(p.edge) * Math.min(1, p.load * 1.4) : 0 };
+  }
+  /** How far round the board is from the way he's going: a touch into a carve, nearly square to it when he brakes. */
+  slip(p) {
+    return -(p.edge ?? 0) * 0.16 * (1 - (p.skid ?? 0)) - (p.skidSide ?? 1) * (p.skid ?? 0) * 1.2;
   }
   /** Swing the turret round to where he aims, tip the gun on to what it's shooting at, and put his paws on its grips. */
   aimTurret(sim, plane, dt) {
@@ -2183,6 +2206,16 @@ export class GameView {
     const k = Math.min(1, Math.abs(p.lean)), go = Math.min(1, speed / 22), fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     const at = V(p.x - fx * 0.9, p.y + 0.1, p.z - fz * 0.9);
     if (go < 0.12) return;
+    const skid = p.skid ?? 0;
+    if (skid > 0.15) {
+      // The board shoved sideways: it ploughs up a great wall of snow in front of it.
+      const h = p.heading + this.slip(p), bx = Math.sin(h), bz = Math.cos(h), push = V(fx, 0.75, fz);
+      for (let i = 0; i < 5; i++) {
+        const along = Math.random() * 2.2 - 1.1;
+        this.puffs.burst(V(p.x + bx * along + fx * 0.3, p.y + 0.08, p.z + bz * along + fz * 0.3), 1 + Math.round(skid * go * 3), { wet: true, color: '#f6fafe', dir: push, cone: 0.4, speed: 2.5 + go * 6, up: 1.2 + go * 2.4, size: 0.24 + go * 0.12, life: 0.9, gravity: 8, drag: 0.8, alpha: 0.92, spread: 0.14 });
+      }
+      this.puffs.burst(V(p.x + fx * 0.6, p.y + 0.3, p.z + fz * 0.6), 1, { wisp: true, color: '#eef5fb', dir: push, cone: 0.5, speed: 3 + go * 5, up: 0.8, size: 0.7, life: 1, gravity: 0.8, drag: 1.2, alpha: 0.22 * skid, grow: 2, spread: 0.6 });
+    }
     // In a turn his edge throws up a wall of it: a fan of loose snow off the outside of the board, peeling back as he goes.
     const out = -Math.sign(p.lean), throws = V(fz * out * (0.7 + k), 0.55 + k * 0.7, -fx * out * (0.7 + k)).addScaledVector(V(fx, 0, fz), 0.35);
     if (k > 0.12) {
@@ -2190,7 +2223,7 @@ export class GameView {
         const along = Math.random() * 1.9 - 1, side = out * 0.3;
         this.puffs.burst(V(p.x + fx * along + fz * side, p.y + 0.08, p.z + fz * along - fx * side), 1 + Math.round(k * go * 3), { wet: true, color: '#f6fafe', dir: throws, cone: 0.35, speed: 1.6 + k * go * 4.2, up: 0.8 + k * 1.6, size: 0.2 + k * 0.17, life: 0.85, gravity: 7.5, drag: 0.9, alpha: 0.9, spread: 0.12 });
       }
-      this.puffs.burst(at, 1 + Math.round(k * go * 1.6), { wisp: true, color: '#eef5fb', dir: throws, cone: 0.4, speed: 1.2 + k * go * 2.4, up: 0.8, size: 0.75 + k * 0.7, life: 1.5, gravity: 0.5, drag: 1.7, alpha: 0.5, grow: 2.4, spread: 0.3 });
+      this.puffs.burst(at, 1 + Math.round(k * go * 1.6), { wisp: true, color: '#eef5fb', dir: throws, cone: 0.4, speed: 1.2 + k * go * 2.4, up: 0.8, size: 0.5 + k * 0.4, life: 1.1, gravity: 0.8, drag: 1.7, alpha: 0.24, grow: 2, spread: 0.3 });
     }
     // Straight on it boils up round his knees and hangs in the air behind him.
     for (const s of [-1, 1]) if (Math.random() < 0.35 + go * 0.5) this.puffs.burst(V(p.x + fx * 0.7 + fz * s * 0.35, p.y + 0.06, p.z + fz * 0.7 - fx * s * 0.35), 1, { wet: true, color: '#f6fafe', dir: V(fz * s, 0.5, -fx * s), cone: 0.4, speed: 0.8 + go * 1.5, up: 0.7 + go, size: 0.15 + go * 0.08, life: 0.6, gravity: 6, alpha: 0.85, spread: 0.1 });

@@ -1,6 +1,7 @@
 // Fire and Ice: a sky lit red from below, volcanoes smoking all round the horizon, lava running under the ice
 // and welling up in open pools and fresh cracks.
 import * as THREE from 'three';
+import { weather } from './wear.js';
 import { NOISE } from './environment.js';
 import { shared } from './materials.js';
 import { createRng } from '../sim/math.js';
@@ -76,6 +77,7 @@ export function createFireSky() {
 function rockMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: '#2b2321', roughness: 0.95, flatShading: true, fog: false });
   m.onBeforeCompile = (s) => {
+    weather(s, { noise: false });
     Object.assign(s.uniforms, shared);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vL;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position;');
     s.fragmentShader = s.fragmentShader

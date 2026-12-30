@@ -5,6 +5,7 @@ import { Kit, box, cyl, hardMaterial, orb, ring } from './arctic.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { additive, glassMat, part } from './martians.js';
 import { fabrics, shipSkins } from './fabric.js';
+import { bevelBox } from './wear.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const H = Math.PI / 2, TAU = Math.PI * 2, { lerp } = THREE.MathUtils;
@@ -56,12 +57,12 @@ export function createLander() {
     [new THREE.CylinderGeometry(1.75, 1.95, 1.05, 8, 3, true), [0, 1.65, 0], [0, oct, 0]],
     [new THREE.CylinderGeometry(1.95, 1.3, 0.34, 8, 1, true), [0, 0.96, 0], [0, oct, 0]],
     ...[-1, 1].map((s) => [new THREE.SphereGeometry(0.42, 24, 16), [s * 1.2, 2.7, -1.05]]),
-    [new THREE.BoxGeometry(0.62, 0.42, 0.5, 2, 2, 2), [0.95, 2.45, 1.02], [0, 0.72, 0]],
+    [bevelBox(0.62, 0.42, 0.5, 2, 2, 2), [0.95, 2.45, 1.02], [0, 0.72, 0]],
   ]));
   g.add(wrap(F.silver, [
     [new THREE.CylinderGeometry(1.46, 1.56, 0.8, 24, 2, true), [0, 2.64, 0]],
-    [new THREE.BoxGeometry(1.7, 0.6, 0.35, 5, 2, 1), [0, 2.6, -1.42]],
-    [new THREE.BoxGeometry(0.62, 0.42, 0.5, 2, 2, 2), [-0.95, 2.45, 1.02], [0, -0.72, 0]],
+    [bevelBox(1.7, 0.6, 0.35, 5, 2, 1), [0, 2.6, -1.42]],
+    [bevelBox(0.62, 0.42, 0.5, 2, 2, 2), [-0.95, 2.45, 1.02], [0, -0.72, 0]],
   ]));
   g.add(wrap(F.panel, [-1, 1].map((s) => [new THREE.PlaneGeometry(1.42, 0.5), [s * 1.605, 2.68, 0], [0, s * H, 0]])));
   g.add(wrap(S.console, [[new THREE.PlaneGeometry(1.24, 0.39), [0, 3.32, 0.86], [-0.5, Math.PI, 0]]]));
@@ -346,9 +347,9 @@ export function createBuggy(screen) {
   // Mudguards, batteries and a parcel in crinkled foil, a woven seat, a riveted plate, and bags of Moon rock.
   const guards = [];
   for (const s of [-1, 1]) for (const z of [-1, 1]) guards.push([new THREE.CylinderGeometry(0.84, 0.84, 0.6, 18, 3, true, -1.05, 2.1).rotateZ(H), [s * TRACK[0], 0.18, z * TRACK[1]], [-H, 0, 0]]);
-  body.add(wrap(F.gold, [...guards, [new THREE.BoxGeometry(1.2, 0.36, 0.7, 6, 2, 3), [0, 0.32, 1.55]], [new THREE.BoxGeometry(0.3, 0.26, 0.34, 2, 2, 2), [-0.78, 0.5, 1.45]]]));
-  body.add(wrap(F.silver, [[new THREE.BoxGeometry(0.44, 0.24, 0.4), [0.36, 0.74, 0.28 - 0.62 * 2.1]], [new THREE.SphereGeometry(0.17, 14, 10).scale(1, 1.15, 0.9), [0.86, 0.72, -0.62]], [new THREE.SphereGeometry(0.15, 14, 10).scale(1, 1.2, 0.9), [0.87, 0.7, -0.28]]]));
-  body.add(wrap(F.strap, [[new THREE.BoxGeometry(1.1, 0.07, 0.6), [0, 0.63, -0.62]], [new THREE.BoxGeometry(1.1, 0.75, 0.06), [0, 0.98, -0.98], [0.2, 0, 0]]]));
+  body.add(wrap(F.gold, [...guards, [bevelBox(1.2, 0.36, 0.7, 6, 2, 3), [0, 0.32, 1.55]], [bevelBox(0.3, 0.26, 0.34, 2, 2, 2), [-0.78, 0.5, 1.45]]]));
+  body.add(wrap(F.silver, [[bevelBox(0.44, 0.24, 0.4), [0.36, 0.74, 0.28 - 0.62 * 2.1]], [new THREE.SphereGeometry(0.17, 14, 10).scale(1, 1.15, 0.9), [0.86, 0.72, -0.62]], [new THREE.SphereGeometry(0.15, 14, 10).scale(1, 1.2, 0.9), [0.87, 0.7, -0.28]]]));
+  body.add(wrap(F.strap, [[bevelBox(1.1, 0.07, 0.6), [0, 0.63, -0.62]], [bevelBox(1.1, 0.75, 0.06), [0, 0.98, -0.98], [0.2, 0, 0]]]));
   body.add(wrap(F.panel, [[new THREE.PlaneGeometry(1.29, 0.4), [0, 0.4, -1.895], [0, Math.PI, 0]]]));
   // The same screen twice: one for him and one, on the back of his seat, for whoever is following.
   if (screen) for (const [w, at, rot] of [[1.18, [0, 1.56, -1.286], [-0.12, Math.PI, 0]], [0.94, [0, 1.06, 0.905], [-0.5, Math.PI, 0]]]) {
@@ -359,7 +360,7 @@ export function createBuggy(screen) {
   }
   // Things with a life of their own: a camera that looks about, a scanner going round, and lights that blink.
   const eye = new THREE.Group(), scan = new THREE.Group(), blinks = ['#ff3a2a', '#6affc0'].map((c) => new THREE.MeshBasicMaterial({ color: c }));
-  eye.add(wrap(F.gold, [[new THREE.BoxGeometry(0.2, 0.18, 0.34)]]), part(m, (k) => k.add(0, cyl(0.07, 0.06, 0.14, 14), INK, [0, 0, 0.23], [H, 0, 0]).add(0, cyl(0.05, 0.05, 0.01, 14), lamp('#5fb8ff'), [0, 0, 0.305], [H, 0, 0])));
+  eye.add(wrap(F.gold, [[bevelBox(0.2, 0.18, 0.34)]]), part(m, (k) => k.add(0, cyl(0.07, 0.06, 0.14, 14), INK, [0, 0, 0.23], [H, 0, 0]).add(0, cyl(0.05, 0.05, 0.01, 14), lamp('#5fb8ff'), [0, 0, 0.305], [H, 0, 0])));
   eye.position.set(-0.72, 1.42, 1.5);
   scan.add(part(m, (k) => k.add(0, box(0.52, 0.12, 0.04), WHITE, [0, 0.1, 0]).add(0, box(0.46, 0.03, 0.05), RED, [0, 0.1, 0.01]).add(0, cyl(0.03, 0.03, 0.14, 8), SILVER)));
   scan.position.set(0.55, 1.98, -1.3);

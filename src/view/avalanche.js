@@ -2,7 +2,8 @@
 // spilling forward over him, blocks of ice tumbling down off the walls onto the course, and cracks that tear open
 // across the snow as he comes to them.
 import * as THREE from 'three';
-import { NOISE, bergGeometry, iceMaterial } from './environment.js';
+import { NOISE, iceMaterial } from './environment.js';
+import { bergGeometry } from './berg.js';
 import { shared } from './materials.js';
 import { SURF, alongCrest, crestDist, crestRise, snowHeight, courseX, crestZ, sectionAt, wavePoint, waveSize } from '../sim/slope.js';
 import { AVA } from '../sim/avalanche.js';
