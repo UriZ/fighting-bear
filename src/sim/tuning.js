@@ -21,6 +21,8 @@ export const WEAPONS = {
   sword: { name: 'Light sword', short: 'Sword', heat: 0, damage: 64, swing: 0.32, strike: 0.11, reach: 4.2, arc: 2.4, knock: 9, bossDamage: 48 },
   /** Its numbers are in GRENADE. */
   grenade: { name: 'Grenade launcher', short: 'Grenades', heat: 0 },
+  /** Its numbers are in STICK. */
+  stick: { name: 'Hockey stick', short: 'Stick', heat: 0 },
   icicle: { name: 'Icicle gun', short: 'Icicles', heat: 0.24, damage: 17, gap: 0.125, speed: 50, range: 44, width: 0.9, burst: 5, burstDamage: 42, reach: 3, turn: 5 },
 };
 /**
@@ -83,6 +85,51 @@ export const DUCK = { depth: 3.6, sink: 8, rise: 9.5, accel: 42, longest: 2.2, c
 export const SUB = { speed: 11.5, accel: 34, rise: 8.5, dashSpeed: 25, ram: 46, knock: 10, reach: 1.9 };
 /** The Storm Eel's wave: seconds of warning, then it spreads at `speed`, hurting within `height` above or below him. */
 export const STORM = { warn: 1.3, speed: 15, radius: 22, height: 2.1, damage: 18 };
+/**
+ * Down the drain. In the tub: when it gurgles, when the plug pops, when he is gone. Then `speed` m/s down a pipe `pipe`
+ * metres long and `bore` wide inside, sliding round its wall at up to `swing` rad/s, past pearls of soap (worth `points`
+ * and `heal`) and lumps of lime (`bump`). Out of the plughole he drops at `plunge` m/s for `drop` s.
+ */
+export const DRAIN = {
+  gurgle: 1.9, plug: 2.7, gone: 5.4, skip: 0.8,
+  speed: 25, pipe: 205, bore: 2.6, swing: 3.4, grip: 7, reach: 0.62, points: 25, heal: 2, bump: 6,
+  drop: 1.15, plunge: 9,
+};
+/** A bath bomb going off: metres, what it does to him, to the others, and to the duck. */
+export const FIZZ = { reach: 3.7, damage: 13, others: 95, boss: 170 };
+/** The rubber duck: how he squeaks, bounces off the walls, spits bath bombs, and pulls the plug. */
+export const DUCK_BOSS = {
+  rest: 1.5, squeeze: 0.85, wave: 14, waveReach: 24, waveHeight: 2, waveDamage: 15, bounces: 3, bounceTime: 4.6, tired: 2.6,
+  spit: 0.5, spitGap: 0.32, bombs: 3, spin: 1.1, whirl: 4, pull: 5.6, core: 3.4, dizzy: 3.6,
+};
+/**
+ * On skates, see skate.js. m/s and rad/s: `push` to `speed`, `turn` at full speed and `turnSlow` standing nearly still; turning
+ * back more than `hockey` radians is a stop at `brake`. The jets do `turbo` for `turboTime`. Jumping faster than
+ * `doubleAt` is worth two turns, and each press more before `windBy` of the way through is another. A pirouette is `pir` s,
+ * `pirTurns` times round, with `cuts`. `grace` counts to 100: then he's golden for `gold` seconds.
+ */
+export const SKATE = {
+  speed: 13, push: 17, coast: 1.7, ease: 9, turn: 3.1, turnSlow: 6.5, hockey: 2.05, brake: 30, lean: 0.8, slickGrip: 0.22,
+  turbo: 25, turboPush: 90, turboTurn: 2.4, turboTime: 0.5, turboCd: 1.25, goldCd: 0.4, off: 9,
+  check: 62, checkAt: 17, checkKnock: 17, lace: 2.6,
+  jump: 8.4, gravity: 15.5, doubleAt: 15, windBy: 0.55, landReach: 3, landDamage: 20, airDamage: 34,
+  pir: 0.95, pirCd: 1.15, pirTurns: 4, pirReach: 3.1, pirDamage: 21, pirSpeed: 6, cuts: 3,
+  grace: 100, graceHold: 4, graceEbb: 9, gold: 9, goldHeal: 30,
+};
+/**
+ * The open ice above the lake, see glacier.js: he skates at `speed` and burns up to `turbo`, for `burn` s, and has it all back
+ * in `refill`. The slope pulls at him with `pull`; over a crest faster than `leave` he may fly, and lit jets carry `lift` of him.
+ */
+export const GLIDE = { speed: 24, push: 20, ease: 5, coast: 0.6, turn: 1.9, turbo: 43, turboPush: 34, turboTurn: 1.45, airTurn: 0.9, burn: 3.6, refill: 2.6, pull: 13, leave: 17, gravity: 20, lift: 0.15, ring: 4.2, kick: 7, star: 2.6, smash: 17, big: 1.15 };
+/** The hockey stick: `wind` s to draw right back, `hold` before it goes by itself. Pucks go `slow` to `fast` m/s and bounce. */
+export const STICK = { wind: 0.62, hold: 0.22, cooldown: 0.24, follow: 0.42, slow: 24, fast: 46, damage: 112, again: 1.15, knock: 8, bounces: 6, life: 3.5, seek: 17, block: 70 };
+/** The walrus in goal: how much of him is `cover`ed (radians either side), how soon he `sees` a puck, how fast he gets across. */
+export const GOALIE = { cover: 1.15, pads: 0.1, out: 2.4, sees: 0.24, dash: 6.5, temper: 8.5, sulk: 2.3 };
+/** The Ice Grinder. */
+export const GRINDER = {
+  rest: 1.9, charge: 22, steer: 1.1, stuck: 3.1, aim: 0.8, blows: 15, blowGap: 0.085, fan: 0.75, blowSpeed: 19, blowDamage: 7,
+  rear: 1.05, wave: 13, waveReach: 30, waveHeight: 0.5, waveDamage: 15, spinUp: 1, spin: 2.4, puckSpeed: 17, puckDamage: 8, slick: 6,
+};
 /** Snowboarding: speeds in m/s. */
 export const RIDE = {
   cruise: 19, tuck: 24, brake: 11, slowest: 7, boostSpeed: 31, push: 7, steer: 13, airSteer: 7,
@@ -277,6 +324,18 @@ export const ENEMY = {
   green: { hp: 58, r: 0.6, speed: 6, damage: 7, windup: 0.6, gun: 2.3, boltDamage: 6, boltSpeed: 17, center: 0.8, scale: 1, fish: 1, ray: true },
   ufo: { hp: 160, r: 1.35, speed: 13, damage: 11, windup: 0.8, diveTime: 1.5, shots: 3, shotGap: 0.18, boltDamage: 6, boltSpeed: 24, lead: 17, up: 5.5, center: 0, fish: 1, flies: true, ray: true },
   mother: { boss: true, hp: 7400, r: 4.6, speed: 9, damage: 20, center: 0, scale: 1, fish: 0, flies: true, ray: true },
+  // Down the drain. `bubble`, `spine` and `harpoon` are what they shoot; the view draws each its own way.
+  shrimp: { hp: 48, r: 0.6, speed: 9.5, turn: 4, damage: 8, windup: 0.42, dart: 17, dartTime: 0.36, flicks: 3, aim: 0.55, boltDamage: 7, boltSpeed: 15, shoots: 'bubble', center: 0, scale: 1, fish: 1 },
+  puffer: { hp: 135, r: 0.85, speed: 5.5, turn: 2.6, damage: 12, swell: 0.95, spines: 14, boltDamage: 8, boltSpeed: 13, shoots: 'spine', tired: 1.7, center: 0, scale: 1, fish: 1 },
+  tindiver: { hp: 190, r: 0.8, speed: 4.6, turn: 2.8, damage: 12, aim: 0.95, fix: 0.3, boltDamage: 13, boltSpeed: 30, shoots: 'harpoon', winds: 3, tired: 2.5, center: 0.9, scale: 1, fish: 1 },
+  fizzer: { hp: 26, r: 0.65, speed: 3.9, turn: 5, damage: 15, near: 2.6, fuse: 0.75, center: 0, scale: 1, fish: 0 },
+  // On the lake. `accel` is how well their skates hold.
+  winger: { hp: 76, r: 0.6, speed: 9.5, accel: 20, damage: 8, windup: 0.62, fix: 0.16, boltDamage: 8, boltSpeed: 23, shoots: 'puck', center: 0.7, scale: 1.25, fish: 1 },
+  checker: { hp: 210, r: 0.95, speed: 9, accel: 18, damage: 15, windup: 0.6, lunge: 20, steer: 1, chargeTime: 1.6, tired: 1.9, center: 1.1, scale: 1.5, fish: 1 },
+  goalie: { hp: 1050, r: 1.55, speed: 6, damage: 17, windup: 0.6, lunge: 17, lungeTime: 0.55, tired: 2.3, boltDamage: 8, boltSpeed: 22, shoots: 'puck', center: 1.3, scale: 1.35, fish: 3 },
+  grinder: { boss: true, hp: 5200, r: 2.5, speed: 9.5, damage: 23, windup: 1.05, center: 1.9, scale: 1, fish: 0 },
+  duckling: { hp: 60, r: 0.65, speed: 8, turn: 3.4, damage: 9, windup: 0.5, dart: 17, dartTime: 0.9, center: 0.3, scale: 1, fish: 1 },
+  duck: { boss: true, hp: 4600, r: 2.7, speed: 8, turn: 2.4, damage: 21, windup: 1, ram: 21, boltDamage: 9, center: 1.4, scale: 1, fish: 0 },
   storm: {
     boss: true, hp: 2200, r: 1.7, speed: 8, turn: 2.6, damage: 20, windup: 0.9, ram: 20, ramTime: 1.2,
     charge: 1.4, fix: 0.55, zapTime: 0.4, reach: 34, width: 0.9, nose: 3, center: 0, scale: 2.7, fish: 0,

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { createRng } from '../sim/math.js';
 import { buildWorld } from '../sim/world.js';
-import { seabedHeight } from '../sim/dive.js';
+import { roofAt, seaHalf, seabedHeight } from '../sim/dive.js';
 import { Gate, NOISE, Shards, iceMaterial, syncBlocks } from './environment.js';
 import { bergGeometry } from './berg.js';
 import { compact, glow, shared } from './materials.js';
@@ -15,7 +15,7 @@ const DENSITY = 0.0185;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 /** The colour and thickness of the water, for everything seen through it. */
 export const fogged = { uFog: { value: WATER }, uDense: { value: DENSITY } };
-const FOG = /* glsl */ `uniform vec3 uFog; uniform float uDense;
+export const FOG = /* glsl */ `uniform vec3 uFog; uniform float uDense;
   float clear(float d) { return exp(-pow(d * uDense, 2.0)); }`;
 /** Bright ripples of light that the waves overhead throw on everything below. */
 const CAUSTIC = /* glsl */ `
@@ -56,7 +56,7 @@ export function litMaterial(key, opts, color, { light = 1.1, vertex = '' } = {})
   return m;
 }
 
-function createDome() {
+export function createDome() {
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { ...shared, ...fogged },
     vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -71,7 +71,7 @@ function createDome() {
 }
 
 /** A sheet of height `at(x, z)`, cut into chunks along the way so far ones can be skipped. */
-function sheet(level, at, mat, { half = 62, flip = false } = {}) {
+export function sheet(level, at, mat, { half = 62, flip = false } = {}) {
   const g = new THREE.Group();
   const LEN = 60, STEP = 1.1;
   for (let z0 = 50; z0 > level.home.z - 70; z0 -= LEN) {
@@ -131,11 +131,11 @@ export function shaftMaterial(color, power, fog = {}) {
       }`,
   });
 }
-function createShafts(level, windows) {
-  const mat = shaftMaterial('#9ff5f0', 0.42);
+export function createShafts(level, windows, color = '#9ff5f0') {
+  const mat = shaftMaterial(color, 0.42);
   const list = windows.map((w) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(w.r * 0.55, w.r * 1.35, level.ceiling + 3, 22, 1, true));
-    m.position.set(w.x + 1.2, level.ceiling / 2 - 0.5, w.z - 0.8);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(w.r * 0.55, w.r * 1.35, roofAt(level, w.z) + 3, 22, 1, true));
+    m.position.set(w.x + 1.2, roofAt(level, w.z) / 2 - 0.5, w.z - 0.8);
     m.rotation.set(0.1, 0, 0.16);
     m.material = mat;
     return m;
@@ -198,14 +198,15 @@ const beside = (level, from, to) => (rng) => {
   const s = rng() < 0.5 ? -1 : 1;
   let x, z;
   do {
-    x = s * (level.halfWidth * (0.82 + rng() * 0.9));
+    const out = 0.82 + rng() * 0.9;
     z = 12 - rng() * (12 - level.home.z + 20);
+    x = s * (level.halfWidth * out + seaHalf(level, z) - level.halfWidth);
   } while (level.wreck && Math.hypot(x - level.wreck.x, (z - level.wreck.z) * 0.5) < 6.5);
   const k = from + rng() * (to - from);
   return { x, z, y: seabedHeight(level, x, z) - 0.1, s: k };
 };
 
-function createGarden(level) {
+export function createGarden(level) {
   const g = new THREE.Group(), rng = createRng(61);
   const kelp = litMaterial('kelp', { side: THREE.DoubleSide, color: '#ffffff', emissive: '#0c3a24', emissiveIntensity: 0.6 },
     'diffuseColor.rgb = mix(vec3(0.05, 0.16, 0.07), vec3(0.42, 0.62, 0.16), vH) * (0.7 + 0.6 * noise(vW.xz * 2.0));', { vertex: SWAY, light: 1.4 });
@@ -465,12 +466,7 @@ export function createMotes(level, { vents = 14 } = {}) {
   return pts;
 }
 
-/** The way out: a hole in the ice with a warm evening above it, and its light reaching all the way down. */
-function createExit(level) {
-  const { x, z } = level.home, top = level.ceiling;
-  const g = new THREE.Group();
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(4.4, 40).rotateX(Math.PI / 2), glow('#ffbe6a', 1.5));
-  disc.position.set(x, top - 0.1, z);
+const iceRim = (g, x, top, z) => {
   const ice = iceMaterial({ flat: true, snowLine: 2 }), rng = createRng(31);
   for (let i = 0; i < 15; i++) {
     const a = (i / 15) * 6.28, m = new THREE.Mesh(bergGeometry(rng, 2.6, 1.6 + rng() * 1.2, 2, 0.5), ice);
@@ -478,6 +474,14 @@ function createExit(level) {
     m.rotation.set(Math.PI + (rng() - 0.5) * 0.4, rng() * 6, 0);
     g.add(m);
   }
+};
+/** The way out: a hole in the ice with a warm evening above it, and its light reaching all the way down. */
+export function createExit(level, rim = iceRim) {
+  const { x, z } = level.home, top = level.ceiling;
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(4.4, 40).rotateX(Math.PI / 2), glow('#ffbe6a', 1.5));
+  disc.position.set(x, top - 0.1, z);
+  rim(g, x, top, z);
   compact(g);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 5.4, top + 1, 30, 1, true), shaftMaterial('#ff9a3c', 0.7));
   beam.position.set(x, top / 2, z);

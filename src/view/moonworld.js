@@ -503,6 +503,7 @@ export function createMoon(scene, source) {
     update(dt, focus, camera) {
       shared.uTime.value += dt;
       const time = shared.uTime.value, { stage } = this.view, s = moonSky(this.view), onMoon = stage === 'moon', air = (this.trip.earthSky = s.earthSky);
+      this.place = onMoon ? 'moon' : air > 0.5 ? 'pad' : 'space';
       sky.position.copy(camera.position);
       dome.uniforms.uEarth.value = air;
       sky.rotation.y = 0;
@@ -545,7 +546,6 @@ export function createMoon(scene, source) {
       hemi.groundColor.set(onMoon ? '#8a8780' : '#40506a');
       hemi.intensity = onMoon ? 0.34 : lerp(0.3, 1.2, air) * (1 - s.dark * 0.5);
       fill.intensity = onMoon ? 0.3 : 0.6;
-      scene.environmentIntensity = lerp(0.22, 0.5, air);
       sun.position.copy(focus).addScaledVector(MOONSUN, 60);
       sun.target.position.copy(focus);
       fill.position.copy(focus).add(o.set(-14, 8, -6));

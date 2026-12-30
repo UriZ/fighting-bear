@@ -73,7 +73,6 @@ export class MoonTrip {
     this.on = !!level.moon;
     if (this.on && !this.built) this.build();
     this.root.visible = this.on;
-    if (!this.on) this.view.scene.environmentIntensity = 0.5;
     if (this.built) this.reset();
   }
   reset() {

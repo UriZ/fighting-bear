@@ -62,8 +62,8 @@ const mothership = () => {
 };
 
 describe('Bear on the Moon', () => {
-  for (const seed of [31, 32, 33]) it(`is the last level, and can be won (seed ${seed})`, () => {
-    expect(LEVELS.at(-1)).toBe(level13);
+  for (const seed of [31, 32, 33]) it(`is in the game, and can be won (seed ${seed})`, () => {
+    expect(LEVELS).toContain(level13);
     const s = new Sim(level13, { seed });
     const ev = run(s, 300, (q) => (q.phase === 'dead' && q.respawn(), botInput(q)));
     expect(s.phase).toBe('won');

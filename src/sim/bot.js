@@ -1,3 +1,4 @@
+import { onGlacier } from './glacier.js';
 import { NO_INPUT } from './sim.js';
 import { MOTHER, WEAPONS } from './tuning.js';
 import { alongCrest, courseX, crestDist, crestZ, pipeAt, sectionAt } from './slope.js';
@@ -7,6 +8,7 @@ import { seaHeight } from './sea.js';
 import { offBreath } from './dragons.js';
 import { pathX } from './forest.js';
 import { landHeight } from './world.js';
+import { COURSE } from './drain.js';
 
 /** Plays the game imperfectly. Used to prove the level can be finished, and for ?autoplay. */
 export function botInput(sim) {
@@ -56,7 +58,7 @@ export function botInput(sim) {
     if (gd < 6) input.moveX = input.moveZ = 0;
   } else if (prize?.roof && gd < 4) input.roar = true;
 
-  if (p.voyage) return shipBot(sim, input);
+  if (p.voyage) return sim.level.bath ? drainBot(p.voyage, input) : shipBot(sim, input);
   if (p.jets) jetBot(sim, input);
   else if (p.flying) flyBot(sim, input);
   else if (p.riding && sim.active) {
@@ -166,6 +168,25 @@ export function botInput(sim) {
     }
     if (e.wave !== undefined && Math.abs(Math.hypot(p.x - e.wx, p.z - e.wz) - e.wave) < 2.2) input.jump = true;
   }
+  if (sim.skates) {
+    // The open ice: along the lane of rings and stars, jets lit wherever there's anything left in them.
+    if (onGlacier(sim.level, p.z)) {
+      const next = [...sim.level.rings, ...sim.level.stars].filter((o) => !o.got && o.z < p.z - 6).sort((a, b) => b.z - a.z)[0] ?? { x: 0, z: p.z - 30 };
+      const d = Math.hypot(next.x - p.x, next.z - p.z);
+      return { ...input, moveX: (next.x - p.x) / d, moveZ: (next.z - p.z) / d, fire: false, dash: false, jets: p.sk.burning ? p.sk.fuel > 0.05 : p.sk.fuel > 0.6, jump: false };
+    }
+    for (const e of sim.enemies) {
+      const d = Math.hypot(e.x - p.x, e.z - p.z) || 1;
+      // Off the line of whoever is charging; over the wave.
+      if ((e.state === 'charge' || e.state === 'rev') && d < 16) {
+        const a = e.yaw + (Math.PI / 2) * ((p.x - e.x) * Math.cos(e.yaw) - (p.z - e.z) * Math.sin(e.yaw) >= 0 ? 1 : -1);
+        [input.moveX, input.moveZ] = [Math.sin(a), Math.cos(a)];
+        if (e.state === 'charge' && d < 10) input.dash = true;
+      }
+      if (e.wave !== undefined && Math.abs(Math.hypot(p.x - e.wx, p.z - e.wz) - e.wave) < 3) input.jump = p.grounded;
+    }
+    for (const b of sim.bolts) if (b.kind === 'puck' && p.grounded && Math.hypot(b.x - p.x, b.z - p.z) < 4.5 && sim.time % 1 < 0.6) input.jump = true;
+  }
   // Round the lava, never into it.
   for (const o of sim.level.lava ?? []) {
     const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz) || 1;
@@ -225,6 +246,14 @@ function shipBot(sim, input) {
   for (const [dx, dy, dz, r] of L.debris) if (dz < p.z && dz > p.z - 16 && Math.hypot(dx - p.x, dy - p.y) < r + 2) [x, y] = [p.x + Math.sign(p.x - dx || 1) * 4, p.y + Math.sign(p.y - dy || 1) * 3];
   input.moveX = steer(x, p.x, p.vx);
   input.moveZ = -steer(y, p.y, p.vy);
+  return input;
+}
+
+/** Down the pipe: from one pearl to the next. */
+function drainBot(v, input) {
+  const next = COURSE.find((o) => o.s > v.s && !o.lime);
+  input.jump = false;
+  input.moveX = next && v.phase === 'pipe' ? Math.max(-1, Math.min(1, wrapAngle(next.a - v.a) * 3 - v.va * 0.25)) : 0;
   return input;
 }
 

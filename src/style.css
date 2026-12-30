@@ -43,6 +43,9 @@ body.playing { cursor: none; }
 .hp u { background: #ff5a4a; transition: transform .6s .25s; }
 .heat b { background: linear-gradient(90deg, var(--cyan) 50%, var(--ember)); }
 .heat.over b { background: #ff5a3c; }
+.row.grace[hidden] { display: none; }
+.grace b { background: linear-gradient(90deg, #ff9fc0, #ffd98a); }
+.grace.gold b { background: #ffc94a; box-shadow: 0 0 12px #ffc94a; }
 #vitals { position: absolute; left: 32px; bottom: 28px; width: min(360px, 42vw); }
 .row { margin-bottom: 8px; }
 .row span { font-size: 17px; }
@@ -164,7 +167,7 @@ dt { opacity: .82; font-weight: 500; }
 .touch .row { margin-bottom: 4px; }
 .touch .row span { font-size: 14px; }
 .touch .hp { height: 13px; }
-.touch .heat { height: 8px; }
+.touch .heat, .touch .grace .bar { height: 8px; }
 .touch #objective { display: block; top: calc(var(--t) + 58px); bottom: auto; right: var(--r); font-size: 17px; max-width: 50vw; white-space: nowrap; }
 .touch #boss { top: calc(var(--t) + 44px); width: 38vw; font-size: 18px; }
 .touch #boss .bar { height: 11px; margin-top: 2px; }
@@ -201,5 +204,5 @@ dt { opacity: .82; font-weight: 500; }
 @media (orientation: portrait) and (min-width: 700px) { .touch { --u: 1.35; } }
 @media (orientation: portrait) and (max-width: 360px) { .touch { --u: .82; } }
 @media (max-height: 350px) and (orientation: landscape) { .touch { --u: .9; } }
-@media (max-height: 480px) and (orientation: landscape) { .touch #objective { left: var(--l); right: auto; top: calc(var(--t) + 124px); text-align: left; } .touch #banner { top: 29%; } .touch #banner h2 { font-size: 44px; } .touch #banner p { font-size: 17px; } }
+@media (max-height: 480px) and (orientation: landscape) { .touch #objective { left: var(--l); right: auto; top: calc(var(--t) + 124px); text-align: left; } .touch.skates #objective { top: calc(var(--t) + 152px); } .touch #banner { top: 29%; } .touch #banner h2 { font-size: 44px; } .touch #banner p { font-size: 17px; } }
 @media (orientation: portrait) and (max-width: 500px) { .touch .lead, .touch .thumbs span { display: none; } .touch #title { gap: 12px; } .touch #title h1 { font-size: 17vw; } .touch .levels { gap: 8px; } .touch .levels button { font-size: 17px; padding: 9px 11px 10px; } }

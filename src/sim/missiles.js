@@ -1,3 +1,4 @@
+import { roofAt } from './dive.js';
 import { approach, clamp, wrapAngle } from './math.js';
 import { rayHit, surfaceAt } from './world.js';
 import { targetable } from './enemies.js';
@@ -161,7 +162,7 @@ function fly(sim, m, dt) {
     m.wet = true;
     sim.emit('splash', { x: m.x, z: m.z, size: 0.5 });
   }
-  if (m.y < (wet ? (e ? -4 : -0.2) : s.height) || m.t > M.life || m.y > (L.ceiling ?? Infinity)) explode(sim, m);
+  if (m.y < (wet ? (e ? -4 : -0.2) : s.height) || m.t > M.life || m.y > (L.ceiling ? roofAt(L, m.z) : Infinity)) explode(sim, m);
 }
 const near = (m, e) => Math.hypot(m.x - e.x, m.y - e.y - e.def.center, m.z - e.z) < e.r + M.fuse;
 

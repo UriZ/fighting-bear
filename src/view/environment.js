@@ -755,6 +755,9 @@ export function createReflections(renderer) {
 /** Everything walkable ice does: cracks, holes with ragged walls, and floes that sink and come back. */
 export const breakage = {
   uHoles: broken.uHoles,
+  uCracks: broken.uCracks,
+  /** GLSL `cracks(p)`; needs NOISE. */
+  cracks: CRACKS,
   walls(root) {
     // Ragged inner walls, so a hole looks cut through thick ice.
     const wallMat = iceMaterial({ flat: true, snowLine: 0.9 });
@@ -794,7 +797,7 @@ export const breakage = {
   },
 };
 
-/** Show which blocks still stand, how cracked they are, and shake those just hit. */
+/** Show which blocks still stand, how cracked they are, and shake those just hit. A block not of ice brings its own `whole` material, and `worn()` for once it is hit. */
 export function syncBlocks(world, blocks, ice, dt, look = { flat: true, snowLine: 0.58 }) {
   const live = new Map(world.obstacles.map((o) => [o.id, o]));
   for (const [id, b] of blocks) {
@@ -805,8 +808,9 @@ export function syncBlocks(world, blocks, ice, dt, look = { flat: true, snowLine
     if (o.hp < b.hp) b.shake = 1;
     b.hp = o.hp;
     // Only damaged blocks get a material of their own.
-    if (damage > 0 && b.mesh.material === ice) b.mesh.material = iceMaterial(look);
-    if (b.mesh.material !== ice) b.mesh.material.damage.value = damage;
+    const whole = b.whole ?? ice;
+    if (damage > 0 && b.mesh.material === whole) b.mesh.material = b.worn?.() ?? iceMaterial(look);
+    if (b.mesh.material !== whole) b.mesh.material.damage.value = damage;
     b.shake = Math.max(0, b.shake - dt * 5);
     const k = b.shake * (0.015 + 0.05 * damage);
     b.mesh.position.x = b.x + (Math.random() - 0.5) * k;

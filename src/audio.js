@@ -30,6 +30,7 @@ export const PLACES = {
   fire: { low: [75, 0.9, 0.16], high: [700, 0.5, 0.008], gust: 0.6, echo: 0.1, now: ['plop', 'plop', 'icetick'], gap: 1.8 },
   mars: { low: [240, 3.4, 0.17], high: [5200, 0.5, 0.017], gust: 1.8, echo: 0.12, now: ['moan'], gap: 10 },
   deep: { low: [90, 0.8, 0.12], high: [420, 1, 0.006], gust: 0.2, echo: 0.3, now: ['blub', 'blub', 'farwhale'], gap: 3.5 },
+  lake: { low: [340, 0.8, 0.045], high: [2300, 0.6, 0.007], gust: 0.9, echo: 0.2, now: ['icegroan', 'icetick', 'laketwang', 'creak'], gap: 6 },
   none: { low: [58, 2, 0.12], high: [180, 4, 0.01], gust: 0.1, echo: 0, now: [], gap: 9 },
 };
 /** How big a throat each animal has: 1 is a large wolf's, higher is smaller and shriller. */
@@ -516,6 +517,48 @@ export class Audio {
         this.throat({ at: 0.1, t: 0.85, g: 0.85, rasp: 0.75, flutter: 41, air: 0.4, sub: 0.25, pitch: k, f: [[0, 215], [0.12, 330], [0.4, 300], [0.44, 455], [0.52, 330], [0.85, 190]], vowel: [[0, 420, 1000], [0.15, 950, 1650], [0.55, 880, 1500], [0.85, 420, 900]], loud: [[0, 0], [0.05, 0.9], [0.5, 1], [0.7, 0.55], [0.85, 0]] });
         break;
       }
+      // ── Down the drain ──
+      // Water going round a hole too small for it: a run of falling, bubbling notes.
+      case 'gurgle': {
+        const m = opts?.long ? 16 : 7;
+        for (let i = 0; i < m; i++) { const f = 170 + Math.random() * 190; t({ f, f2: f * (1.5 + Math.random()), t: 0.09 + Math.random() * 0.06, g: 0.3, type: 'sine', at: i * 0.105 + Math.random() * 0.05, attack: 0.012 }); }
+        n({ f: 420, f2: opts?.long ? 1300 : 500, t: m * 0.11, g: opts?.long ? 0.34 : 0.14, q: 1.4, attack: 0.2 });
+        break;
+      }
+      case 'plugPop': t({ f: 210, f2: 980, t: 0.08, g: 0.6, type: 'sine' }); n({ f: 1800, f2: 500, t: 0.12, g: 0.4 }); t({ f: 90, f2: 45, t: 0.4, g: 0.5, type: 'sine', at: 0.06 }); break;
+      case 'whoosh': n({ f: 300, f2: 2600, t: 0.9, g: 0.5, q: 0.8, attack: 0.3 }); t({ f: 70, f2: 150, t: 0.9, g: 0.3, type: 'sine', attack: 0.3 }); break;
+      // Rushing water, laid end to end for as long as it goes on.
+      case 'sluice': { const g = opts?.k ?? 1; n({ f: 900 + Math.random() * 500, f2: 700, t: 0.55, g: 0.2 * g, q: 0.5, attack: 0.16 }); n({ f: 230, f2: 180, t: 0.55, g: 0.3 * g, q: 0.9, attack: 0.16 }); if (Math.random() < 0.4) t({ f: 260, f2: 520, t: 0.08, g: 0.12 * g, type: 'sine' }); break; }
+      // Each pearl in a row a step higher.
+      case 'pearl': { const f = 880 * 2 ** ([0, 2, 4, 7, 9][(opts?.n ?? 1) % 5] / 12); t({ f, t: 0.35, g: 0.2, type: 'sine' }); t({ f: f * 2.01, t: 0.22, g: 0.1, type: 'sine', at: 0.03 }); t({ f: f * 0.5, f2: f * 0.9, t: 0.05, g: 0.2, type: 'sine' }); break; }
+      case 'snap': n({ f: 3200, f2: 900, t: 0.045, g: 0.5, q: 1 }); t({ f: 520, f2: 160, t: 0.07, g: 0.35, type: 'triangle' }); n({ f: 500, f2: 1500, t: 0.16, g: 0.22, at: 0.03 }); break;
+      case 'claws': for (const at of [0, 0.09, 0.15]) n({ f: 3400, f2: 2200, t: 0.025, g: 0.32, q: 3, at }), t({ f: 900, f2: 500, t: 0.03, g: 0.14, type: 'square', cut: 2500, at }); break;
+      case 'inflate': for (let i = 0; i < 5; i++) n({ f: 500 + i * 160, f2: 900 + i * 220, t: 0.13, g: 0.24, q: 2, at: i * 0.17, attack: 0.05 }), t({ f: 130 + i * 38, f2: 170 + i * 46, t: 0.14, g: 0.2, type: 'triangle', at: i * 0.17, attack: 0.03 }); break;
+      case 'spines': n({ f: 1400, f2: 5200, t: 0.22, g: 0.5, q: 1.2 }); for (let i = 0; i < 4; i++) t({ f: 1900 + i * 420, f2: 900, t: 0.09, g: 0.09, type: 'triangle', at: i * 0.018 }); t({ f: 300, f2: 70, t: 0.3, g: 0.35, type: 'sine' }); break;
+      // Clockwork: a key being turned; and the spring running down, slower and slower.
+      case 'windKey': for (let i = 0; i < 5; i++) n({ f: 2700, f2: 1700, t: 0.022, g: 0.3, q: 4, at: i * 0.055 }), t({ f: 640, f2: 420, t: 0.025, g: 0.12, type: 'square', cut: 2000, at: i * 0.055 }); break;
+      case 'rundown': for (let i = 0, at = 0; i < 12; i++, at += 0.045 + i * 0.013) n({ f: 2500 - i * 110, f2: 1500, t: 0.025, g: 0.28, q: 4, at }), t({ f: 560 - i * 28, f2: 330, t: 0.04, g: 0.12, type: 'square', cut: 1700, at }); t({ f: 210, f2: 74, t: 1, g: 0.14, type: 'triangle', at: 0.1 }); break;
+      case 'sproing': for (let i = 0; i < 9; i++) t({ f: 340 + (i % 2) * 230 - i * 12, f2: 240 + (i % 2) * 260, t: 0.09, g: 0.26 * (1 - i / 10), type: 'triangle', at: i * 0.055 }); n({ f: 3600, f2: 1200, t: 0.1, g: 0.3 }); break;
+      case 'harpoon': n({ f: 2600, f2: 500, t: 0.09, g: 0.55 }); t({ f: 480, f2: 90, t: 0.16, g: 0.35, type: 'triangle' }); t({ f: 1500, f2: 1100, t: 0.25, g: 0.07, type: 'sine', at: 0.02 }); break;
+      case 'fizz': n({ f: 6200, f2: 8200, t: 0.75, g: 0.22, q: 0.7, attack: 0.1 }); for (let i = 0; i < 9; i++) t({ f: 1700 + Math.random() * 2200, f2: 2600, t: 0.03, g: 0.06, type: 'sine', at: Math.random() * 0.7 }); break;
+      case 'fizzBoom':
+        t({ f: 150, f2: 38, t: 0.5, g: 0.65, type: 'sine' });
+        n({ f: 1200, f2: 130, t: 0.45, g: 0.6 });
+        n({ f: 7000, f2: 3500, t: 1, g: 0.2, q: 0.7, at: 0.06, attack: 0.05 });
+        for (let i = 0; i < 6; i++) t({ f: 1050 * 2 ** ([0, 4, 7, 12, 16, 19][i] / 12), t: 0.3, g: 0.055, type: 'sine', at: 0.08 + i * 0.045 });
+        break;
+      // Rubber. The toy, the big one breathing in, letting go, and the end of him.
+      case 'squeakToy': { const k = opts?.small ? 1.5 : 1, L = opts?.long ? 0.34 : 0.13; t({ f: 780 * k, f2: 1420 * k, t: L, g: 0.22, type: 'triangle', attack: 0.015 }); t({ f: 1560 * k, f2: 2870 * k, t: L, g: 0.08, type: 'sine', attack: 0.015 }); t({ f: 1240 * k, f2: 690 * k, t: L * 0.8, g: 0.18, type: 'triangle', at: L * 1.05 }); break; }
+      case 'squeezeIn': t({ f: 520, f2: 170, t: 0.75, g: 0.22, type: 'triangle' }); n({ f: 1500, f2: 420, t: 0.75, g: 0.3, q: 1.6, attack: 0.1 }); break;
+      case 'squeal': t({ f: 460, f2: 1650, t: 0.2, g: 0.45, type: 'sawtooth', cut: 4200 }); t({ f: 1650, f2: 1050, t: 0.6, g: 0.34, type: 'triangle', at: 0.18 }); t({ f: 3280, f2: 2080, t: 0.6, g: 0.1, type: 'sine', at: 0.18 }); t({ f: 110, f2: 46, t: 0.6, g: 0.5, type: 'sine' }); break;
+      case 'quack': {
+        const k = opts?.last ? 1.25 : 0.62;
+        for (let i = 0; i < (opts?.last ? 1 : 2); i++) this.throat({ at: i * 0.27, t: 0.25, g: 0.9, rasp: 0.85, flutter: 58, air: 0.15, sub: 0.3, pitch: k, f: [[0, 330], [0.05, 420], [0.25, 250]], vowel: [[0, 700, 1300], [0.06, 1150, 1900], [0.25, 620, 1150]] });
+        break;
+      }
+      case 'duckBoing': { const f = 125 + (opts?.n ?? 1) * 24; for (let i = 0; i < 5; i++) t({ f: f * (i % 2 ? 1.75 : 1), f2: f * (i % 2 ? 1 : 1.75), t: 0.08, g: 0.46 * (1 - i / 6), type: 'triangle', at: i * 0.075 }); t({ f: 74, f2: 40, t: 0.3, g: 0.55, type: 'sine' }); t({ f: 900, f2: 1500, t: 0.09, g: 0.16, type: 'triangle', at: 0.05 }); break; }
+      case 'spit': t({ f: 300, f2: 900, t: 0.09, g: 0.36, type: 'sine' }); n({ f: 900, f2: 2600, t: 0.12, g: 0.25 }); break;
+      case 'raspberry': { const k = 1 + (opts?.k ?? 0) * 1.1; for (let i = 0; i < 9; i++) t({ f: (120 + Math.random() * 46) * k, f2: 100 * k, t: 0.032, g: 0.3, type: 'sawtooth', cut: 1500, at: i * 0.034 }); n({ f: 1700 * k, f2: 1300, t: 0.32, g: 0.16, q: 1.2 }); break; }
       case 'knock': t({ f: 240, f2: 130, t: 0.09, g: 0.35, type: 'triangle' }); n({ f: 1100, f2: 400, t: 0.07, g: 0.22 }); break;
       case 'thud': t({ f: 120, f2: 42, t: 0.28, g: 0.5, type: 'sine' }); n({ f: 700, f2: 120, t: 0.25, g: 0.3, q: 0.6 }); break;
       case 'rumble': t({ f: 46, f2: 70, t: 0.8, g: 0.5, type: 'sine', attack: 0.15 }); n({ f: 160, f2: 340, t: 0.8, g: 0.35, q: 0.8, attack: 0.2 }); break;
@@ -782,6 +825,59 @@ export class Audio {
       case 'plopBomb': t({ f: 640, f2: 150, t: 0.24, g: 0.4, type: 'sine' }); break;
       case 'servo': n({ f: 1900, f2: 900, t: 0.12, g: 0.3, q: 4 }); t({ f: 160, f2: 420, t: 0.4, g: 0.12, type: 'square', cut: 1400 }); [0.12, 0.24].forEach((at) => t({ f: 880, t: 0.06, g: 0.09, type: 'square', cut: 3000, at })); break;
       case 'farthunder': n({ f: 150, f2: 60, t: 2.6, g: 0.5, q: 0.5, attack: 0.25 }); n({ f: 260, f2: 90, t: 1.5, g: 0.25, q: 0.6, at: 0.7, attack: 0.3 }); t({ f: 48, f2: 31, t: 2.2, g: 0.28, type: 'sine', attack: 0.4 }); break;
+      // ── The frozen lake ──
+      // A blade bites and lets go: a dry rip, up a little and down. Left and right aren't quite the same.
+      case 'blade': { const k = opts?.k ?? 0.7, u = (opts?.n ?? 0) % 2 ? 1 : 0.86; n({ f: 1500 * u, f2: 4300 * u, t: 0.1 + k * 0.05, g: 0.05 + k * 0.1, q: 1.3, attack: 0.03 }); n({ f: 4200 * u, f2: 2100, t: 0.17, g: 0.03 + k * 0.05, q: 2, at: 0.08, attack: 0.03 }); break; }
+      // Through a ring of fire: a rush past both ears and a rising chord; and the jets coughing, empty.
+      case 'jetRing': { const f = 392 * 2 ** ([0, 2, 4, 5, 7, 9, 11, 12][((opts?.n ?? 1) - 1) % 8] / 12); n({ f: 500, f2: 3600, t: 0.45, g: 0.36, q: 0.8, attack: 0.06 }); [1, 1.5, 2, 3].forEach((q, i) => t({ f: f * q, t: 0.55, g: 0.12 - i * 0.02, type: 'triangle', at: i * 0.045 })); break; }
+      case 'sputter': for (let i = 0; i < 4; i++) n({ f: 700 - i * 120, f2: 160, t: 0.09, g: 0.34 - i * 0.06, q: 0.8, at: i * 0.11 }); t({ f: 120, f2: 48, t: 0.5, g: 0.2, type: 'sawtooth', cut: 500 }); break;
+      case 'jetskate': {
+        const k = opts?.big ? 1.3 : 1;
+        n({ f: 260, f2: 2400, t: 0.34 * k, g: 0.42, q: 0.7, attack: 0.02 }); n({ f: 900, f2: 140, t: 0.6 * k, g: 0.3, q: 0.6, at: 0.1 }); t({ f: 70, f2: 150, t: 0.4 * k, g: 0.3, type: 'triangle' });
+        if (opts?.gold) [1046.5, 1568].forEach((f, i) => t({ f, t: 0.35, g: 0.07, type: 'sine', at: i * 0.05 }));
+        this.sound('hup');
+        break;
+      }
+      // Both blades sideways: a long tearing scrape, falling as he slows.
+      case 'iceStop': { const k = opts?.k ?? 1; n({ f: 5200, f2: 1300, t: 0.3 + k * 0.3, g: 0.16 + k * 0.26, q: 0.7, attack: 0.02 }); n({ f: 2300, f2: 700, t: 0.26 + k * 0.26, g: 0.1 + k * 0.16, q: 2.2, attack: 0.03 }); t({ f: 140, f2: 60, t: 0.2, g: 0.16 * k, type: 'sine' }); break; }
+      case 'jumpOff': n({ f: 1800, f2: 5200, t: 0.1, g: 0.24, q: 1 }); t({ f: 150, f2: 280, t: 0.14, g: 0.18, type: 'sine' }); if (opts?.spin) this.sound('whirl', { n: 1 }); break;
+      // Air going round him, faster and higher with every turn.
+      case 'whirl': { const m = opts?.long ? 6 : 3, u = 1 + ((opts?.n ?? 1) - 1) * 0.22; for (let i = 0; i < m; i++) n({ f: 620 * u * (1 + i * 0.05), f2: 1500 * u, t: 0.15, g: 0.16 * (1 - i / (m + 3)), q: 1.8, at: i * 0.12, attack: 0.06 }); break; }
+      case 'bladeLand': { const k = opts?.k ?? 0.6; n({ f: 3800, f2: 900, t: 0.2 + k * 0.16, g: 0.14 + k * 0.16, q: 0.8 }); t({ f: 130, f2: 52, t: 0.18, g: 0.2 + k * 0.16, type: 'sine' }); t({ f: 2100, f2: 1900, t: 0.09, g: 0.05, type: 'triangle' }); break; }
+      // Wood and ice taking a great weight: a boom, a rattle.
+      case 'boards': {
+        const k = opts?.k ?? 0.7;
+        t({ f: 150, f2: 46, t: 0.26, g: 0.32 + k * 0.32, type: 'sine' }); n({ f: 620, f2: 160, t: 0.18, g: 0.3 + k * 0.25, q: 0.8 });
+        for (let i = 0; i < 4; i++) n({ f: 1300 - i * 120, f2: 700, t: 0.045, g: 0.16 * k * (1 - i / 5), q: 3, at: 0.05 + i * 0.045 + Math.random() * 0.015 });
+        if (opts?.hit) this.sound('hit');
+        break;
+      }
+      case 'windUp': t({ f: 190, f2: 330, t: 0.5, g: 0.06, type: 'triangle', attack: 0.2 }); n({ f: 500, f2: 1100, t: 0.4, g: 0.1, q: 1, attack: 0.18 }); break;
+      // Stick on ice, puck on stick, all in a twentieth of a second.
+      case 'slapshot': { const k = opts?.k ?? 0.7; n({ f: 2600, f2: 900, t: 0.05, g: 0.3 + k * 0.3, q: 1.4 }); t({ f: 760, f2: 300, t: 0.07, g: 0.26 + k * 0.2, type: 'triangle' }); t({ f: 170, f2: 56, t: 0.18, g: 0.2 + k * 0.34, type: 'sine' }); n({ f: 1700, f2: 4600, t: 0.3, g: 0.06 + k * 0.13, q: 1.6, at: 0.04 }); break; }
+      case 'puck': { const k = opts?.k ?? 0.7; t({ f: 940, f2: 520, t: 0.06, g: 0.3 * k, type: 'triangle' }); n({ f: 1900, f2: 800, t: 0.05, g: 0.4 * k, q: 2 }); break; }
+      // The horn on the roof of the goal: three notes that aren't quite friends.
+      case 'goalHorn': for (const at of [0, 0.82]) for (const f of [233, 293.7, 349.2]) { t({ f, f2: f * 0.985, t: at ? 1.3 : 0.7, g: 0.13, type: 'sawtooth', cut: 1900, at, attack: 0.04 }); t({ f: f * 1.006, t: at ? 1.3 : 0.7, g: 0.07, type: 'square', cut: 1300, at, attack: 0.04 }); } break;
+      // A few hundred seals, gulls and snowmen, somewhere behind the trees.
+      case 'crowd': {
+        const T = opts?.big ? 2.6 : 1.5;
+        n({ f: 800, f2: 1150, t: T, g: 0.24, q: 0.7, attack: 0.25 }); n({ f: 1700, f2: 1300, t: T * 0.85, g: 0.12, q: 0.9, attack: 0.3 });
+        for (let i = 0; i < 26; i++) n({ f: 1500 + Math.random() * 1500, f2: 1100, t: 0.03, g: 0.07, q: 2, at: 0.25 + Math.random() * T * 0.8 });
+        for (let i = 0; i < 3; i++) t({ f: 1500 + i * 260, f2: 2300 + i * 200, t: 0.3, g: 0.035, type: 'sine', at: 0.3 + i * 0.36, attack: 0.05 });
+        break;
+      }
+      case 'perfect': [523.3, 659.3, 784, 1046.5, 1318.5, 1568, 2093].forEach((f, i) => { t({ f, t: 0.9, g: 0.1, type: 'triangle', at: i * 0.075 }); t({ f: f * 2, t: 0.7, g: 0.03, type: 'sine', at: i * 0.075 + 0.02 }); }); break;
+      case 'chug': { const k = opts?.k ?? 0.5; t({ f: 62 + k * 30, f2: 38, t: 0.09, g: 0.2 + k * 0.16, type: 'square', cut: 420 + k * 500 }); n({ f: 240 + k * 260, f2: 130, t: 0.08, g: 0.16 + k * 0.14, q: 1 }); break; }
+      case 'revUp': { const T = opts?.short ? 0.5 : 0.95; t({ f: 55, f2: 230, t: T, g: 0.3, type: 'sawtooth', cut: 1100, attack: 0.08 }); t({ f: 83, f2: 346, t: T, g: 0.16, type: 'square', cut: 900, attack: 0.08 }); n({ f: 300, f2: 1500, t: T, g: 0.24, q: 0.9, attack: 0.15 }); break; }
+      // Teeth of steel through ice.
+      case 'grinder': t({ f: 118, f2: 74, t: 1.2, g: 0.34, type: 'sawtooth', cut: 900, attack: 0.03 }); for (let i = 0; i < 12; i++) n({ f: 2600 - i * 90, f2: 900, t: 0.09, g: 0.24 * (1 - i / 15), q: 1.8, at: i * 0.085 }); n({ f: 420, f2: 200, t: 1.2, g: 0.3, q: 0.6 }); break;
+      case 'crunchMetal': { const k = opts?.soft ? 0.45 : 1; n({ f: 900, f2: 180, t: 0.4, g: 0.55 * k, q: 0.7 }); [311, 467, 739, 1108].forEach((f, i) => t({ f, f2: f * 0.94, t: 0.5 - i * 0.08, g: 0.1 * k, type: 'square', cut: 3200, at: i * 0.018 })); for (let i = 0; i < 6; i++) t({ f: 900 + Math.random() * 1500, t: 0.05, g: 0.07 * k, type: 'triangle', at: 0.2 + i * 0.07 }); break; }
+      case 'snowblow': n({ f: 500, f2: 1700, t: 0.3, g: 0.34, q: 0.7 }); t({ f: 170, f2: 90, t: 0.14, g: 0.2, type: 'sine' }); break;
+      // The whole lake answers, out to the far shore and back.
+      case 'iceGroan': t({ f: 210, f2: 44, t: 1.5, g: 0.26, type: 'sine', attack: 0.02 }); t({ f: 640, f2: 90, t: 0.8, g: 0.1, type: 'sine', at: 0.08 }); n({ f: 3000, f2: 500, t: 0.6, g: 0.14, q: 1.4 }); break;
+      // Black ice sings when it shifts: a bolt of sound that starts high and drops away.
+      case 'laketwang': t({ f: 2300, f2: 130, t: 0.5, g: 0.08, type: 'sine', attack: 0.004 }); t({ f: 1500, f2: 85, t: 0.9, g: 0.06, type: 'sine', at: 0.13 }); break;
+      case 'whistleBlow': for (const at of [0, 0.24]) for (let i = 0; i < (at ? 9 : 4); i++) t({ f: i % 2 ? 2350 : 2180, t: 0.05, g: 0.1, type: 'sine', at: at + i * 0.04 }); break;
       case 'air': n({ f: 500, f2: 1500, t: 0.6, g: 0.2, q: 0.6, attack: 0.15 }); break;
       case 'trick': [523.3, 784, 1046.5].forEach((f, i) => t({ f, t: 0.26, g: 0.15, type: 'triangle', at: i * 0.06 })); n({ f: 900, f2: 300, t: 0.2, g: 0.25 }); break;
       case 'carve': {

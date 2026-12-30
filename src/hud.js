@@ -1,5 +1,6 @@
+import { onGlacier } from './sim/glacier.js';
 import { landHeight } from './sim/world.js';
-import { BELT, BLAST, CLAW, MOON, PLAYER, RIDE, ROAR, TEAM, WEAPONS } from './sim/tuning.js';
+import { BELT, BLAST, CLAW, DRAIN, MOON, PLAYER, RIDE, ROAR, SKATE, TEAM, WEAPONS } from './sim/tuning.js';
 
 const $ = (s) => document.querySelector(s);
 const scaleX = (el, k) => (el.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`);
@@ -7,6 +8,9 @@ const scaleX = (el, k) => (el.style.transform = `scaleX(${Math.max(0, Math.min(1
 /** What the line at the top says on the way to the Moon: how far there is to go, and how fast she is coming down. */
 function tripLine(sim) {
   const p = sim.player, v = p.voyage;
+  if (v.phase === 'tub') return v.popped ? 'Hold your breath' : v.t > DRAIN.gurgle ? 'What was that?' : 'Just a quiet bath';
+  if (v.phase === 'pipe') return `Catch the pearls: ${v.pearls}`;
+  if (v.phase === 'drop') return 'Splash!';
   if (v.phase === 'launch') return 'Hold on tight';
   if (v.phase === 'cruise') return v.blown ? 'Hold her steady: stay in the rings' : 'Fly through the rings';
   if (v.phase === 'swing') return 'Round the far side';
@@ -21,6 +25,7 @@ export class Hud {
     this.hpGhost = $('.hp u');
     this.heat = $('.heat');
     this.heatBar = $('.heat b');
+    this.grace = $('.grace');
     this.boss = $('#boss');
     this.bossBar = $('#boss b');
     this.reticle = $('#reticle');
@@ -117,7 +122,7 @@ export class Hud {
     for (const el of this.skills) {
       let [key, max] = this.cool[el.dataset.k];
       if (team && key === 'blastCd') max = TEAM.cooldown;
-      el.style.setProperty('--k', 1 - p[key] / (p.riding && key === 'dashCd' ? RIDE.dashCooldown : max));
+      el.style.setProperty('--k', key === 'dashCd' && sim.skates && onGlacier(sim.level, p.z) ? p.sk?.fuel ?? 1 : 1 - p[key] / (p.riding && key === 'dashCd' ? RIDE.dashCooldown : sim.skates && key === 'dashCd' ? (sim.gold > 0 ? SKATE.goldCd : SKATE.turboCd) : sim.skates && key === 'clawCd' ? SKATE.pirCd : max));
       el.classList.toggle('ready', p[key] <= 0);
     }
     const { start, home } = sim.level;
@@ -144,11 +149,19 @@ export class Hud {
     $('[data-t=swap]').hidden = sim.weapons.length < 2 && !team;
     $('[data-t=swap] span').textContent = WEAPONS[sim.weapon].short ?? WEAPONS[sim.weapon].name.split(' ')[0];
     $('[data-t=sink]').hidden = !(p.diving || p.under || p.swimming || p.dunk > 0 || p.jets || (p.voyage && p.voyage.phase === 'cruise') || (p.riding && !sim.level.space && !sim.level.moon && (sim.level.kind === 'ocean' || sim.avalanche?.on && sim.level.surf)));
-    $('[data-t=jump] span').textContent = p.diving || p.under ? 'Up' : p.jets ? 'Punch' : p.voyage ? (p.voyage.phase === 'cruise' ? 'Up' : 'Engine') : p.flying ? 'Loop' : 'Jump';
-    for (const el of document.querySelectorAll('[data-k=dash] span')) el.textContent = p.flying ? 'Roll' : p.buggy ? 'Rocket' : 'Dash';
+    $('[data-t=jump] span').textContent = p.diving || p.under ? 'Up' : p.jets ? 'Punch' : p.voyage ? (p.voyage.phase === 'cruise' ? 'Up' : p.voyage.phase === 'tub' ? 'Plug' : 'Engine') : p.flying ? 'Loop' : 'Jump';
+    for (const el of document.querySelectorAll('[data-k=dash] span')) el.textContent = p.flying ? 'Roll' : p.buggy ? 'Rocket' : sim.skates ? 'Jets' : 'Dash';
+    for (const el of document.querySelectorAll('[data-k=claw] span')) el.textContent = sim.skates ? 'Spin' : 'Claw';
+    // How gracefully he's skating: full means golden skates, and then it runs down while they last.
+    this.grace.hidden = !sim.skates;
+    document.body.classList.toggle('skates', !!sim.skates);
+    if (sim.skates) {
+      scaleX(this.grace.querySelector('b'), sim.gold > 0 ? sim.gold / SKATE.gold : sim.grace / 100);
+      this.grace.classList.toggle('gold', sim.gold > 0);
+    }
     const board = sim.pickups.find((o) => o.board);
     const near = sim.active || p.riding ? null : sim.pickups.find((o) => (o.ice || o.roof) && Math.hypot(o.x - p.x, o.z - p.z) < 14);
-    $('#objective').textContent = near ? (near.ice ? 'Smash the ice' : 'Roar at the roof') : board ? ({ jets: 'Put on the jet suit', moonship: 'Climb in the rocket', buggy: 'Get in the Moon buggy', jetski: 'Find the jet ski', plane: sim.level.space ? 'Get in the rocket' : 'Get in the sea plane' }[board.ride] ?? 'Find the snowboard') : p.voyage ? tripLine(sim) : p.riding ? `${sim.score} points` : !sim.encounter ? (team ? (sim.level.obstacles.some((o) => o.look === 'cage') ? 'Break Papa\'s cage' : 'Hug Papa') : 'Go home') : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
+    $('#objective').textContent = near ? (near.ice ? 'Smash the ice' : 'Roar at the roof') : sim.pickups.some((o) => o.gear === 'skates') ? 'Put on the skates' : p.sk?.lace > 0 ? 'Lacing up' : sim.skates && onGlacier(sim.level, p.z) ? 'Hold ' + (document.body.classList.contains('touch') ? 'Jets' : 'Shift') + ' and fly' : board ? ({ jets: 'Put on the jet suit', moonship: 'Climb in the rocket', buggy: 'Get in the Moon buggy', jetski: 'Find the jet ski', plane: sim.level.space ? 'Get in the rocket' : 'Get in the sea plane' }[board.ride] ?? 'Find the snowboard') : p.voyage ? tripLine(sim) : p.riding ? `${sim.score} points` : !sim.encounter ? (team ? (sim.level.obstacles.some((o) => o.look === 'cage') ? 'Break Papa\'s cage' : 'Hug Papa') : 'Go home') : sim.active ? `${sim.encounter.objective}${boss ? '' : `: ${sim.enemies.length} left`}` : 'Follow the light';
     this.reticle.style.transform = `translate(${mark.x}px, ${mark.y}px)`;
     this.reticle.classList.toggle('hot', p.overheated);
     this.reticle.classList.toggle('lock', locked);

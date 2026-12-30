@@ -1,6 +1,7 @@
 import { approach, clamp, createRng, wrapAngle } from './math.js';
 import { SWIM_Y, buildWorld, floeAt, gravityAt, halfAt, isWater, onMoon, pushOut, rayHit, surfaceAt } from './world.js';
-import { BEAM, BLAST, CLAW, DIVE, FISH, ICE, MISSILE, MOON, PLAYER, RIDE, ROAR, SUB, TANK, WEAPONS, WHALE } from './tuning.js';
+import { BEAM, BLAST, CLAW, DIVE, FISH, GOALIE, GRINDER, ICE, MISSILE, MOON, PLAYER, RIDE, ROAR, SKATE, SUB, TANK, WEAPONS, WHALE } from './tuning.js';
+import { solidIce } from './glacier.js';
 import { diveRange, updateDepth } from './dive.js';
 import { updatePlunge } from './plunge.js';
 import { mount, updateRide } from './ride.js';
@@ -20,11 +21,15 @@ import { lastStand } from './dragons.js';
 import { CREW, faint, fell, gather, hurtCub, standing, updateBalls, updateCubWeapons, updateFalls, updateMates } from './team.js';
 import { keepOnLedge } from './jets.js';
 import { parkLander, unfoldBuggy } from './moon.js';
+import { goDownTheDrain, updateDrain } from './drain.js';
+import { goOff } from './bathbeasts.js';
+import { newSkates, updatePucks, updateSkates, updateStick } from './skate.js';
+import { padded } from './lakebeasts.js';
 import { crackCheck, startAvalanche, updateAvalanche } from './avalanche.js';
 
 export const STEP = 1 / 60;
 export const NO_INPUT = Object.freeze({
-  moveX: 0, moveZ: 0, aimX: 0, aimZ: -100, fire: false, blast: false, claw: false, roar: false, jump: false, dash: false,
+  moveX: 0, moveZ: 0, aimX: 0, aimZ: -100, fire: false, blast: false, claw: false, roar: false, jump: false, dash: false, jets: false,
   /** `weapon` picks one by name, `swap` steps through them; `aiming` means the aim is deliberate. */
   weapon: null, swap: 0, aiming: false, shades: false, belt: false,
   /** Under water: 1 swims up, -1 down. */
@@ -73,6 +78,11 @@ export class Sim {
     this.pulse = null;
     /** The mini sub he holds on to under water. Once found it's his for the rest of the dive. */
     this.sub = false;
+    /** Skates, once he has them; how elegant he is being, 0 to 100, and how long he stays golden; pucks, wet ice, goals. */
+    this.skates = false;
+    this.grace = this.graceT = this.gold = this.goals = 0;
+    this.pucks = [];
+    this.slicks = [];
     /** Ice falling out of the sky: `{ id, x, z, t }`. */
     this.falling = [];
     /** What there is to find: `pickups` are out in the level, `finds` are still being carried by enemies. */
@@ -85,6 +95,7 @@ export class Sim {
     this.spawned = 0;
     this.check = null;
     this.placePlayer(level.start);
+    if (level.bath) goDownTheDrain(this);
   }
 
   /** The encounter being fought, or the next one ahead. */
@@ -134,6 +145,9 @@ export class Sim {
     this.fish = [];
     this.bolts = [];
     this.missiles = [];
+    this.pucks = [];
+    this.slicks = [];
+    this.grace = this.gold = 0;
     this.grenades = [];
     this.locks = [];
     this.pulse = null;
@@ -191,6 +205,11 @@ export class Sim {
       updateAvalanche(this, dt);
     }
     updateSpikes(this, dt);
+    if (this.level.lake) {
+      updatePucks(this, dt);
+      for (const o of this.slicks) o.t += dt;
+      this.slicks = this.slicks.filter((o) => o.t < GRINDER.slick);
+    }
     if (this.level.icicles) updateIcicles(this, dt);
     updateLava(this, dt);
     this.updateIce(dt);
@@ -205,12 +224,15 @@ export class Sim {
   updatePlayer(dt, input) {
     const p = this.player;
     for (const k of ['blastCd', 'clawCd', 'roarCd', 'dashCd', 'invuln']) p[k] = Math.max(0, p[k] - dt);
+    if (p.voyage && this.level.bath) return updateDrain(this, dt, input);
     if (p.riding && (input.aiming || input.fire || input.blast)) p.yaw = Math.atan2(input.aimX - p.x, input.aimZ - p.z);
     if (p.riding) {
       updateRide(this, dt, input);
       if (this.level.crevasses) crackCheck(this);
       return;
     }
+
+    if (this.level.lake && updateSkates(this, dt, input)) return;
 
     let mx = input.moveX;
     let mz = input.moveZ;
@@ -262,7 +284,7 @@ export class Sim {
     p.x = clamp(p.x, -half, half);
     const enc = this.encounter;
     // He can't swim off without the jet ski.
-    const board = this.pickups.find((o) => o.ride);
+    const board = this.pickups.find((o) => o.ride || o.gear === 'skates');
     p.z = clamp(p.z, Math.max(enc ? enc.gateZ + 1.6 : this.level.home.z - 3, board ? board.z - 1 : -Infinity), this.active ? enc.backZ : onMoon(this.level, p.z) && p.z > this.level.rideEnd ? this.level.moon.land.z + 28 : p.z < this.level.rideEnd ? this.level.rideEnd : this.level.maxZ);
 
     if (this.level.clouds) keepOnLedge(this, ...from, isWater);
@@ -302,6 +324,7 @@ export class Sim {
     if (p.invuln > 0 || this.phase !== 'playing') return false;
     p.hp = Math.max(0, p.hp - damage);
     p.invuln = PLAYER.hurtInvuln;
+    this.grace *= 0.5;
     const d = Math.hypot(p.x - from.x, p.z - from.z) || 1;
     p.vx += ((p.x - from.x) / d) * 8;
     p.vz += ((p.z - from.z) / d) * 8;
@@ -349,7 +372,7 @@ export class Sim {
   /** A hard landing: cracks spread, then the ice gives way. */
   crackAt(x, z, force = 1) {
     const L = this.level;
-    if (L.kind === 'slope' || L.kind === 'cave' || L.forest || onMoon(L, z) || surfaceAt(L, x, z).kind === 'water') return;
+    if (L.kind === 'slope' || L.kind === 'cave' || L.forest || onMoon(L, z) || solidIce(L, z) || surfaceAt(L, x, z).kind === 'water') return;
     let c = L.cracks.find((o) => Math.hypot(o.x - x, o.z - z) < ICE.spotRadius);
     if (!c) L.cracks.push((c = { id: this.nextId++, x, z, n: 0, t: 0 }));
     c.n += force;
@@ -379,6 +402,7 @@ export class Sim {
 
   openHole(x, z, r) {
     const L = this.level;
+    if (solidIce(L, z)) return;
     L.cracks = L.cracks.filter((c) => Math.hypot(c.x - x, c.z - z) > r);
     // On the fire plain there's lava under all the ice (it shows in veins everywhere, and in rivers): lava comes up
     // through the hole, not water.
@@ -436,7 +460,8 @@ export class Sim {
     updateMissiles(this, dt, input.fire);
     updateBelt(this, dt, input.belt);
     updateSword(this, dt, input.fire && this.weapon === 'sword');
-    p.firing = input.fire && !p.overheated && !['missile', 'sword', 'grenade'].includes(this.weapon);
+    if (this.level.lake) updateStick(this, dt, input.fire && !(p.sk?.lace > 0));
+    p.firing = input.fire && !p.overheated && !['missile', 'sword', 'grenade', 'stick'].includes(this.weapon);
     if (p.firing) {
       p.heat += WEAPONS[this.weapon].heat * dt;
       if (p.heat >= 1) {
@@ -479,7 +504,8 @@ export class Sim {
   /** Claws and roar: these every bear has, big or small. */
   updatePaws(dt, input, dx, dz) {
     const p = this.player;
-    if (p.riding && !p.grounded) input = { ...input, claw: false }; // that's a grab
+    // On the board that's a grab, and on skates a pirouette.
+    if ((p.riding && !p.grounded) || (this.skates && !p.swimming)) input = { ...input, claw: false };
     // The paws take a moment to come down: damage lands with them, where he faces by then.
     if (p.clawT > 0 && (p.clawT -= dt) < 1e-6) this.clawStrike(dx, dz);
     if (input.claw && p.clawCd <= 0) {
@@ -587,6 +613,10 @@ export class Sim {
       else if (o.gear === 'sub') {
         this.sub = true;
         this.emit('pickup', { gear: 'sub', x: o.x, z: o.z });
+      } else if (o.gear === 'skates') {
+        this.skates = true;
+        Object.assign(p, { x: o.x, z: o.z, sk: { ...newSkates(), lace: SKATE.lace } });
+        this.emit('pickup', { gear: 'skates', x: o.x, z: o.z });
       } else if (o.gear === 'belt') {
         this.belt = true;
         this.emit('pickup', { gear: 'belt', x: o.x, z: o.z });
@@ -676,8 +706,13 @@ export class Sim {
   }
 
   /** `quiet`: no hit flash, sound or hit-stop, for damage that ticks every frame. */
-  damage(e, amount, { kx = 0, kz = 0, beam = false, quiet = false } = {}) {
+  damage(e, amount, { kx = 0, kz = 0, beam = false, quiet = false, goal = false, from = this.player } = {}) {
     if (e.hp <= 0 || e.state === 'fall') return;
+    if (!goal && this.guarding(e, from)) {
+      amount *= GOALIE.pads;
+      kx = kz = 0;
+      if (!beam) this.emit('save', { id: e.id, x: e.x, y: e.y + 1, z: e.z });
+    }
     e.hp -= amount * damageScale(e);
     if (e.type === 'dragon' && e.hp <= 0 && !e.done) return lastStand(this, e);
     if (!e.def.boss) {
@@ -688,11 +723,17 @@ export class Sim {
     if (e.hp > 0) return;
     e.hp = 0;
     this.stats.kills++;
+    if (e.type === 'fizzer') goOff(this, e);
     dropFind(this, e);
     this.emit('death', { id: e.id, kind: e.type, x: e.x, y: e.y, z: e.z, r: e.r, frozen: e.frozen > 0 });
     for (let i = 0; i < e.def.fish; i++)
       this.fish.push({ id: this.nextId++, x: e.x + (this.rng() - 0.5) * 2, y: e.y + 1, z: e.z + (this.rng() - 0.5) * 2, t: 0 });
     if (e.def.boss) for (const o of this.enemies) if (o !== e) this.damage(o, o.hp * 2);
+  }
+
+  /** Has the goalkeeper got his pads between himself and what comes from `from`? */
+  guarding(e, from) {
+    return padded(e, from);
   }
 
   /** A snowball, thrown where the bear will be. */
@@ -716,10 +757,10 @@ export class Sim {
       // From one racing boat to another, so to speak.
       vx: Math.sin(a) * s + (p.riding ? p.vx : 0), vy: ((p.y + 1.2 - y) / dist) * s, vz: Math.cos(a) * s + (p.riding ? p.vz : 0), t: 0, damage: e.def.boltDamage,
       // A martian's ray gun: the view draws it green.
-      ray: !!e.skin || !!e.def.ray, from: e.id,
+      ray: !!e.skin || !!e.def.ray, from: e.id, kind: e.def.shoots,
     };
     this.bolts.push(b);
-    this.emit('bolt', { x: b.x, y: b.y, z: b.z, ray: b.ray, id: e.id });
+    this.emit('bolt', { x: b.x, y: b.y, z: b.z, ray: b.ray, id: e.id, kind: b.kind });
   }
 
   /** A lump of ice the whale blew into the sky, on its way down. */
@@ -762,7 +803,7 @@ export class Sim {
       const near = !this.team && Math.hypot(b.x - p.x, b.z - p.z) < p.radius + (b.wide ?? 0.3) && b.y > p.y - (b.wide ?? 0.1) && b.y < p.y + 2.7;
       if (near && this.hurtPlayer(b.damage, { x: b.x - b.vx, z: b.z - b.vz })) b.dead = true;
       if (blocked || b.y < surfaceAt(this.level, b.x, b.z).height) b.dead = true;
-      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray, cone: b.cone, frost: b.frost, plasma: b.plasma });
+      if (b.dead) this.emit('boltHit', { x: b.x, y: b.y, z: b.z, snow: b.snow, ray: b.ray, cone: b.cone, frost: b.frost, plasma: b.plasma, kind: b.kind });
     }
     this.bolts = this.bolts.filter((b) => !b.dead && b.t < 2.5);
   }

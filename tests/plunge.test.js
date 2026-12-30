@@ -183,6 +183,7 @@ describe('under the ice he walks on', () => {
   const breakIn = (level, x, z) => {
     const s = new Sim(level);
     if (s.level.spawns) s.level.spawns = [];
+    s.pickups = s.pickups.filter((o) => o.gear !== 'skates'); // (which would keep him at the jetty)
     s.placePlayer({ x, z });
     expect(surfaceAt(s.level, x, z).kind).toBe('land');
     for (let i = 0; i < 3; i++) s.crackAt(x, z);
@@ -191,7 +192,7 @@ describe('under the ice he walks on', () => {
     return s;
   };
   // Every level where the snow is over the sea: at the start, as a player would try it.
-  const places = LEVELS.filter(hasSea).flatMap((L) => [[2, 6], [-5, 10], [3, 0]].map(([x, z]) => [L.name, L, x, z]));
+  const places = LEVELS.filter(hasSea).flatMap((L) => [[2, 6], [-5, 10], [3, 0]].map(([x, z]) => [L.name, L, x, L.run ? z - 24 : z]));
   it.each(places)('%s: dives through a hole in the ice, down to the sea floor', (_, L, x, z) => {
     const s = breakIn(L, x, z), p = s.player;
     const ev = run(s, 2, { rise: -1 });

@@ -79,7 +79,9 @@ export function createRocket() {
   const glow = add(new THREE.CircleGeometry(0.7, 24).rotateY(Math.PI), '#ffb060', 0.3);
   const light = new THREE.PointLight('#ff9a4a', 0, 18, 1.6);
   light.position.z = -1.2;
-  prop.add(light);
+  // On the hull, not among the flames: they come and go, and a lamp that does has everything rebuilt.
+  light.position.add(prop.position);
+  g.add(light);
   g.add(prop);
   // Coming down through the Martian air: a glowing shell of fire round the nose, and a sheath down the sides.
   const heat = new THREE.Group();

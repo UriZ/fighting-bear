@@ -14,7 +14,7 @@ const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 
 describe('the air', () => {
   it('every level has its own, and a sound to go with it', () => {
-    expect(LEVELS.map((l) => airOf(l, l.space && trip(l.start.z)))).toEqual(['arctic', 'slope', 'none', 'ocean', 'cave', 'sky', 'fire', 'arctic', 'slope', 'surf', 'forest', 'cloud', 'arctic']);
+    expect(LEVELS.map((l) => airOf(l, l.space && trip(l.start.z)))).toEqual(['arctic', 'slope', 'none', 'ocean', 'cave', 'sky', 'fire', 'arctic', 'slope', 'surf', 'forest', 'cloud', 'arctic', 'none', 'lake']);
     for (const k of Object.keys(AIRS)) expect(PLACES[k], k).toBeDefined();
   });
   it('to Mars: snow at the pad, nothing in space, red dust once he is down', () => {
@@ -27,6 +27,11 @@ describe('the air', () => {
     const moon = LEVELS.find((l) => l.moon);
     expect(airOf(moon, { earthSky: 1 })).toBe('arctic');
     expect(airOf(moon, { earthSky: 0 })).toBe('none');
+  });
+  it('snow falls on the bathtub, and none of it goes down the drain', () => {
+    const bath = LEVELS.find((l) => l.bath);
+    expect(airOf(bath, { yard: true })).toBe('arctic');
+    expect(airOf(bath, { yard: false })).toBe('none');
   });
   it('breath shows in the cold, and not in space, on Mars or under water', () => {
     expect(coldOf('arctic')).toBe(1);

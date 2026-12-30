@@ -42,7 +42,7 @@ export class Pad {
     this.move = { x: 0, z: 0 };
     this.dir = null;
     this.firing = false;
-    this.up = this.down = false;
+    this.up = this.down = this.burn = false;
     this.attack = 0;
     this.lock = 0;
     this.active = false;
@@ -69,6 +69,7 @@ export class Pad {
     this.dir = r > AIM_DEAD ? { x: rx / r, z: ry / r } : null;
     this.firing = now.has('r2');
     this.up = now.has('cross');
+    this.burn = now.has('circle');
     this.down = now.has('l3') || now.has('r3');
 
     const codes = fresh.map((b) => PRESS[b]).filter(Boolean);

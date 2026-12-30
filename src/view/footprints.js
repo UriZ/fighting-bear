@@ -12,6 +12,8 @@ export const GROUND = {
   snow: { dark: '#1d3f70', light: '#f4faff', deep: 0.8 },
   sand: { dark: '#4a3418', light: '#ffe9c0', deep: 0.7 },
   moon: { dark: '#26262a', light: '#d8d4cc', deep: 0.75 },
+  /** Bare ice takes scratches: paler than what's round them. */
+  ice: { dark: '#dcecff', light: '#ffffff', deep: 0.55 },
   mars: { dark: '#3c1408', light: '#f0905c', deep: 0.6 },
 };
 

@@ -1,4 +1,6 @@
 import { updateDeep } from './deepbeasts.js';
+import { BATH, updateBath } from './bathbeasts.js';
+import { LAKE, updateLakeBeast } from './lakebeasts.js';
 import { updateChaser, updateWhale } from './seabeasts.js';
 import { SKY, updateSky } from './skybeasts.js';
 import { updateSabre, updateSeal } from './cavebeasts.js';
@@ -12,10 +14,10 @@ import { FLOE_TOP, isWater, pushOut, rayHit, surfaceAt } from './world.js';
 import { DIVE, ENEMY, FROST, ICE, MAX_WOLF_ATTACKERS, SKIN_STATS } from './tuning.js';
 
 /** Those that live under the ice, and have the run of all three dimensions. */
-const DEEP = ['diver', 'eel', 'hunter', 'storm'];
+const DEEP = ['diver', 'eel', 'hunter', 'storm', ...BATH];
 const SEALS = ['seal', 'hooded', 'bull'];
-const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre', 'mammoth', 'lobster', 'marmot', 'squirrel', 'chief', 'green'];
-const START = { green: 'hop', ufo: 'circle', mother: 'circle', marmot: 'burrow', squirrel: 'run', chief: 'circle', penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle', drake: 'circle', dragon: 'rise' };
+const LAND = ['wolf', 'alpha', 'penguin', 'walrus', 'king', ...SEALS, 'sabre', 'mammoth', 'lobster', 'marmot', 'squirrel', 'chief', 'green', ...LAKE];
+const START = { winger: 'skate', checker: 'skate', goalie: 'skate', grinder: 'drive', green: 'hop', ufo: 'circle', mother: 'circle', marmot: 'burrow', squirrel: 'run', chief: 'circle', penguin: 'slide', walrus: 'idle', king: 'idle', sabre: 'circle', mammoth: 'circle', lobster: 'circle', gull: 'circle', eagle: 'circle', roc: 'circle', drake: 'circle', dragon: 'rise' };
 const distTo = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
 const yawTo = (e, p) => Math.atan2(p.x - e.x, p.z - e.z);
 const enter = (e, state) => {
@@ -42,26 +44,28 @@ export const targetable = (e) => e.hp > 0 && !e.hidden && (!e.aquatic || e.y > -
 export const damageScale = (e) => (e.frozen > 0 ? FROST.brittle : 1) * (e.state === 'beached' || e.state === 'tired' || (e.state === 'leap' && !e.def.boss) ? 1.5 : 1);
 
 const FLYING = ['leap', 'lunge', 'hop', 'dart', 'ram', 'slide', 'climb', 'perch', 'drop', 'rise', 'under', 'breach', 'fall'];
+/** On the ice a charge can't be stopped half-way either: there's nothing to stop it with. */
+const midway = (e) => FLYING.includes(e.state) || (LAKE.includes(e.type) && ['charge', 'sprawl'].includes(e.state));
 /** Ice ray: frost builds up until he's frozen solid, but never in mid-leap. */
 export function chill(sim, e, dt) {
   const { boss } = e.def;
   if (e.frozen > 0) return;
   e.frost = Math.min(1, e.frost + dt / (boss ? FROST.bossAfter : FROST.after));
   e.chilled = 0.2;
-  if (e.frost < 1 || FLYING.includes(e.state)) return;
+  if (e.frost < 1 || midway(e)) return;
   e.frozen = boss ? FROST.bossHold : FROST.hold;
   sim.emit('frozen', { id: e.id, x: e.x, y: e.y, z: e.z, r: e.r });
 }
 
 /** Moves that have to finish before a shock can hold him: nobody hangs in the air, and the orca doesn't stop out of sight. */
-const BUSY = [...FLYING, 'roar', 'dive', 'mark', 'slide', 'zap', 'storm'];
+const BUSY = ['whirl', 'fuse', 'roar', 'dive', 'mark', 'slide', 'zap', 'storm'];
 /** Where a helpless swimmer floats: just under the waves, or wherever he was if there is ice overhead. */
 const adrift = (sim, e, depth) => (sim.level.kind === 'deep' ? e.y : depth);
-const CALM = { seal: 'chase', hooded: 'chase', bull: 'chase', wolf: 'chase', alpha: 'chase', green: 'hop', walrus: 'recover', king: 'recover', penguin: 'slide' };
+const CALM = { winger: 'skate', checker: 'skate', goalie: 'skate', grinder: 'drive', seal: 'chase', hooded: 'chase', bull: 'chase', wolf: 'chase', alpha: 'chase', green: 'hop', walrus: 'recover', king: 'recover', penguin: 'slide' };
 /** Shocked: he forgets what he was doing and sways on the spot. Swimmers float up. @returns true while he's held */
 function dazed(sim, e, dt) {
   if (!(e.shock > 0)) return false;
-  if (BUSY.includes(e.state) && !(e.type === 'penguin' && e.state === 'slide')) {
+  if ((midway(e) || BUSY.includes(e.state)) && !(e.type === 'penguin' && e.state === 'slide')) {
     e.hit = true; // a leap already begun passes harmlessly
     return false;
   }
@@ -99,6 +103,8 @@ export function updateEnemy(sim, e, dt) {
   else if (e.type === 'ufo') updateUfo(sim, e, dt);
   else if (e.type === 'mother') updateMother(sim, e, dt);
   else if (SKY.includes(e.type)) updateSky(sim, e, dt);
+  else if (BATH.includes(e.type)) updateBath(sim, e, dt);
+  else if (LAKE.includes(e.type)) updateLakeBeast(sim, e, dt);
   else if (DEEP.includes(e.type)) updateDeep(sim, e, dt);
   else if (e.type === 'whale') updateWhale(sim, e, dt);
   else if (SEALS.includes(e.type)) updateSeal(sim, e, dt);

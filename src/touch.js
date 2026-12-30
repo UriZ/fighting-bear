@@ -86,10 +86,11 @@ export class Touch {
       for (const up of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(up, () => (b.classList.remove('down'), this.hold(name, false)));
     }
   }
-  /** Under water, Up and Down work for as long as they're held. */
+  /** Under water, Up and Down work for as long as they're held; so do the jets on his skates, out on the open ice. */
   hold(name, on) {
     if (name === 'jump') this.up = on;
     if (name === 'sink') this.down = on;
+    if (name === 'dash') this.burn = on;
   }
   dropStick() {
     this.moveId = null;
@@ -108,7 +109,7 @@ export class Touch {
     this.dropFire();
     this.attack = 0;
     this.lock = 0;
-    this.up = this.down = false;
+    this.up = this.down = this.burn = false;
   }
   /** Where the thumbs say to aim, or null to look where he walks. */
   aim(dt, sim) {

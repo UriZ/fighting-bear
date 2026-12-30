@@ -125,7 +125,7 @@ function start(n = current) {
   current = n;
   const level = LEVELS[n];
   view.setLevel(level);
-  audio.submerge(level.kind === 'deep');
+  audio.submerge(level.kind === 'deep' && !level.bath);
   sim = new Sim(level, { seed: (Math.random() * 1e9) | 0, weapons: arsenal, shades, belt });
   view.env.gates.forEach((g) => (g.t = -1));
   view.beginPlay(sim);
@@ -174,9 +174,9 @@ function tick(raw) {
   const boss = sim.enemies.some((e) => e.def.boss);
   const jet = p.riding && sim.level.kind === 'ocean' && !sim.level.moon;
   audio.update(p.firing, (sim.active || p.riding) && sim.phase === 'playing', boss, {
-    weapon: sim.weapon, prop: !!p.flying && !p.jets, jets: sim.phase !== 'playing' ? 0 : p.jets ? p.burn : view.lunar.power ?? 0, air: view.env.deep ? 'deep' : view.air.kind, gust: view.air.gust, rush: p.riding && sim.phase === 'playing' ? Math.min(1, Math.hypot(p.vx, p.vz) / 32) : 0,
+    weapon: sim.weapon, prop: !!p.flying && !p.jets, jets: sim.phase !== 'playing' ? 0 : p.jets ? p.burn : view.lunar.power || view.skate.power || 0, air: view.env.deep ? 'deep' : view.air.kind, gust: view.air.gust, rush: p.riding && sim.phase === 'playing' ? Math.min(1, Math.hypot(p.vx, p.vz) / 32) : 0,
     engine: p.jets ? 0 : p.buggy ? 0.16 + Math.min(1, Math.hypot(p.vx, p.vz) / 30) * 0.45 + (p.grounded ? 0 : 0.2) : p.flying ? 0.35 + Math.min(1, Math.hypot(p.vx, p.vz) / 31) * 0.65 : jet ? 0.3 + Math.min(1, Math.hypot(p.vx, p.vz) / 27) * 0.7 + (p.grounded ? 0 : 0.35) : 0,
-    carve: p.riding && p.grounded && !p.flying && !p.voyage ? Math.min(1, -p.vz / 26) * (0.4 + 0.6 * Math.abs(p.lean) + 1.1 * (p.skid ?? 0)) : 0,
+    carve: p.riding && p.grounded && !p.flying && !p.voyage ? Math.min(1, -p.vz / 26) * (0.4 + 0.6 * Math.abs(p.lean) + 1.1 * (p.skid ?? 0)) : view.skate.edge,
   });
   hud.update(sim, reticle(), !!sim.player.beamEnd?.id);
   drawLocks();

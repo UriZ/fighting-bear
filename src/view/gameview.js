@@ -1,9 +1,11 @@
+import { roofAt as seaRoof } from '../sim/dive.js';
 import { Tracks, dentOf } from './tracks.js';
 import { letThemWear } from './wear.js';
 import * as THREE from 'three';
 import { BearView } from './bear.js';
 import { OrcaView, createBeast } from './beasts.js';
 import { createEnvironment, createReflections } from './environment.js';
+import { Reflections } from './reflections.js';
 import { bergGeometry, shardGeometry } from './berg.js';
 import { Beam, Lightning, Particles, Rings, Slash } from './effects.js';
 import { createDeep } from './deepworld.js';
@@ -26,7 +28,7 @@ import { DiverView, EelView, createDiveGear, createSub } from './deep.js';
 import { glow, shared } from './materials.js';
 import { HEAT, createShades } from './shades.js';
 import { FLOE_TOP, SWIM_Y, surfaceAt } from '../sim/world.js';
-import { DIVE, ENEMY, FIND, MAMMOTH, MOON, STORM } from '../sim/tuning.js';
+import { DIVE, DUCK_BOSS, ENEMY, FIND, MAMMOTH, MOON, STORM } from '../sim/tuning.js';
 import { PenguinView, WalrusView, createGun, createSnowboard, createSurfboard } from './arctic.js';
 import { createRng } from '../sim/math.js';
 import { courseX, rideHeight, seaHeight } from '../sim/sea.js';
@@ -56,6 +58,13 @@ import { DragonView } from './dragons.js';
 import { JetFlight } from './jetflight.js';
 import { MOONFOLK, RobotView } from './aliens.js';
 import { MoonTrip } from './moontrip.js';
+import { createBath } from './bathworld.js';
+import { BathTrip } from './bathtrip.js';
+import { createLake } from './lakeworld.js';
+import { CheckerView, GoalieView, GrinderView, WingerView } from './lakefolk.js';
+import { reflect } from './mirror.js';
+import { SkateTrip, createSkates, createStick } from './skating.js';
+import { DuckView, FizzerView, PufferView, ShrimpView, TinDiverView } from './bathfolk.js';
 import { MOONDUST, createMoon } from './moonworld.js';
 import { Air, coldOf } from './air.js';
 import { ROAR, breathe, roarBreath, roarShape } from './breath.js';
@@ -66,14 +75,14 @@ const HERO = { x: 1.35, z: -117.2 };
 const damp = THREE.MathUtils.damp;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-const BEASTS = { drake: DragonView, dragon: DragonView, gull: BirdView, eagle: BirdView, roc: BirdView, flyfish: FlyfishView, penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView, mammoth: MammothView, lobster: LobsterView, marmot: RodentView, squirrel: RodentView, chief: RodentView, ...MOONFOLK };
+const BEASTS = { drake: DragonView, dragon: DragonView, gull: BirdView, eagle: BirdView, roc: BirdView, flyfish: FlyfishView, penguin: PenguinView, walrus: WalrusView, king: WalrusView, diver: DiverView, eel: EelView, storm: EelView, whale: WhaleView, seal: SealView, hooded: SealView, bull: SealView, sabre: SabreView, mammoth: MammothView, lobster: LobsterView, marmot: RodentView, squirrel: RodentView, chief: RodentView, shrimp: ShrimpView, puffer: PufferView, tindiver: TinDiverView, fizzer: FizzerView, duckling: DuckView, duck: DuckView, winger: WingerView, checker: CheckerView, goalie: GoalieView, grinder: GrinderView, ...MOONFOLK };
 const makeBeast = (e) => {
   const View = e.skin === 'robot' ? RobotView : SKINS[e.skin] ?? BEASTS[e.type];
   return View ? new View(e) : createBeast(e);
 };
 /** Scenery for each kind of level, and the animals to sculpt before its first fight. */
 const BUILD = { deep: createDeep, ocean: createSea, cave: createCave };
-const CAST = { moon: ['green', 'ufo', 'mother', 'alpha:robot'], jets: ['gull', 'eagle', 'drake', 'dragon'], forest: ['marmot', 'squirrel', 'chief'], surf: ['lobster'], avalanche: ['wolf:white', 'alpha:white'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
+const CAST = { lake: ['winger', 'checker', 'goalie', 'grinder'], bath: ['shrimp', 'puffer', 'tindiver', 'fizzer', 'duckling', 'duck'], moon: ['green', 'ufo', 'mother', 'alpha:robot'], jets: ['gull', 'eagle', 'drake', 'dragon'], forest: ['marmot', 'squirrel', 'chief'], surf: ['lobster'], avalanche: ['wolf:white', 'alpha:white'], space: ['gull:drone', 'eagle:saucer', 'wolf:martian', 'hooded:zapper', 'alpha:brute', 'mammoth:tripod'], sky: ['gull', 'eagle', 'flyfish', 'roc'], slope: ['penguin', 'walrus', 'king'], deep: ['diver', 'eel', 'hunter', 'storm'], ocean: ['shark', 'raider', 'whale'], cave: ['seal', 'hooded', 'bull', 'sabre'], fire: ['wolf', 'alpha', 'mammoth'] };
 const BUBBLE = '#c8f4ff', VOLT = '#4fc4ff';
 // What each animal noise becomes on Mars (null: nothing).
 const MARS_SOUNDS = { growl: ['martian'], squawk: ['charge'], screech: ['charge', 'martian'], trumpet: ['charge', 'slam'], bigcat: ['slam'], bolt: ['raygun'], whale: ['slam'], splash: null };
@@ -134,8 +143,7 @@ export class GameView {
     this.audio = audio;
     this.calls = new Calls();
     const scene = (this.scene = stage.scene);
-    scene.environment = createReflections(stage.renderer);
-    scene.environmentIntensity = 0.5;
+    this.reflections = new Reflections(stage.renderer, scene, createReflections(stage.renderer));
     this.envs = new Map();
     this.env = this.envFor(level);
     this.bear = new BearView();
@@ -255,13 +263,15 @@ export class GameView {
     this.crew = new Crew(this);
     this.jets = new JetFlight(this);
     this.lunar = new MoonTrip(this);
+    this.bath = new BathTrip(this);
+    this.skate = new SkateTrip(this);
     this.buildHeroSet();
     this.placeCubs();
     this.warmUp();
   }
 
   envFor(level) {
-    if (!this.envs.has(level.id)) this.envs.set(level.id, (level.moon ? createMoon : level.jets ? createCloudWorld : level.forest ? createForest : level.space ? createSpace : level.surf ? createSurf : BUILD[level.kind] ?? createEnvironment)(this.scene, level));
+    if (!this.envs.has(level.id)) this.envs.set(level.id, (level.lake ? createLake : level.bath ? createBath : level.moon ? createMoon : level.jets ? createCloudWorld : level.forest ? createForest : level.space ? createSpace : level.surf ? createSurf : BUILD[level.kind] ?? createEnvironment)(this.scene, level));
     return this.envs.get(level.id);
   }
   /** Change scenery. The first visit builds it, which takes a moment. */
@@ -283,6 +293,8 @@ export class GameView {
     this.aviator(false);
     this.jets.set(level);
     this.lunar.set(level);
+    this.bath.set(level);
+    this.skate.set(level);
     this.wake.list = [];
     this.bear.dive(!!this.env.deep);
     this.stage.grade.uniforms.uWater.value = this.env.deep ? 1 : 0;
@@ -298,7 +310,7 @@ export class GameView {
       this.ava.visible = true;
     }
     this.stage.resize();
-    if (fresh) this.warmUp(CAST[level.moon ? 'moon' : level.jets ? 'jets' : level.forest ? 'forest' : level.surf ? 'surf' : level.avalanche ? 'avalanche' : level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
+    if (fresh) this.warmUp(CAST[level.lake ? 'lake' : level.bath ? 'bath' : level.moon ? 'moon' : level.jets ? 'jets' : level.forest ? 'forest' : level.surf ? 'surf' : level.avalanche ? 'avalanche' : level.space ? 'space' : level.sky ? 'sky' : level.fire ? 'fire' : level.kind]);
   }
   placeCubs() {
     const { home } = this.level;
@@ -315,12 +327,28 @@ export class GameView {
       const [type, skin] = t.split(':');
       return makeBeast({ type, skin, def: ENEMY[type] }).group;
     });
+    // On the lake everyone has a reflection, and his new things wait on the ice.
+    if (this.level?.lake) {
+      extras.push(createSkates(), createStick());
+      extras.forEach((o) => reflect(o));
+    }
     extras.push(new THREE.Mesh(this.iceGeo, this.iceMat), new THREE.Mesh(this.caseGeo, this.caseMat), new THREE.Sprite(this.haloMat));
     const ring = ['wave', 'mark'];
     ring.forEach((k) => this.rings.add(0, 0, 0, 1, 0.01, '#fff', k));
     const spare = this.env.warmIce();
     extras.push(this.fishView(), spare, this.stars.make());
     this.scene.add(...extras);
+    // A lamp on something hidden that isn't part of this level must stay out: one light too many, and everything would be
+    // built for a scene that never comes, then all over again when play begins.
+    const dark = [];
+    this.scene.traverse((o) => {
+      if (!o.isLight) return;
+      for (let q = o, on = true; q; q = q.parent) {
+        on &&= q.visible;
+        if (q === this.board || (this.level?.moon && q === this.lunar.root)) return;
+        if (q === this.scene && !on) dark.push(o);
+      }
+    });
     const saved = [];
     this.scene.traverse((o) => {
       // Same lights in both passes, or three.js would rethink every material twice a frame.
@@ -330,6 +358,10 @@ export class GameView {
       o.visible = true;
       o.frustumCulled = false;
     });
+    for (const l of dark) {
+      saved.push([l, l.visible, l.frustumCulled]);
+      l.visible = false;
+    }
     this.stage.infrared = 1;
     this.stage.render();
     this.stage.infrared = 0;
@@ -507,7 +539,7 @@ export class GameView {
     if (this.env.deep) return;
     const g = this.bear.group, L = sim.level, up = this.wasUp;
     this.wasUp = !p.grounded && !p.swimming;
-    if (!sim.team && !p.riding && !p.swimming && p.grounded && sim.phase !== 'dead') {
+    if (!sim.team && !p.riding && !p.swimming && !this.skate.skating && p.grounded && sim.phase !== 'dead') {
       const steps = up ? [{ side: 1, x: 0.4, z: 0.1 }, { side: -1, x: -0.4, z: -0.15 }] : this.bear.steps;
       // Toes turned in a little, as a bear walks.
       for (const f of steps) {
@@ -524,7 +556,7 @@ export class GameView {
     for (const e of sim.enemies) this.tracks.walk(L, e);
     this.sun ??= {};
     const key = (this.sun[this.level.id] ??= this.findSun());
-    this.tracks.update(L, dt, this.dustAt(p.z) ? (this.space ? 'mars' : 'moon') : this.level.surf ? 'sand' : 'snow', key ? key.position.clone().sub(key.target.position).normalize() : V(0, 1, 0), this.env.fog);
+    this.tracks.update(L, dt, this.dustAt(p.z) ? (this.space ? 'mars' : 'moon') : this.level.surf ? 'sand' : this.level.lake ? 'ice' : 'snow', key ? key.position.clone().sub(key.target.position).normalize() : V(0, 1, 0), this.env.fog);
   }
   /** The level's main light: the first, and brightest, of its directional ones. */
   findSun() {
@@ -535,6 +567,8 @@ export class GameView {
   reset() {
     this.jets?.reset();
     this.lunar?.reset();
+    this.bath?.reset();
+    this.skate?.reset();
     this.tracks.clear();
     for (const b of this.beasts.values()) this.scene.remove(b.group);
     for (const d of this.dying) this.scene.remove(d.view.group);
@@ -571,7 +605,7 @@ export class GameView {
     const cam = this.stage.camera;
     const boss = sim.enemies.some((e) => e.def.boss);
     // The lens widens with speed.
-    this.rush = damp(this.rush ?? 0, sim.player.riding ? THREE.MathUtils.clamp(((sim.player.flying ? Math.hypot(sim.player.vx, sim.player.vz) : -sim.player.vz) - 14) / 16, 0, 1) : 0, 3, 1 / 60);
+    this.rush = damp(this.rush ?? 0, sim.player.riding ? THREE.MathUtils.clamp(((sim.player.flying ? Math.hypot(sim.player.vx, sim.player.vz) : -sim.player.vz) - 14) / 16, 0, 1) : this.skate.rush(sim), 3, 1 / 60);
     const f = framing(50 + this.rush * 13 + (this.gKick ?? 0) * 22, cam.aspect, boss ? { maxBack: 1.9 } : undefined);
     if (Math.abs(cam.fov - f.fov) > 0.01) {
       cam.fov = f.fov;
@@ -583,7 +617,7 @@ export class GameView {
     const goal = this.composeShot(sim, aim);
     const back = this.frameShot(sim);
     if (back > 1 && !goal.snap) goal.pos.sub(goal.look).multiplyScalar(back).add(goal.look);
-    if (this.env.deep) goal.pos.y = Math.min(goal.pos.y, this.level.ceiling - 2.8);
+    if (this.env.deep) goal.pos.y = Math.min(goal.pos.y, seaRoof(this.level, goal.pos.z) - 2.8);
     if (this.env.cave && goal.pos.z > this.level.exit) {
       // Inside the walls and under the roof, however far back the shot wants to be.
       const half = caveHalf(this.level, goal.pos.z) * 0.8;
@@ -629,6 +663,8 @@ export class GameView {
     const p = sim.player;
     const ax = THREE.MathUtils.clamp((aim.x - p.x) * 0.16, -2.4, 2.4);
     const az = THREE.MathUtils.clamp((aim.z - p.z) * 0.12, -1.5, 2.2);
+    const bath = this.bath.shot(sim) ?? this.skate.shot(sim);
+    if (bath) return bath;
     if (this.env.deep) return this.composeDive(sim, p, ax, az);
     if (sim.phase === 'won') return this.composeReunion(this.meetAt(sim));
     if (sim.team) return this.crew.shot(sim, ax, az);
@@ -729,19 +765,18 @@ export class GameView {
   }
   /** Behind and a little above him, whatever his depth, but always below the ice. */
   composeDive(sim, p, ax, az) {
-    const top = this.level.ceiling - 1.1;
     if (sim.phase === 'won') return this.composeReunion(p);
     const boss = sim.enemies.find((e) => e.def.boss);
     if (boss) {
-      const dx = THREE.MathUtils.clamp(boss.x - p.x, -20, 20), behind = Math.max(0, boss.z - p.z);
+      const dx = THREE.MathUtils.clamp(boss.x - p.x, -20, 20), behind = Math.max(0, boss.z - p.z), wide = this.level.hall ? 1 : 0;
       return {
-        pos: V(p.x + dx * 0.34, Math.min(top, p.y + 4.6 + behind * 0.2), p.z + 10.6 + Math.abs(dx) * 0.22 + behind * 0.9),
+        pos: V(p.x + dx * 0.34, Math.min(seaRoof(this.level, p.z + 14) - 1.1, p.y + 4.6 + wide * 1.6 + behind * 0.2), p.z + 10.6 + wide * 3.6 + Math.abs(dx) * 0.22 + behind * 0.9),
         look: V(p.x + dx * 0.4 + ax * 0.4, p.y + 1 + THREE.MathUtils.clamp(boss.y - p.y, -3, 3) * 0.25, p.z - 5 + behind * 0.6),
       };
     }
     // Higher and off to one side with the mini sub, or the bear would hide it.
     const tow = (this.towing = damp(this.towing ?? 0, sim.sub ? 1 : 0, 2, 1 / 60));
-    return { pos: V(p.x * 0.88 - ax * 0.7 + tow * 1.5, Math.min(top, p.y + 3.4 + tow * 1.1), p.z + 8.4 + az), look: V(p.x + ax, p.y + 1.5 - tow * 0.1, p.z - 5.5 + az) };
+    return { pos: V(p.x * 0.88 - ax * 0.7 + tow * 1.5, Math.min(seaRoof(this.level, p.z + 8) - 1.1, p.y + 3.4 + tow * 1.1), p.z + 8.4 + az), look: V(p.x + ax, p.y + 1.5 - tow * 0.1, p.z - 5.5 + az) };
   }
   composeFlat(sim, p, lift, ax, az) {
     const orca = sim.enemies.find((e) => e.def.boss);
@@ -800,6 +835,7 @@ export class GameView {
     if (sim.team && this.crew.handle(ev, sim, hud)) return;
     if (this.jets.handle(ev, sim, hud)) return;
     if (this.lunar.handle(ev, sim, hud)) return;
+    if (this.bath.handle(ev, sim, hud) || this.skate.handle(ev, sim, hud)) return;
     switch (ev.type) {
       case 'shot': {
         const r = this.rounds[(this.nextRound = ((this.nextRound ?? 0) + 1) % this.rounds.length)];
@@ -1552,6 +1588,8 @@ export class GameView {
     const cam = this.stage.camera;
     const bear = this.bear;
     this.lunar.tick(sim, dt);
+    this.bath.tick(sim, dt);
+    this.skate.tick(sim, dt);
 
     if (sim.team) this.crew.update(sim, dt, rawDt, t);
     else this.playBear(sim, dt, rawDt, t);
@@ -1666,7 +1704,7 @@ export class GameView {
         this.puffs.burst(V(roc.wx + Math.cos(a) * roc.wave, roc.wy + (Math.random() - 0.5) * 2, roc.wz + Math.sin(a) * roc.wave), 3, { color: '#eef7fc', speed: 2, size: 0.6, life: 0.5, gravity: 0, alpha: 0.4, grow: 1.4 });
       }
     }
-    const balls = sim.bolts.filter((o) => o.snow), bolts = sim.bolts.filter((o) => !o.snow && !o.ray && !o.cone && !o.frost && !o.plasma), rays = sim.bolts.filter((o) => o.ray);
+    const balls = sim.bolts.filter((o) => o.snow), bolts = sim.bolts.filter((o) => !o.snow && !o.ray && !o.cone && !o.frost && !o.plasma && !o.kind), rays = sim.bolts.filter((o) => o.ray);
     this.snowballs.forEach((m, i) => {
       m.visible = !!balls[i];
       if (balls[i]) m.position.copy(balls[i]);
@@ -1689,7 +1727,9 @@ export class GameView {
       const q = d.view.group;
       d.view.uniforms.uFlash.value = Math.max(0, 0.4 - d.t * 3);
       d.view.rig.warmth.value = Math.max(0, 0.8 * (1 - k));
-      if (d.flier) {
+      if (this.bath.dying(d, dt, t) || this.skate.dying(d, dt, t)) {
+        // He sees to that himself.
+      } else if (d.flier) {
         // Tumbling out of the sky, trailing smoke, into the sea.
         d.vy -= 16 * dt;
         q.position.y += d.vy * dt;
@@ -1826,7 +1866,7 @@ export class GameView {
     // Bear.
     const g = bear.group;
     const down = sim.phase === 'dead' ? (this.fall = Math.min(1, (this.fall ?? 0) + dt * 1.6)) : (this.fall = 0);
-    const jets = this.jets.pose(sim, dt);
+    const jets = this.jets.pose(sim, dt) ?? this.bath.pose(sim, dt) ?? this.skate.pose(sim, dt);
     const ride = p.riding && !jets && sim.phase === 'playing' ? (this.level.moon ? this.lunar.pose(sim, dt) : this.poseRide(sim, dt)) : null;
     if (!ride && !(jets?.weight >= 1)) {
       const at = jets && g.position.clone(), way = jets && g.quaternion.clone();
@@ -1894,6 +1934,7 @@ export class GameView {
     this.slash.update(bear.clawTime);
     g.updateWorldMatrix(true, true);
     this.jets.burn(sim, dt, rawDt);
+    this.skate.after(sim, dt);
     this.steam(bear, dt);
     this.pressPrints(sim, p, dt);
     const blink = p.invuln > 0 && this.hurt > 0.05 ? 0.35 + 0.35 * Math.sin(t * 40) : 0;
@@ -1949,7 +1990,7 @@ export class GameView {
     this.boomLight(dt);
     const pulse = sim.pulse;
     this.wave.update(_p.set(p.x, Math.max(p.y, 0) + 0.05, p.z), pulse?.r ?? 0, BELT.radius);
-    this.stars.update(sim.enemies.filter((e) => (e.shock > 0 || (['mammoth', 'lobster', 'dragon'].includes(e.type) && e.state === 'tired')) && !(e.frozen > 0)), t);
+    this.stars.update(sim.enemies.filter((e) => (e.shock > 0 || (['mammoth', 'lobster', 'dragon', 'duck', 'goalie', 'grinder', 'checker'].includes(e.type) && e.state === 'tired')) && !(e.frozen > 0)), t);
     this.lightning(sim, dt, t, cam);
     this.flight.update(sim.missiles, dt, t, cam, this.sparks, this.puffs);
     this.lightR.position.copy(from);
@@ -2272,8 +2313,8 @@ export class GameView {
   pickupView(o) {
     let v = this.pickupViews.get(o.id);
     if (!v) {
-      v = o.gear === 'sub' ? createSub() : o.gear === 'belt' ? createBelt() : o.gear ? createShades() : o.weapon === 'missile' ? createPod() : o.weapon === 'sword' ? createSword() : o.weapon === 'grenade' ? createLauncher() : createGun(o.weapon);
-      v.userData.size = o.gear === 'sub' ? 1.45 : o.gear === 'belt' ? 1.1 : o.gear ? 2.1 : o.weapon === 'sword' ? 0.95 : 1.25;
+      v = o.gear === 'sub' ? createSub() : o.gear === 'belt' ? createBelt() : o.gear === 'skates' ? createSkates() : o.gear ? createShades() : o.weapon === 'missile' ? createPod() : o.weapon === 'sword' ? createSword() : o.weapon === 'stick' ? createStick() : o.weapon === 'grenade' ? createLauncher() : createGun(o.weapon);
+      v.userData.size = o.gear === 'sub' ? 1.45 : o.gear === 'belt' ? 1.1 : o.gear === 'skates' ? 1.7 : o.gear ? 2.1 : o.weapon === 'sword' ? 0.95 : 1.25;
       this.pickupViews.set(o.id, v);
       this.scene.add(v);
     }
@@ -2442,8 +2483,8 @@ export class GameView {
       if (z) b.set(z.a, z.b, cam, Math.min(1.2, (0.42 - z.t) * 5), t);
       else b.hide();
     });
-    const boss = sim.enemies.find((e) => e.state === 'storm');
-    this.storm.update(boss ? _p.set(boss.x, boss.y + boss.def.center, boss.z) : _p, boss?.wave ?? 0, STORM.radius);
+    const boss = sim.enemies.find((e) => e.state === 'storm' || e.state === 'squeak');
+    this.storm.update(boss ? _p.set(boss.x, boss.y + boss.def.center, boss.z) : _p, boss?.wave ?? 0, boss?.state === 'squeak' ? DUCK_BOSS.waveReach : STORM.radius);
   }
 
   /** Slide infrared sight over the picture, or lift it off. */
@@ -2461,6 +2502,7 @@ export class GameView {
     this.stage.grade.uniforms.uClock.value = shared.uTime.value;
     this.rings.update(dt);
     this.env.update(dt, focus, this.stage.camera);
+    this.reflections.update(dt, this.level.id, this.sunk ? 'under' : this.env.place, focus, [this.env.root, this.undersea.root]);
     const cam = this.stage.camera, at = cam.position;
     this.air.update(dt, cam, { level: this.level, world: this.world, trip: this.env.trip, under: this.sunk || this.env.deep ? 1 : 0, high: at.y - Math.max(0, surfaceAt(this.world, at.x, at.z).height) });
   }

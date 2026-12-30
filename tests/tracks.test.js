@@ -102,6 +102,6 @@ describe('dents', () => {
   it('and nothing at all marks the sea', () => {
     expect(soft(buildWorld(wave), 0, -600)).toBe(null);
     expect(soft(buildWorld(wave), 0, -1260)?.kind).toBe('land');
-    expect(Object.keys(GROUND)).toEqual(['snow', 'sand', 'moon', 'mars']);
+    expect(Object.keys(GROUND)).toEqual(['snow', 'sand', 'moon', 'ice', 'mars']);
   });
 });

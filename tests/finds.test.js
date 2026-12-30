@@ -25,21 +25,24 @@ const calm = (level, at, opts) => {
   return s;
 };
 
+/** What a level is played on or with, lying ready at the start of it, isn't a find. */
+const own = (o) => !!o.board || o.gear === 'skates' || o.weapon === 'stick';
+
 describe('finding things', () => {
   it('nothing can simply be picked up at the start of a level', () => {
     for (const level of LEVELS) {
       const s = new Sim(level);
-      for (const o of s.pickups) if (!o.board && Math.hypot(o.x - level.start.x, o.z - level.start.z) < 30) expect(o.ice, `${level.id} ${name(o)}`).toBe(true);
+      for (const o of s.pickups) if (!own(o) && Math.hypot(o.x - level.start.x, o.z - level.start.z) < 30) expect(o.ice, `${level.id} ${name(o)}`).toBe(true);
     }
   });
   it('every level can arm him fully, a bit at a time, the last of it well into the journey', () => {
     // On the rescue it's the cubs who play, and they fight with snowballs.
     for (const level of LEVELS.filter((l) => !l.cubs))
       for (const seed of [1, 2, 3]) {
-        const s = new Sim(level, { seed }), at = [];
+        const s = new Sim(level, { seed }), at = [], found = [];
         for (let i = 0; i < 60 * 300 && s.phase !== 'won'; i++) {
           s.update(STEP, botInput(s));
-          for (const e of s.drainEvents()) if (e.type === 'pickup') at.push(s.time);
+          for (const e of s.drainEvents()) if (e.type === 'pickup') (at.push(s.time), !own(e) && found.push(s.time));
           if (s.phase === 'dead') s.respawn();
         }
         expect(s.phase).toBe('won');
@@ -47,8 +50,8 @@ describe('finding things', () => {
         const left = [...s.finds, ...s.pickups];
         expect(left.filter((o) => !o.sunk).map(name), level.id).toEqual([]);
         expect(at).toHaveLength(level.pickups.length - left.length);
-        expect(at.filter((t) => t < 8).length).toBeLessThan(2);
-        expect(at.at(-1)).toBeGreaterThan(18);
+        expect(found.filter((t) => t < 8).length).toBeLessThan(2);
+        expect(found.at(-1)).toBeGreaterThan(18);
       }
   }, 60000);
   it('ice that holds something stands on firm ground, clear of other ice', () => {
@@ -64,8 +67,8 @@ describe('finding things', () => {
   });
   it('are not offered again once he has them', () => {
     for (const level of LEVELS) {
-      const s = new Sim(level, { weapons: ['laser', 'mega', 'freeze', 'missile', 'icicle', 'sword', 'grenade'], shades: true, belt: true });
-      expect([...s.finds, ...s.pickups.filter((o) => !o.board && o.gear !== 'sub')]).toEqual([]);
+      const s = new Sim(level, { weapons: ['laser', 'mega', 'freeze', 'missile', 'icicle', 'sword', 'grenade', 'stick'], shades: true, belt: true });
+      expect([...s.finds, ...s.pickups.filter((o) => !own(o) && o.gear !== 'sub')]).toEqual([]);
       expect(s.level.obstacles.some((o) => o.kind === 'case')).toBe(false);
     }
   });

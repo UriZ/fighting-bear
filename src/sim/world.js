@@ -1,6 +1,7 @@
 import { createRng, smoothstep } from './math.js';
 import { ICE, MOON, PLAYER } from './tuning.js';
-import { seabedHeight } from './dive.js';
+import { furnish, glacierHalf, glacierHeight, onGlacier } from './glacier.js';
+import { roofAt, seaHalf, seabedHeight } from './dive.js';
 import { courseX, slopeHeight, snowHeight } from './slope.js';
 import { laneHalf, seaHeight } from './sea.js';
 import { caveFloor, caveHalf } from './cave.js';
@@ -27,6 +28,7 @@ export const gravityAt = (level, z) => (onMoon(level, z) ? MOON.gravity : PLAYER
 
 export function landHeight(level, x, z) {
   if (onMoon(level, z)) return moonHeight(level, x, z);
+  if (level.lake) return lakeHeight(level, x, z);
   if (level.kind === 'slope') return slopeHeight(level, x, z);
   if (level.kind === 'deep') return seabedHeight(level, x, z);
   if (level.kind === 'cave') return caveFloor(level, x, z);
@@ -46,6 +48,18 @@ export function landHeight(level, x, z) {
   if (level.forest) return best + drifts(level, x, z);
   return level.relief ? best + marsRelief(level, x, z, RELIEF).h : best;
 }
+/** Flat as a mirror, with a snowy shore at one end and banks all along the sides that climb to the hills. */
+export const LAKE_Y = 0.6;
+function lakeHeight(level, x, z) {
+  const open = level.run && z > level.shore, side = Math.abs(x) - (open ? glacierHalf(level, z) : level.halfWidth) - 0.9 - 1.1 * Math.sin(z * 0.11 + Math.sign(x)) ** 2;
+  const up = Math.max(0, side), bank = up ? Math.min(1.5, up * 0.75) + up * 0.17 + 0.35 * Math.sin(x * 0.4) * Math.sin(z * 0.23) * Math.min(1, up / 3) : 0;
+  // He comes down off the snow at one end; the far end is shut in as well.
+  const on = level.run ? level.run.top : 0;
+  const shore = smoothstep(on + level.shore, on + level.shore + 7, z) * (0.7 + 0.16 * Math.sin(x * 0.5) * Math.cos(z * 0.6));
+  const far = Math.max(0, level.home.z - 9 - z);
+  if (open) return LAKE_Y + glacierHeight(level, x, z) + Math.max(bank, shore, 0.03 * smoothstep(level.shore, level.shore + 2, z));
+  return LAKE_Y + Math.max(bank, shore, Math.min(1.5, far * 0.6) + far * 0.14);
+}
 const RELIEF = { h: 0, crater: 0, rim: 0 };
 
 /**
@@ -60,6 +74,7 @@ export function buildWorld(level) {
   if (level.kind === 'ocean') return buildOcean(level);
   if (level.kind === 'cave') return buildCave(level);
   if (level.forest) return buildForest(level);
+  if (level.lake) return buildLake(level);
   const rng = createRng(21);
   const blocks = level.obstacles.map((o) => ({ ...o, kind: 'cover', w: o.r * 1.9, d: o.r * 1.9, h: 2.7 + rng() * 1.2, hp: ICE.coverHp }));
   const arenas = level.encounters.filter((e) => e.arena).map((e) => e.arena);
@@ -145,10 +160,20 @@ function buildForest(level) {
   return { ...level, obstacles: blocks, cracks: [], holes: [], floes: [], lava: [] };
 }
 
+/** The lake: huts, snowmen and blocks of ice to break, and the posts of the goals, which don't. */
+function buildLake(level) {
+  const TALL = { hut: 3.1, snowman: 2.4 };
+  const blocks = level.obstacles.map((o) => ({ ...o, w: o.r * 1.9, d: o.r * 1.9, h: TALL[o.look] ?? 2.8, hp: o.look === 'snowman' ? 60 : ICE.coverHp }));
+  for (const g of level.goals) for (const s of [-1, 1]) blocks.push({ x: g.x + s * (g.w + 0.12), z: g.z, r: 0.14, w: 0.3, d: 0.3, h: 2, look: 'post', hp: Infinity });
+  const { rings, stars, blocks: ice } = level.run ? furnish(level) : { rings: [], stars: [], blocks: [] };
+  for (const o of ice) blocks.push({ ...o, w: o.r * 1.9, d: o.r * 1.9, h: 2.6, hp: ICE.coverHp });
+  return { ...level, rings, stars, obstacles: blocks.map((o, i) => ({ ...o, id: i + 1, kind: 'cover', maxHp: o.hp, y: onGlacier(level, o.z) ? landHeight(level, o.x, o.z) : LAKE_Y })), cracks: [], holes: [], floes: [], lava: [] };
+}
+
 /** Under water: pillars only, each reaching from the seabed into the ice above. */
 function buildDeep(level) {
   const rng = createRng(45);
-  const blocks = level.obstacles.map((o, i) => ({ ...o, id: i + 1, kind: 'cover', w: o.r * 2, d: o.r * 2, y: seabedHeight(level, o.x, o.z) - 0.4, h: level.ceiling + 1.5, hp: ICE.pillarHp, maxHp: ICE.pillarHp, lean: rng() }));
+  const blocks = level.obstacles.map((o, i) => ({ ...o, id: i + 1, kind: 'cover', w: o.r * 2, d: o.r * 2, y: seabedHeight(level, o.x, o.z) - 0.4, h: roofAt(level, o.z) + 1.5, hp: o.look === 'pipe' ? Infinity : ICE.pillarHp, maxHp: o.look === 'pipe' ? Infinity : ICE.pillarHp, lean: rng() }));
   return { ...level, obstacles: blocks, cracks: [], holes: [], floes: [] };
 }
 
@@ -167,7 +192,7 @@ function buildCave(level) {
 }
 
 /** How far to each side he can walk at `z`. */
-export const halfAt = (level, z) => (level.kind === 'cave' ? caveHalf(level, z) : level.halfWidth);
+export const halfAt = (level, z) => (level.kind === 'cave' ? caveHalf(level, z) : level.hall ? seaHalf(level, z) : level.run && z > level.shore ? glacierHalf(level, z) : level.halfWidth);
 
 export const inHole = (level, x, z) => !!level.holes && level.holes.some((h) => Math.hypot(x - h.x, z - h.z) < h.r);
 export const floeAt = (level, x, z) =>
@@ -183,7 +208,7 @@ export function surfaceAt(level, x, z) {
     if (d < f.r * 1.15 && d < floeRadius(f, Math.atan2(dz, dx))) return { kind: 'floe', height: FLOE_TOP };
   }
   const h = landHeight(level, x, z);
-  if (['slope', 'deep', 'cave'].includes(level.kind) || onMoon(level, z)) return { kind: 'land', height: h };
+  if (['slope', 'deep', 'cave'].includes(level.kind) || onMoon(level, z) || onGlacier(level, z)) return { kind: 'land', height: h };
   return h > 0.05 ? { kind: 'land', height: h } : { kind: 'water', height: SWIM_Y + seaHeight(level, x, z) };
 }
 

@@ -682,6 +682,10 @@ export function createSpace(scene, source) {
 
   const den = createDen(level.home, Math.max(0.6, landHeight(level, level.home.x, level.home.z)));
   root.add(den);
+  // Its lamp stays when the den is put away: hiding one has every material built again, just as he lands.
+  const lamps = [];
+  den.traverse((o) => o.isLight && lamps.push(o));
+  for (const l of lamps) root.attach(l);
 
   const hemi = new THREE.HemisphereLight('#c9d8f0', '#40506a', 1.2);
   const sun = new THREE.DirectionalLight('#fff1dc', 3);
@@ -745,6 +749,7 @@ export function createSpace(scene, source) {
     update(dt, focus, camera) {
       shared.uTime.value += dt;
       const t = (this.trip = trip(camera.position.z));
+      this.place = t.marsSky > 0.5 ? 'mars' : t.earthSky > 0.5 ? 'pad' : 'space';
       sky.position.copy(camera.position);
       dome.uniforms.uEarth.value = t.earthSky;
       dome.uniforms.uMars.value = t.marsSky;

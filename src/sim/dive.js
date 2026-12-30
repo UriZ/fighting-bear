@@ -1,19 +1,25 @@
 import { approach, clamp, smoothstep } from './math.js';
 import { DIVE, SUB } from './tuning.js';
 
+/** How far into the great hall he is, 0..1: some seas open out for the last fight. */
+const inHall = (level, z) => (level.hall ? smoothstep(level.hall.from, level.hall.from - 12, z) * smoothstep(level.hall.to - 14, level.hall.to, z) : 0);
+/** How far to each side he can swim at `z`, and how high the roof is there. */
+export const seaHalf = (level, z) => level.halfWidth + ((level.hall?.half ?? 0) - level.halfWidth) * inHall(level, z);
+export const roofAt = (level, z) => level.ceiling + ((level.hall?.roof ?? 0) - level.ceiling) * inHall(level, z);
+
 /** The sea floor: gently rolling where he swims, rising into valley walls at the sides. */
 export function seabedHeight(level, x, z) {
-  let side = Math.max(0, Math.abs(x) - level.halfWidth - 1);
+  let side = Math.max(0, Math.abs(x) - seaHalf(level, z) - 1);
   // The wreck lies in a hollow of its own.
   const w = level.wreck;
   if (w && side) side *= 1 - 0.9 * smoothstep(17, 8, Math.hypot(x - w.x, (z - w.z) * 0.75));
   const ripple = 0.35 * Math.sin(x * 0.23 + 1) * Math.cos(z * 0.16) + 0.16 * Math.sin(z * 0.41 + x * 0.27);
   const crags = Math.min(1, side / 6) * (1.5 * Math.sin(z * 0.19 + x * 0.1) + 0.9 * Math.sin(z * 0.43 - x * 0.31));
-  return ripple + Math.min(level.ceiling + 4, side ** 1.35 * 0.34) + crags * smoothstep(0, 4, side);
+  return ripple + Math.min(roofAt(level, z) + 4, side ** 1.35 * 0.34) + crags * smoothstep(0, 4, side);
 }
 
 /** Lowest and highest his feet can go. */
-export const diveRange = (level, x, z) => [seabedHeight(level, x, z) + DIVE.floor, level.ceiling - DIVE.roof];
+export const diveRange = (level, x, z) => [seabedHeight(level, x, z) + DIVE.floor, roofAt(level, z) - DIVE.roof];
 
 /** Up and down. Sideways is ordinary movement; left alone he drifts back to a comfortable depth. */
 export function updateDepth(sim, dt, input) {

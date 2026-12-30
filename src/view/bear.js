@@ -695,7 +695,7 @@ export class BearView {
     b.head.rotation.set(-lift * 0.5 + inhale * 0.25 - roar * 0.15 + Math.sin(t * 1.7) * 0.02, -turn.x * 0.9 - q.twist * 0.5 + roar * Math.sin(t * 46) * 0.045 + shake * Math.sin(this.roarTime * 25) * 0.2, -q.level);
     this.twitch(dt, t, { blast: Math.max(roar, 0.6 * (1 - o.jets.hover)), shook: 0, look, run: 0, ph: t * 9, happy: false, hero: false });
     b.tail.rotation.set(-0.3 + Math.sin(t * 19) * 0.12, lean * 0.8 + Math.sin(t * 13) * 0.1, 0);
-    s.mouth = damp(s.mouth, Math.max(roar, s.hurt, o.jets.shout ?? 0, 0.2 + fill * 0.08 - inhale * 0.2), 14, dt);
+    s.mouth = damp(s.mouth, Math.max(roar, s.hurt, o.jets.shout ?? 0, 0.2 * (1 - (o.jets.calm ?? 0)) + fill * 0.08 - inhale * 0.2), 14, dt);
     b.jaw.rotation.x = (1 - s.mouth) * -0.36 + roar * 0.2;
     for (const f of this.teeth) f.visible = true;
     // Fur pressed flat by the wind, and shaken by the jets.
@@ -711,8 +711,11 @@ export class BearView {
       const x = side === 'L' ? 1 : -1, foot = this.limbs[`foot${side}`].step(q.foot[side], time);
       this.rig.reach(`leg${side}`, _b.set(...foot), _a.set(x * 0.35, 0.1, 1));
       // Toes pointed, soles to the wind: that's where the jets are.
-      b[`foot${side}`].quaternion.slerp(_q.identity(), q.kneel > 0.5 ? 0 : 1);
-      b[`foot${side}`].rotateX(q.kneel > 0.5 ? (x < 0 ? 0.9 : 0) : 0.22);
+      // (On skates it's the blade that counts: `flat` on the ice, turned `out` to push.)
+      const flat = q.flat?.[side] ?? (q.kneel > 0.5 ? 1 : 0);
+      b[`foot${side}`].quaternion.slerp(_q.identity(), 1 - flat);
+      if (q.out) b[`foot${side}`].rotateY(q.out[side] * flat);
+      b[`foot${side}`].rotateX(q.kneel > 0.5 && !q.flat ? (x < 0 ? 0.9 : 0) : 0.22 * (1 - flat));
     }
     for (const side of ['L', 'R']) {
       const x = side === 'L' ? 1 : -1, k = side === 'R' ? fire : blast, dir = side === 'R' ? aim : aimL;

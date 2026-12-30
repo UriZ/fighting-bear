@@ -397,6 +397,7 @@ export function createCave(scene, source) {
       sky.position.copy(camera.position);
       // Stepping out of the dark into the day.
       const out = step(-focus.z, -level.exit - 16, -level.exit + 10);
+      this.place = out > 0.5 ? 'out' : 'in';
       scene.fog.color.lerpColors(MURK, DAY, out);
       scene.fog.density = lerp(DENSITY, 0.006, out);
       hemi.intensity = 1.15 - out * 0.1;

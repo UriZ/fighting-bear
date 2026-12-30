@@ -188,6 +188,8 @@ export const WALK = {
   lobster: { foot: FOOT.point, size: 0.6, gap: 2.6, spread: 1, step: 0.35 },
   penguin: { foot: FOOT.web, size: 0.5, gap: 0.17, step: 0.4 },
   walrus: { drag: 0.95 }, king: { drag: 1.6 }, seal: { drag: 0.6 }, hooded: { drag: 0.65 }, bull: { drag: 1.2 },
+  /** On skates they leave a cut, and the machine a swept road. */
+  winger: { drag: 0.05 }, checker: { drag: 0.07 }, goalie: { drag: 0.22 }, grinder: { drag: 1.25 },
   marmot: { foot: FOOT.dog, size: 0.4, gap: 0.16, step: 0.4, digs: 0.85 }, squirrel: { foot: FOOT.dog, size: 0.28, gap: 0.1, step: 0.35 }, chief: { foot: FOOT.dog, size: 1.1, gap: 0.6, step: 1, digs: 2 },
   green: boot(0.5), robot: boot(1), martian: boot(0.7), zapper: boot(0.8), brute: boot(1.2), tripod: { foot: FOOT.round, size: 1.5, gap: 1.6, step: 1.6 },
 };

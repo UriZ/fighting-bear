@@ -1,5 +1,6 @@
 // The grenade launcher: one fat round at a time, lobbed in an arc. It goes off against whatever it hits, or bounces
 // off the ground and goes off a moment later. Then he snaps the barrel open, thumbs in another and flips it shut.
+import { roofAt } from './dive.js';
 import { clamp } from './math.js';
 import { targetable } from './enemies.js';
 import { bedHeight } from './plunge.js';
@@ -100,7 +101,7 @@ function fly(sim, g, dt) {
   const near = sim.enemies.find((e) => targetable(e) && touches(g, e, g.bounces ? G.tickle : G.touch));
   if (near) return burst(sim, g, near);
   if (g.fuse > 0 && (g.fuse -= dt) <= 0) return burst(sim, g);
-  if (g.t > G.life || g.y > (sim.level.ceiling ?? Infinity)) return burst(sim, g);
+  if (g.t > G.life || g.y > (sim.level.ceiling ? roofAt(sim.level, g.z) : Infinity)) return burst(sim, g);
   const s = surfaceAt(sim.level, g.x, g.z), low = floor(sim, g, s);
   if (!g.wet && s.kind === 'water') return g.y < s.height - 0.2 ? burst(sim, g) : undefined;
   if (g.y > low + 0.12 || g.vy > 0) return;

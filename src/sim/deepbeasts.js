@@ -1,30 +1,31 @@
 // What lives under the ice: penguins that dart like torpedoes, electric eels, orcas, and the Storm Eel.
 import { approach, clamp, turnToward } from './math.js';
-import { diveRange } from './dive.js';
+import { diveRange, seaHalf } from './dive.js';
 import { pushOut, rayHit } from './world.js';
 import { MAX_DEEP_ATTACKERS, STORM } from './tuning.js';
 
-const enter = (e, state) => {
+export const enter = (e, state) => {
   e.state = state;
   e.t = 0;
 };
-const CHEST = 1.1; // the middle of the bear, above his feet
-const flat = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
-const mid = (e) => e.y + e.def.center;
-const touches = (e, p, extra) => flat(e, p) < e.r + p.radius + extra && Math.abs(mid(e) - p.y - CHEST) < e.r + 1.1;
+export const CHEST = 1.1; // the middle of the bear, above his feet
+export const flat = (e, p) => Math.hypot(p.x - e.x, p.z - e.z);
+export const mid = (e) => e.y + e.def.center;
+export const touches = (e, p, extra) => flat(e, p) < e.r + p.radius + extra && Math.abs(mid(e) - p.y - CHEST) < e.r + 1.1;
 
 /** Stay in the valley, off the pillars, and between floor and roof. */
-function confine(sim, e) {
+export function confine(sim, e) {
   const L = sim.level, enc = sim.encounter;
-  e.x = clamp(e.x, -L.halfWidth, L.halfWidth);
   if (enc) e.z = clamp(e.z, enc.gateZ + e.r + 1, enc.backZ + 6);
+  const half = seaHalf(L, e.z);
+  e.x = clamp(e.x, -half, half);
   pushOut(L, e, e.r);
   const [lo, hi] = diveRange(L, e.x, e.z);
   e.y = clamp(e.y, lo + e.r - e.def.center, hi + 1.6 - e.r - e.def.center);
 }
 
 /** Swim towards a point, nose first. */
-function swimTo(sim, e, x, y, z, speed, turn, dt) {
+export function swimTo(sim, e, x, y, z, speed, turn, dt) {
   e.yaw = turnToward(e.yaw, Math.atan2(x - e.x, z - e.z), turn * dt);
   e.x += (Math.sin(e.yaw) * speed + e.kx * 0.5) * dt;
   e.z += (Math.cos(e.yaw) * speed + e.kz * 0.5) * dt;
@@ -34,26 +35,26 @@ function swimTo(sim, e, x, y, z, speed, turn, dt) {
   e.speed = speed;
   confine(sim, e);
 }
-const tip = (e, pitch, dt) => (e.pitch += (pitch - e.pitch) * (1 - Math.exp(-7 * dt)));
+export const tip = (e, pitch, dt) => (e.pitch += (pitch - e.pitch) * (1 - Math.exp(-7 * dt)));
 
-function circle(sim, e, ring, dt) {
+export function circle(sim, e, ring, dt) {
   const p = sim.player;
   const a = Math.atan2(e.x - p.x, e.z - p.z) + e.side * 0.6;
   const y = p.y + CHEST - e.def.center + Math.sin(sim.time * 0.9 + e.id) * 1.4;
   swimTo(sim, e, p.x + Math.sin(a) * ring, y, p.z + Math.cos(a) * ring, e.stun > 0 ? 1.5 : e.def.speed, e.def.turn ?? 3, dt);
   // Turning back from a wall or a gate keeps him from grinding along it.
-  if (Math.abs(e.x) > sim.level.halfWidth - 0.1 && e.t > 1) e.side *= -1;
+  if (Math.abs(e.x) > seaHalf(sim.level, e.z) - 0.1 && e.t > 1) e.side *= -1;
 }
 
 /** Straight at where the bear is now, in all three directions. */
-function launch(e, p, state) {
+export function launch(e, p, state) {
   const dx = p.x - e.x, dy = p.y + CHEST - mid(e), dz = p.z - e.z;
   const d = Math.hypot(dx, dy, dz) || 1;
   Object.assign(e, { dx: dx / d, dy: dy / d, dz: dz / d, hit: false });
   e.yaw = Math.atan2(dx, dz);
   enter(e, state);
 }
-function rush(sim, e, speed, dt) {
+export function rush(sim, e, speed, dt) {
   const p = sim.player;
   e.x += e.dx * speed * dt;
   e.y += e.dy * speed * dt;
@@ -65,7 +66,7 @@ function rush(sim, e, speed, dt) {
   e.hit = true;
   sim.hurtPlayer(e.def.damage, e);
 }
-const face = (sim, e, dt, rate = 6) => {
+export const face = (sim, e, dt, rate = 6) => {
   const p = sim.player;
   e.yaw = turnToward(e.yaw, Math.atan2(p.x - e.x, p.z - e.z), rate * dt);
   e.y = approach(e.y, p.y + CHEST - e.def.center, 2.5 * dt);
@@ -73,18 +74,18 @@ const face = (sim, e, dt, rate = 6) => {
   e.speed = 0.5;
   confine(sim, e);
 };
-const ATTACKS = ['windup', 'dart', 'ram', 'charge', 'zap', 'aim'];
+const ATTACKS = ['windup', 'dart', 'ram', 'charge', 'zap', 'aim', 'swell'];
 const crowded = (sim, e) => sim.enemies.filter((o) => o !== e && !(o.frozen > 0) && !(o.shock > 0) && ATTACKS.includes(o.state)).length >= MAX_DEEP_ATTACKERS;
 /** Nobody attacks from behind the camera. */
-const ready = (sim, e) => e.t > e.wait && !(e.stun > 0) && e.z < sim.player.z + 4 && !crowded(sim, e);
-const rest = (sim, e, lo, hi) => {
+export const ready = (sim, e) => e.t > e.wait && !(e.stun > 0) && e.z < sim.player.z + 4 && !crowded(sim, e);
+export const rest = (sim, e, lo, hi) => {
   enter(e, 'circle');
   e.wait = lo + sim.rng() * (hi - lo);
   e.side = sim.rng() < 0.5 ? -1 : 1;
 };
 
 /** Breaks off whatever he was about to do when a roar catches him. */
-function startled(sim, e, dt) {
+export function startled(sim, e, dt) {
   if (!(e.stun > 0)) return;
   e.stun -= dt;
   if (['windup', 'charge', 'aim'].includes(e.state)) rest(sim, e, 1, 2);
